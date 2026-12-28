@@ -4,10 +4,12 @@ import (
 	"net/http"
 
 	"github.com/halowebid/halo-cms/handlers/accounts"
+	"github.com/halowebid/halo-cms/handlers/acfimports"
 	"github.com/halowebid/halo-cms/handlers/activations"
 	"github.com/halowebid/halo-cms/handlers/analytics"
 	"github.com/halowebid/halo-cms/handlers/dashboard"
 	"github.com/halowebid/halo-cms/handlers/entries"
+	"github.com/halowebid/halo-cms/handlers/posttypeexports"
 	"github.com/halowebid/halo-cms/handlers/posttypes"
 	"github.com/halowebid/halo-cms/handlers/readiness"
 	"github.com/halowebid/halo-cms/handlers/serviceworker"
@@ -28,8 +30,10 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Get("/dashboard", dashboard.Show).Middleware(web.MiddlewareFunc(accounts.RequireDashboard))
 	route.Get("/dashboard/post-types", posttypes.Index).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
 	route.Get("/dashboard/post-types/create", posttypes.Create).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
+	route.Post("/dashboard/post-types/imports/acf", acfimports.Store).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
 	route.Post("/dashboard/post-types", posttypes.Store).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
 	route.Get("/dashboard/post-types/{type}/edit", posttypes.Edit).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
+	route.Get("/dashboard/post-types/{type}/export", posttypeexports.Show).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
 	route.Patch("/dashboard/post-types/{type}", posttypes.Update).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
 	route.Post("/dashboard/post-types/{type}/activations", activations.Store).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
 	route.Get("/dashboard/content/{type}", entries.Index).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))

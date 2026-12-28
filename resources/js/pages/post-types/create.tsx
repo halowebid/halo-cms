@@ -12,6 +12,7 @@ import { Text } from "@/components/ui/text"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { fieldKindLabel } from "@/lib/field-kinds"
 
+import { type ACFImportItem, ACFImportPanel } from "./acf-import-panel"
 import { PostTypeDesigner } from "./designer"
 
 interface Starter {
@@ -24,19 +25,28 @@ interface Starter {
 export function CreatePostType({
   starters,
   availableTypes,
+  importedDefinition,
+  importReport,
 }: {
   starters: Starter[]
   availableTypes?: TypeOption[]
+  importedDefinition?: PostType
+  importReport?: ACFImportItem[]
 }) {
   const [preview, setPreview] = useState<Starter | null>(null)
-  const [startingPoint, setStartingPoint] = useState<PostType | undefined>()
+
+  const [override, setOverride] = useState<{
+    active: boolean
+    definition?: PostType
+  }>({ active: false })
+
   const [version, setVersion] = useState(0)
   const dirty = useRef(false)
 
   function apply(definition?: PostType) {
     if (dirty.current && !window.confirm("Replace your unsaved changes?"))
       return
-    setStartingPoint(definition)
+    setOverride({ active: true, definition })
     setPreview(null)
     dirty.current = false
     setVersion(version + 1)
@@ -118,14 +128,21 @@ export function CreatePostType({
             </Stack>
           </Box>
         )}
+        <ACFImportPanel report={importReport} />
       </Stack>
     </Box>
   )
 
+  const activeStartingPoint = override.active
+    ? override.definition
+    : importedDefinition
+
+  const designerKey = `${version}-${importedDefinition?.key ?? ""}-${importReport?.length ?? 0}`
+
   return (
     <PostTypeDesigner
-      key={version}
-      startingPoint={startingPoint}
+      key={designerKey}
+      startingPoint={activeStartingPoint}
       availableTypes={availableTypes}
       chooser={chooser}
       onDirtyChange={setDirty}

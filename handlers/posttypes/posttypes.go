@@ -65,7 +65,19 @@ func availableTypes(r *web.Request) ([]typeOption, error) {
 	return options, nil
 }
 
+type createQuery struct {
+	Duplicate string `json:"duplicate"`
+}
+
+func (f *createQuery) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Duplicate, rule.Max(64)))
+}
+
 func Create(r *web.Request) *web.Response {
+	query, err := r.Query[createQuery]()
+	if err != nil {
+		return web.Fail(err)
+	}
 	starters, err := posttypes.Starters()
 	if err != nil {
 		return failure(err)
@@ -74,7 +86,15 @@ func Create(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	return inertia.Render("post-types/create", inertia.Props{"starters": starters, "availableTypes": options})
+	props := inertia.Props{"starters": starters, "availableTypes": options}
+	if query.Duplicate != "" {
+		dup, err := posttypes.DuplicateTemplate(r, query.Duplicate)
+		if err != nil {
+			return failure(err)
+		}
+		props["importedDefinition"] = dup
+	}
+	return inertia.Render("post-types/create", props)
 }
 
 func Edit(r *web.Request) *web.Response {

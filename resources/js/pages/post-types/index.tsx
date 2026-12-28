@@ -58,6 +58,29 @@ export function PostTypesIndex({ types }: { types: PostType[] }) {
                     Open {type.plural}
                   </Button>
                 )}
+                <Button
+                  render={
+                    <Link
+                      href={`/dashboard/post-types/create?duplicate=${type.id}`}
+                      {...stylex.props(styles.button)}
+                    />
+                  }
+                  variant="outline"
+                >
+                  Duplicate
+                </Button>
+                <Button
+                  render={
+                    <a
+                      href={`/dashboard/post-types/${type.id}/export`}
+                      download
+                      {...stylex.props(styles.button)}
+                    />
+                  }
+                  variant="outline"
+                >
+                  Export JSON
+                </Button>
               </Box>
             </Box>
           ))}
