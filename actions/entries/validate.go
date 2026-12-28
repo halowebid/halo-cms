@@ -641,6 +641,40 @@ func validateFieldValue(field models.Field, raw json.RawMessage) (json.RawMessag
 			return nil, fmt.Sprintf("JSON nesting exceeds maximum depth of %d.", maxDepth)
 		}
 		return raw, ""
+	case "relation":
+		if field.Constraints != nil && field.Constraints.Cardinality == "many" {
+			var ids []string
+			if json.Unmarshal(raw, &ids) != nil || ids == nil {
+				return nil, "Select valid related entries."
+			}
+			seen := map[string]bool{}
+			for _, id := range ids {
+				if id == "" || len(id) > 64 || seen[id] {
+					return nil, "Select unique related entries."
+				}
+				seen[id] = true
+			}
+			if len(ids) > 100 {
+				return nil, "Select at most 100 related entries."
+			}
+			if c := field.Constraints; c != nil && len(ids) > 0 {
+				if c.MinItems != nil && len(ids) < *c.MinItems {
+					return nil, fmt.Sprintf("Select at least %d related entries.", *c.MinItems)
+				}
+				if c.MaxItems != nil && len(ids) > *c.MaxItems {
+					return nil, fmt.Sprintf("Select at most %d related entries.", *c.MaxItems)
+				}
+			}
+			return raw, ""
+		}
+		var id string
+		if json.Unmarshal(raw, &id) != nil {
+			return nil, "Select a valid related entry."
+		}
+		if len(id) > 64 {
+			return nil, "Select a valid related entry."
+		}
+		return raw, ""
 	default:
 		return nil, "Unsupported field kind."
 	}
@@ -854,6 +888,13 @@ func isEmptyFieldValue(field models.Field, raw json.RawMessage) bool {
 	case "multiselect", "checkbox_group":
 		var items []string
 		return json.Unmarshal(raw, &items) != nil || len(items) == 0
+	case "relation":
+		if field.Constraints != nil && field.Constraints.Cardinality == "many" {
+			var ids []string
+			return json.Unmarshal(raw, &ids) != nil || len(ids) == 0
+		}
+		var id string
+		return json.Unmarshal(raw, &id) != nil || strings.TrimSpace(id) == ""
 	case "group":
 		var obj map[string]json.RawMessage
 		return json.Unmarshal(raw, &obj) != nil || len(obj) == 0

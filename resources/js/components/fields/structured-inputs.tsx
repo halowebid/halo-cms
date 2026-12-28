@@ -8,9 +8,11 @@ import type {
   Field,
   FieldValue,
   JsonValue,
+  RelationOption,
 } from "@/types/content"
 
 import { Box } from "@/components/ui/box"
+import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { HStack } from "@/components/ui/hstack"
 import { Input } from "@/components/ui/input"
@@ -38,6 +40,7 @@ export interface StructuredInputProps {
   controlId?: string
   error?: string
   describedBy?: string
+  relationOptions?: Record<string, RelationOption[]>
 }
 
 function readDateTimeValue(
@@ -524,6 +527,240 @@ export function JsonFieldInput({
   )
 }
 
+const emptyRelations: RelationOption[] = []
+
+function optionTitle(title: string | undefined, fallback: string): string {
+  return title && title.length > 0 ? title : fallback
+}
+
+export function RelationFieldInput(props: StructuredInputProps) {
+  const { field, relationOptions } = props
+  const options = relationOptions?.[field.id] ?? emptyRelations
+
+  if (field.constraints?.cardinality === "many") {
+    return (
+      <ManyRelationInput
+        field={field}
+        value={props.value}
+        options={options}
+        preview={props.preview}
+        controlId={props.controlId}
+        error={props.error}
+        describedBy={props.describedBy}
+        onChange={props.onChange}
+      />
+    )
+  }
+
+  return (
+    <SingleRelationInput
+      field={field}
+      value={props.value}
+      options={options}
+      preview={props.preview}
+      controlId={props.controlId}
+      error={props.error}
+      describedBy={props.describedBy}
+      onChange={props.onChange}
+    />
+  )
+}
+
+export function SingleRelationInput({
+  field,
+  value,
+  options,
+  preview,
+  controlId,
+  error,
+  describedBy,
+  onChange,
+}: {
+  field: Field
+  value: FieldValue | undefined
+  options: RelationOption[]
+  preview?: boolean
+  controlId?: string
+  error?: string
+  describedBy?: string
+  onChange?: (value: FieldValue) => void
+}) {
+  const current = scalarString(value)
+
+  const changeSingle = useEventCallback((next: string | null) => {
+    onChange?.(next === null || next === "" ? null : next)
+  })
+
+  const matched = options.find((opt) => opt.id === current)
+
+  const currentLabel = optionTitle(
+    matched?.title,
+    current ? "Selected entry" : "Choose a related entry",
+  )
+
+  return (
+    <Select
+      value={current}
+      disabled={Boolean(preview) || options.length === 0}
+      onValueChange={changeSingle}
+    >
+      <SelectTrigger
+        id={controlId}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+      >
+        <SelectValue>
+          {options.length === 0 ? "No related entries available" : currentLabel}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectPopup>
+        {!field.required && <SelectItem value="">None</SelectItem>}
+        {options.map((opt) => (
+          <SelectItem key={opt.id} value={opt.id}>
+            {optionTitle(opt.title, "Untitled")}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  )
+}
+
+export function ManyRelationInput({
+  field,
+  value,
+  options,
+  preview,
+  controlId,
+  error,
+  describedBy,
+  onChange,
+}: {
+  field: Field
+  value: FieldValue | undefined
+  options: RelationOption[]
+  preview?: boolean
+  controlId?: string
+  error?: string
+  describedBy?: string
+  onChange?: (value: FieldValue) => void
+}) {
+  const selected = selectedKeys(value)
+  const selectedSet = new Set(selected)
+  const optionById = new Map(options.map((opt) => [opt.id, opt]))
+  const remaining = options.filter((opt) => !selectedSet.has(opt.id))
+
+  const addItem = useEventCallback((id: string | null) => {
+    if (id && !selectedSet.has(id)) onChange?.([...selected, id])
+  })
+
+  const moveItem = useEventCallback((index: number, delta: number) => {
+    const target = index + delta
+
+    if (target < 0 || target >= selected.length) return
+
+    const next = [...selected]
+    const item = next[index]
+    next.splice(index, 1)
+    next.splice(target, 0, item)
+    onChange?.(next)
+  })
+
+  const removeItem = useEventCallback((id: string) => {
+    onChange?.(selected.filter((item) => item !== id))
+  })
+
+  return (
+    <Stack>
+      {selected.length === 0 && (
+        <Text tone="muted" size="small">
+          No related {field.label || "entries"} selected.
+        </Text>
+      )}
+      {selected.map((id, index) => (
+        <ManyRelationRow
+          key={id}
+          id={id}
+          title={optionTitle(optionById.get(id)?.title, "Untitled")}
+          index={index}
+          count={selected.length}
+          preview={preview}
+          onMove={moveItem}
+          onRemove={removeItem}
+        />
+      ))}
+      {!preview && remaining.length > 0 && (
+        <Select value="" onValueChange={addItem}>
+          <SelectTrigger
+            id={controlId}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={describedBy}
+          >
+            <SelectValue>Add related entry</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {remaining.map((opt) => (
+              <SelectItem key={opt.id} value={opt.id}>
+                {optionTitle(opt.title, "Untitled")}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      )}
+    </Stack>
+  )
+}
+
+export function ManyRelationRow({
+  id,
+  title,
+  index,
+  count,
+  preview,
+  onMove,
+  onRemove,
+}: {
+  id: string
+  title: string
+  index: number
+  count: number
+  preview?: boolean
+  onMove: (index: number, delta: number) => void
+  onRemove: (id: string) => void
+}) {
+  const moveUp = useEventCallback(() => onMove(index, -1))
+  const moveDown = useEventCallback(() => onMove(index, 1))
+  const remove = useEventCallback(() => onRemove(id))
+
+  return (
+    <Box render={<div {...stylex.props(styles.relationRow)} />}>
+      <Text variant="label">{title}</Text>
+      {!preview && (
+        <HStack>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={index === 0}
+            onClick={moveUp}
+          >
+            Move up
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={index === count - 1}
+            onClick={moveDown}
+          >
+            Move down
+          </Button>
+          <Button size="sm" variant="destructive-outline" onClick={remove}>
+            Remove
+          </Button>
+        </HStack>
+      )}
+    </Box>
+  )
+}
+
 const styles = stylex.create({
   dateTimeGrid: {
     display: "grid",
@@ -549,5 +786,17 @@ const styles = stylex.create({
     overflow: "hidden",
     clipPath: "inset(50%)",
     whiteSpace: "nowrap",
+  },
+  relationRow: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: `calc(${tokens["--spacing"]} * 2)`,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens["--border"],
+    borderRadius: tokens["--radius"],
+    padding: `calc(${tokens["--spacing"]} * 2)`,
   },
 })

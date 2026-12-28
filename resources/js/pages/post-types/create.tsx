@@ -2,7 +2,7 @@ import type { MouseEvent } from "react"
 
 import { useRef, useState } from "react"
 
-import type { PostType } from "@/types/content"
+import type { PostType, TypeOption } from "@/types/content"
 
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
@@ -21,7 +21,13 @@ interface Starter {
   definition: PostType
 }
 
-export function CreatePostType({ starters }: { starters: Starter[] }) {
+export function CreatePostType({
+  starters,
+  availableTypes,
+}: {
+  starters: Starter[]
+  availableTypes?: TypeOption[]
+}) {
   const [preview, setPreview] = useState<Starter | null>(null)
   const [startingPoint, setStartingPoint] = useState<PostType | undefined>()
   const [version, setVersion] = useState(0)
@@ -120,6 +126,7 @@ export function CreatePostType({ starters }: { starters: Starter[] }) {
     <PostTypeDesigner
       key={version}
       startingPoint={startingPoint}
+      availableTypes={availableTypes}
       chooser={chooser}
       onDirtyChange={setDirty}
     />

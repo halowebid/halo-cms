@@ -325,6 +325,10 @@ func Write(ctx context.Context, actor, typeID, id, operation string, input Input
 			if row.Status != "draft" {
 				return invalid("Restore this entry before editing.")
 			}
+			refs, err := validateAndCollectReferences(ctx, pt.Fields, values)
+			if err != nil {
+				return err
+			}
 			if err := syncUniqueClaims(ctx, typeID, row.ID, "", pt.Fields, values); err != nil {
 				return err
 			}
@@ -337,6 +341,9 @@ func Write(ctx context.Context, actor, typeID, id, operation string, input Input
 				return err
 			}
 			if err := db.Table("content_revisions").Insert(ctx, db.Values{"id": revisionID, "variant_id": v.ID, "schema_id": input.SchemaRevision, "parent_id": v.DraftID, "payload": string(payload), "origin": operation, "actor": actor, "created_at": now}); err != nil {
+				return err
+			}
+			if err := writeRevisionReferences(ctx, revisionID, row.ID, refs); err != nil {
 				return err
 			}
 			count, err := db.Table("document_variants").WhereEq("id", v.ID).WhereEq("draft_id", v.DraftID).WhereEq("version", v.Version).Update(ctx, db.Values{"draft_id": revisionID, "version": v.Version + 1})

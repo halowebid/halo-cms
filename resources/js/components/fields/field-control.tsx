@@ -2,7 +2,13 @@ import type { ChangeEvent, ComponentType } from "react"
 
 import * as stylex from "@stylexjs/stylex"
 
-import type { Field, FieldKind, FieldValue, MoneyValue } from "@/types/content"
+import type {
+  Field,
+  FieldKind,
+  FieldValue,
+  MoneyValue,
+  RelationOption,
+} from "@/types/content"
 
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
@@ -35,6 +41,7 @@ import {
   JsonFieldInput,
   MultiChoiceInput,
   RadioGroupInput,
+  RelationFieldInput,
   SelectFieldInput,
   TimeInput,
 } from "./structured-inputs"
@@ -48,6 +55,7 @@ interface Props {
   error?: string
   allErrors?: Record<string, string>
   errorPath?: string
+  relationOptions?: Record<string, RelationOption[]>
   sourceValue?: string
 }
 
@@ -79,6 +87,7 @@ export function FieldControl({
   error,
   allErrors,
   errorPath,
+  relationOptions,
   sourceValue,
 }: Props) {
   const id = controlId ?? `field-${field.id}`
@@ -107,6 +116,7 @@ export function FieldControl({
         error={error}
         allErrors={allErrors}
         errorPath={errorPath ?? field.key}
+        relationOptions={relationOptions}
         describedBy={describedBy}
         sourceValue={sourceValue}
       />
@@ -408,6 +418,7 @@ const inputByKind: Record<FieldKind, ComponentType<InputProps>> = {
   radio: RadioGroupInput,
   checkbox_group: MultiChoiceInput,
   json: JsonFieldInput,
+  relation: RelationFieldInput,
   group: GroupInputAdapter,
   repeater: RepeaterInputAdapter,
   flexible: FlexibleInputAdapter,

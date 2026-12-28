@@ -3,13 +3,21 @@ import * as stylex from "@stylexjs/stylex"
 import { nanoid } from "nanoid"
 import { useState } from "react"
 
-import type { Entry, Field, FieldValue, PostType } from "@/types/content"
+import type {
+  Entry,
+  Field,
+  FieldValue,
+  InverseReference,
+  PostType,
+  RelationOption,
+} from "@/types/content"
 
 import { FormErrors } from "@/components/content-page"
 import { FieldControl } from "@/components/fields/field-control"
 import { focusInvalidInstallationField } from "@/components/installation-layout"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
+import { Heading } from "@/components/ui/heading"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { UnsavedChanges } from "@/components/unsaved-changes"
@@ -52,20 +60,32 @@ function fieldHasError(field: Field, errors: Record<string, string>): boolean {
   return Object.keys(errors).some((key) => key.startsWith(prefix))
 }
 
+function initialEntryValues(
+  postType: PostType,
+  entry?: Entry,
+): Record<string, FieldValue> {
+  if (entry) return entry.values
+
+  return Object.fromEntries(
+    postType.fields
+      .filter((field) => field.kind === "boolean")
+      .map((field) => [field.id, false]),
+  )
+}
+
 export function EntryEditor({
   postType,
   entry,
+  relationOptions,
+  inverseReferences,
 }: {
   postType: PostType
   entry?: Entry
+  relationOptions?: Record<string, RelationOption[]>
+  inverseReferences?: InverseReference[]
 }) {
-  const [values, setValues] = useState<Record<string, FieldValue>>(
-    entry?.values ??
-      Object.fromEntries(
-        postType.fields
-          .filter((field) => field.kind === "boolean")
-          .map((field) => [field.id, false]),
-      ),
+  const [values, setValues] = useState<Record<string, FieldValue>>(() =>
+    initialEntryValues(postType, entry),
   )
 
   const [operationId] = useState(() => nanoid())
@@ -158,41 +178,15 @@ export function EntryEditor({
                   onSelect={selectTab}
                 />
               )}
-              {postType.fields.map((field) => {
-                if (!isFieldVisible(field, postType.fields, values)) return null
-
-                if (tabs.length > 0 && tabName(field) !== currentTab)
-                  return null
-
-                const sourceField =
-                  field.kind === "slug" && field.constraints?.sourceKey
-                    ? postType.fields.find(
-                        (candidate) =>
-                          candidate.key === field.constraints?.sourceKey,
-                      )
-                    : undefined
-
-                const sourceRaw = sourceField
-                  ? values[sourceField.id]
-                  : undefined
-
-                const sourceValue =
-                  sourceRaw != null && !(sourceRaw instanceof Object)
-                    ? `${sourceRaw}`
-                    : undefined
-
-                return (
-                  <EntryField
-                    key={field.id}
-                    field={field}
-                    value={values[field.id]}
-                    error={errors[field.key]}
-                    allErrors={errors}
-                    sourceValue={sourceValue}
-                    onChange={changeValue}
-                  />
-                )
-              })}
+              <EntryFieldsList
+                fields={postType.fields}
+                values={values}
+                errors={errors}
+                tabs={tabs}
+                currentTab={currentTab}
+                relationOptions={relationOptions}
+                onChange={changeValue}
+              />
               <Button
                 type="submit"
                 render={<button {...stylex.props(styles.button)} />}
@@ -204,29 +198,148 @@ export function EntryEditor({
           )}
         </Form>
         {entry && (
-          <Box render={<div {...stylex.props(styles.actions)} />}>
-            {!isSingleton && entry.status === "draft" && (
-              <EntryAction
-                base={base}
-                postType={postType}
-                entry={entry}
-                action="duplicates"
-                label="Duplicate"
-                disabled={dirty}
-              />
-            )}
-            <EntryAction
-              base={base}
-              postType={postType}
-              entry={entry}
-              action={entry.status === "in_trash" ? "restore" : "trash"}
-              label={entry.status === "in_trash" ? "Restore" : "Move to trash"}
-              disabled={dirty}
-            />
-          </Box>
+          <EntryActionsBar
+            base={base}
+            postType={postType}
+            entry={entry}
+            dirty={dirty}
+          />
+        )}
+        {entry && inverseReferences && inverseReferences.length > 0 && (
+          <InverseReferencesPanel
+            label={postType.label}
+            references={inverseReferences}
+          />
         )}
       </Workspace>
     </UnsavedChanges>
+  )
+}
+
+export function EntryActionsBar({
+  base,
+  postType,
+  entry,
+  dirty,
+}: {
+  base: string
+  postType: PostType
+  entry: Entry
+  dirty: boolean
+}) {
+  const isSingleton = postType.kind === "singleton"
+  const isTrashed = entry.status === "in_trash"
+
+  return (
+    <Box render={<div {...stylex.props(styles.actions)} />}>
+      {!isSingleton && entry.status === "draft" && (
+        <EntryAction
+          base={base}
+          postType={postType}
+          entry={entry}
+          action="duplicates"
+          label="Duplicate"
+          disabled={dirty}
+        />
+      )}
+      <EntryAction
+        base={base}
+        postType={postType}
+        entry={entry}
+        action={isTrashed ? "restore" : "trash"}
+        label={isTrashed ? "Restore" : "Move to trash"}
+        disabled={dirty}
+      />
+    </Box>
+  )
+}
+
+export function EntryFieldsList({
+  fields,
+  values,
+  errors,
+  tabs,
+  currentTab,
+  relationOptions,
+  onChange,
+}: {
+  fields: Field[]
+  values: Record<string, FieldValue>
+  errors: Record<string, string>
+  tabs: string[]
+  currentTab: string
+  relationOptions?: Record<string, RelationOption[]>
+  onChange: (id: string, value: FieldValue) => void
+}) {
+  const byKey = new Map(fields.map((item) => [item.key, item]))
+
+  return (
+    <>
+      {fields.map((field) => {
+        if (!isFieldVisible(field, fields, values)) return null
+
+        if (tabs.length > 0 && tabName(field) !== currentTab) return null
+
+        const sourceKey =
+          field.kind === "slug" ? field.constraints?.sourceKey : undefined
+
+        const sourceField = sourceKey ? byKey.get(sourceKey) : undefined
+        const sourceRaw = sourceField ? values[sourceField.id] : undefined
+
+        const sourceValue =
+          sourceRaw != null && !(sourceRaw instanceof Object)
+            ? `${sourceRaw}`
+            : undefined
+
+        return (
+          <EntryField
+            key={field.id}
+            field={field}
+            value={values[field.id]}
+            error={errors[field.key]}
+            allErrors={errors}
+            relationOptions={relationOptions}
+            sourceValue={sourceValue}
+            onChange={onChange}
+          />
+        )
+      })}
+    </>
+  )
+}
+
+export function InverseReferencesPanel({
+  label,
+  references,
+}: {
+  label: string
+  references: InverseReference[]
+}) {
+  return (
+    <Box render={<section {...stylex.props(styles.inversePanel)} />}>
+      <Stack>
+        <Heading render={<h2>Referenced by</h2>} />
+        <Text tone="muted" size="small">
+          Draft entries that link to this {label.toLowerCase()}.
+        </Text>
+        <Stack>
+          {references.map((ref) => (
+            <Button
+              key={ref.documentId}
+              variant="outline"
+              render={
+                <Link
+                  href={`/dashboard/content/${ref.typeId}/${ref.documentId}/edit`}
+                  {...stylex.props(styles.button)}
+                />
+              }
+            >
+              {ref.title || "Untitled"} ({ref.typePlural})
+            </Button>
+          ))}
+        </Stack>
+      </Stack>
+    </Box>
   )
 }
 
@@ -347,6 +460,7 @@ export function EntryField({
   value,
   error,
   allErrors,
+  relationOptions,
   sourceValue,
   onChange,
 }: {
@@ -354,6 +468,7 @@ export function EntryField({
   value: FieldValue | undefined
   error?: string
   allErrors?: Record<string, string>
+  relationOptions?: Record<string, RelationOption[]>
   sourceValue?: string
   onChange: (id: string, value: FieldValue) => void
 }) {
@@ -371,6 +486,7 @@ export function EntryField({
         error={error}
         allErrors={allErrors}
         errorPath={field.key}
+        relationOptions={relationOptions}
         sourceValue={sourceValue}
         onChange={change}
       />
@@ -432,5 +548,13 @@ const styles = stylex.create({
     whiteSpace: "normal",
     overflowWrap: "anywhere",
     textAlign: "center",
+  },
+  inversePanel: {
+    borderColor: tokens["--border"],
+    borderStyle: "solid",
+    borderWidth: 1,
+    borderRadius: tokens["--radius"],
+    padding: `calc(${tokens["--spacing"]} * 4)`,
+    maxInlineSize: "48rem",
   },
 })

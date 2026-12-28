@@ -47,12 +47,34 @@ func Index(r *web.Request) *web.Response {
 	return inertia.Render("post-types/index", inertia.Props{"types": types})
 }
 
-func Create(*web.Request) *web.Response {
+type typeOption struct {
+	Key    string `json:"key"`
+	Label  string `json:"label"`
+	Plural string `json:"plural"`
+}
+
+func availableTypes(r *web.Request) ([]typeOption, error) {
+	list, err := posttypes.List(r)
+	if err != nil {
+		return nil, err
+	}
+	options := make([]typeOption, 0, len(list))
+	for _, item := range list {
+		options = append(options, typeOption{Key: item.Key, Label: item.Label, Plural: item.Plural})
+	}
+	return options, nil
+}
+
+func Create(r *web.Request) *web.Response {
 	starters, err := posttypes.Starters()
 	if err != nil {
 		return failure(err)
 	}
-	return inertia.Render("post-types/create", inertia.Props{"starters": starters})
+	options, err := availableTypes(r)
+	if err != nil {
+		return failure(err)
+	}
+	return inertia.Render("post-types/create", inertia.Props{"starters": starters, "availableTypes": options})
 }
 
 func Edit(r *web.Request) *web.Response {
@@ -61,7 +83,11 @@ func Edit(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	props := inertia.Props{"postType": postType}
+	options, err := availableTypes(r)
+	if err != nil {
+		return failure(err)
+	}
+	props := inertia.Props{"postType": postType, "availableTypes": options}
 	if postType.ActiveID != "" {
 		active, err := posttypes.Get(r, id, true)
 		if err != nil {

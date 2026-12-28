@@ -1,19 +1,30 @@
-import type { Entry, PostType } from "@/types/content"
+import type {
+  Entry,
+  InverseReference,
+  PostType,
+  RelationOption,
+} from "@/types/content"
 
 import { EntryEditor } from "./editor"
 
 export function EditEntry({
   postType,
   entry,
+  relationOptions,
+  inverseReferences,
 }: {
   postType: PostType
   entry: Entry
+  relationOptions?: Record<string, RelationOption[]>
+  inverseReferences?: InverseReference[]
 }) {
   return (
     <EntryEditor
       key={`${entry.id}-${entry.draftId}`}
       postType={postType}
       entry={entry}
+      relationOptions={relationOptions}
+      inverseReferences={inverseReferences}
     />
   )
 }

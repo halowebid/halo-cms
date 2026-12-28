@@ -4,7 +4,12 @@ import * as stylex from "@stylexjs/stylex"
 import { nanoid } from "nanoid"
 import { useState } from "react"
 
-import type { Field, FieldConstraints, FieldOption } from "@/types/content"
+import type {
+  Field,
+  FieldConstraints,
+  FieldOption,
+  TypeOption,
+} from "@/types/content"
 
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
@@ -22,6 +27,8 @@ import { Text } from "@/components/ui/text"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { isMultiChoiceKind } from "@/lib/field-kinds"
 import { tokens } from "@/styles/tokens.stylex"
+
+import { ItemBoundsInputs } from "./nested-constraints"
 
 function parseOptionalInt(value: string): number | undefined {
   if (value.trim() === "") return undefined
@@ -170,18 +177,6 @@ export function ChoiceConstraints({
     })
   })
 
-  const changeMinItems = useEventCallback(
-    (event: ChangeEvent<HTMLInputElement>) => {
-      onPatch({ minItems: parseOptionalInt(event.target.value) })
-    },
-  )
-
-  const changeMaxItems = useEventCallback(
-    (event: ChangeEvent<HTMLInputElement>) => {
-      onPatch({ maxItems: parseOptionalInt(event.target.value) })
-    },
-  )
-
   return (
     <Stack>
       <Text variant="label">Options</Text>
@@ -207,28 +202,13 @@ export function ChoiceConstraints({
         </Button>
       </Box>
       {isMultiChoiceKind(field.kind) && (
-        <Box render={<div {...stylex.props(styles.grid)} />}>
-          <Stack>
-            <Label htmlFor={`field-minitems-${localId}`}>Min selections</Label>
-            <Input
-              id={`field-minitems-${localId}`}
-              type="number"
-              min={0}
-              value={constraints.minItems ?? ""}
-              onChange={changeMinItems}
-            />
-          </Stack>
-          <Stack>
-            <Label htmlFor={`field-maxitems-${localId}`}>Max selections</Label>
-            <Input
-              id={`field-maxitems-${localId}`}
-              type="number"
-              min={1}
-              value={constraints.maxItems ?? ""}
-              onChange={changeMaxItems}
-            />
-          </Stack>
-        </Box>
+        <ItemBoundsInputs
+          localId={`choice-${localId}`}
+          minLabel="Min selections"
+          maxLabel="Max selections"
+          constraints={constraints}
+          onPatch={onPatch}
+        />
       )}
     </Stack>
   )
@@ -341,6 +321,101 @@ export function JsonConstraints({ localId, constraints, onPatch }: Props) {
         />
       </Stack>
     </Box>
+  )
+}
+
+export function RelationConstraints({
+  localId,
+  constraints,
+  availableTypes,
+  locked,
+  onPatch,
+}: Props & { availableTypes?: TypeOption[]; locked: boolean }) {
+  const types = availableTypes ?? []
+  const cardinality = constraints.cardinality ?? "one"
+
+  const changeTarget = useEventCallback((value: string | null) => {
+    onPatch({
+      targetTypeKey: value === null || value === "" ? undefined : value,
+    })
+  })
+
+  const changeTargetText = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onPatch({ targetTypeKey: event.target.value.trim() || undefined })
+    },
+  )
+
+  const changeCardinality = useEventCallback((value: string | null) => {
+    if (value === "one" || value === "many") onPatch({ cardinality: value })
+  })
+
+  return (
+    <Stack>
+      <Box render={<div {...stylex.props(styles.grid)} />}>
+        <Stack>
+          <Label htmlFor={`rel-target-${localId}`}>Target post type</Label>
+          {types.length > 0 ? (
+            <Select
+              value={constraints.targetTypeKey ?? ""}
+              disabled={locked}
+              onValueChange={changeTarget}
+            >
+              <SelectTrigger id={`rel-target-${localId}`}>
+                <SelectValue>
+                  {types.find((item) => item.key === constraints.targetTypeKey)
+                    ?.plural ??
+                    constraints.targetTypeKey ??
+                    "Choose post type"}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {types.map((item) => (
+                  <SelectItem key={item.key} value={item.key}>
+                    {item.plural} ({item.key})
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          ) : (
+            <Input
+              id={`rel-target-${localId}`}
+              value={constraints.targetTypeKey ?? ""}
+              placeholder="e.g. authors"
+              disabled={locked}
+              onChange={changeTargetText}
+            />
+          )}
+        </Stack>
+        <Stack>
+          <Label htmlFor={`rel-card-${localId}`}>Cardinality</Label>
+          <Select
+            value={cardinality}
+            disabled={locked}
+            onValueChange={changeCardinality}
+          >
+            <SelectTrigger id={`rel-card-${localId}`}>
+              <SelectValue>
+                {cardinality === "many" ? "Many entries" : "One entry"}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="one">One entry</SelectItem>
+              <SelectItem value="many">Many entries</SelectItem>
+            </SelectPopup>
+          </Select>
+        </Stack>
+      </Box>
+      {cardinality === "many" && (
+        <ItemBoundsInputs
+          localId={`rel-${localId}`}
+          minLabel="Min related entries"
+          maxLabel="Max related entries"
+          constraints={constraints}
+          onPatch={onPatch}
+        />
+      )}
+    </Stack>
   )
 }
 

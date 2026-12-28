@@ -5,7 +5,7 @@ import * as stylex from "@stylexjs/stylex"
 import { nanoid } from "nanoid"
 import { useRef, useState } from "react"
 
-import type { Field, FieldKind, PostType } from "@/types/content"
+import type { Field, FieldKind, PostType, TypeOption } from "@/types/content"
 
 import { FormErrors } from "@/components/content-page"
 import { FieldControl } from "@/components/fields/field-control"
@@ -62,12 +62,14 @@ interface DesignerField {
 export function PostTypeDesigner({
   postType,
   activePostType,
+  availableTypes,
   startingPoint,
   chooser,
   onDirtyChange,
 }: {
   postType?: PostType
   activePostType?: PostType
+  availableTypes?: TypeOption[]
   startingPoint?: PostType
   chooser?: ReactNode
   onDirtyChange?: (dirty: boolean) => void
@@ -288,6 +290,7 @@ export function PostTypeDesigner({
                       index={index}
                       count={fields.length}
                       allFields={fields}
+                      availableTypes={availableTypes}
                       activeField={activeFields.get(item.field.id)}
                       hasActiveType={hasActiveType}
                       onUpdate={updateField}
@@ -394,6 +397,7 @@ export function DesignerFieldRow({
   index,
   count,
   allFields,
+  availableTypes,
   activeField,
   hasActiveType,
   onUpdate,
@@ -404,6 +408,7 @@ export function DesignerFieldRow({
   index: number
   count: number
   allFields: DesignerField[]
+  availableTypes?: TypeOption[]
   activeField?: Field
   hasActiveType: boolean
   onUpdate: (id: string, change: Partial<Field>) => void
@@ -518,6 +523,7 @@ export function DesignerFieldRow({
           localId={localId}
           field={field}
           allFields={allFields}
+          availableTypes={availableTypes}
           activeField={activeField}
           uniqueLocked={uniqueLocked}
           onUpdate={patchField}

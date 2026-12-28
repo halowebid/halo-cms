@@ -65,10 +65,23 @@ func Index(r *web.Request) *web.Response {
 		if err != nil {
 			return failure(err)
 		}
-		if exists {
-			return inertia.Render("entries/edit", inertia.Props{"postType": postType, "entry": entry})
+		relOptions, err := entries.RelationOptions(r, postType.Fields)
+		if err != nil {
+			return failure(err)
 		}
-		return inertia.Render("entries/create", inertia.Props{"postType": postType})
+		if exists {
+			inverse, err := entries.InverseReferences(r, entry.ID)
+			if err != nil {
+				return failure(err)
+			}
+			return inertia.Render("entries/edit", inertia.Props{
+				"postType":          postType,
+				"entry":             entry,
+				"relationOptions":   relOptions,
+				"inverseReferences": inverse,
+			})
+		}
+		return inertia.Render("entries/create", inertia.Props{"postType": postType, "relationOptions": relOptions})
 	}
 	items, hasMore, err := entries.List(r, id, query.Search, query.Status, query.Page)
 	if err != nil {
@@ -95,7 +108,11 @@ func Create(r *web.Request) *web.Response {
 			return web.Redirect("/dashboard/content/" + id + "/" + entry.ID + "/edit").WithStatus(http.StatusSeeOther)
 		}
 	}
-	return inertia.Render("entries/create", inertia.Props{"postType": postType})
+	relOptions, err := entries.RelationOptions(r, postType.Fields)
+	if err != nil {
+		return failure(err)
+	}
+	return inertia.Render("entries/create", inertia.Props{"postType": postType, "relationOptions": relOptions})
 }
 
 func Edit(r *web.Request) *web.Response {
@@ -108,7 +125,20 @@ func Edit(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	return inertia.Render("entries/edit", inertia.Props{"postType": postType, "entry": entry})
+	relOptions, err := entries.RelationOptions(r, postType.Fields)
+	if err != nil {
+		return failure(err)
+	}
+	inverse, err := entries.InverseReferences(r, entry.ID)
+	if err != nil {
+		return failure(err)
+	}
+	return inertia.Render("entries/edit", inertia.Props{
+		"postType":          postType,
+		"entry":             entry,
+		"relationOptions":   relOptions,
+		"inverseReferences": inverse,
+	})
 }
 
 func Store(r *web.Request) *web.Response     { return write(r, "create") }

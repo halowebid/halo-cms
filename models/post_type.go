@@ -71,6 +71,8 @@ type Constraints struct {
 	NotBeforeField string        `json:"notBeforeField,omitempty"`
 	JSONRoot       string        `json:"jsonRoot,omitempty"`
 	MaxDepth       *int          `json:"maxDepth,omitempty"`
+	TargetTypeKey  string        `json:"targetTypeKey,omitempty"`
+	Cardinality    string        `json:"cardinality,omitempty"`
 }
 
 type Field struct {

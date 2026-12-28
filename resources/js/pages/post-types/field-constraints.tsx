@@ -2,7 +2,7 @@ import type { ChangeEvent } from "react"
 
 import * as stylex from "@stylexjs/stylex"
 
-import type { Field, FieldConstraints } from "@/types/content"
+import type { Field, FieldConstraints, TypeOption } from "@/types/content"
 
 import { Box } from "@/components/ui/box"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -31,6 +31,7 @@ import {
   ChoiceConstraints,
   DateConstraints,
   JsonConstraints,
+  RelationConstraints,
 } from "./structured-constraints"
 
 function cleanConstraints(
@@ -80,6 +81,10 @@ function cleanConstraints(
 
   if (next.maxDepth !== undefined) result.maxDepth = next.maxDepth
 
+  if (next.targetTypeKey) result.targetTypeKey = next.targetTypeKey
+
+  if (next.cardinality) result.cardinality = next.cardinality
+
   return Object.keys(result).length > 0 ? result : undefined
 }
 
@@ -103,6 +108,7 @@ export function FieldConstraintSettings({
   localId,
   field,
   allFields,
+  availableTypes,
   activeField,
   uniqueLocked,
   onUpdate,
@@ -110,6 +116,7 @@ export function FieldConstraintSettings({
   localId: string
   field: Field
   allFields: { field: Field }[]
+  availableTypes?: TypeOption[]
   activeField?: Field
   uniqueLocked: boolean
   onUpdate: (change: Partial<Field>) => void
@@ -174,6 +181,7 @@ export function FieldConstraintSettings({
         field={field}
         constraints={constraints}
         allFields={allFields}
+        availableTypes={availableTypes}
         activeField={activeField}
         onPatch={patchConstraints}
       />
@@ -200,10 +208,12 @@ export function ScalarConstraintSection({
   field,
   constraints,
   allFields,
+  availableTypes,
   activeField,
   onPatch,
 }: ConstraintEditorProps & {
   allFields: { field: Field }[]
+  availableTypes?: TypeOption[]
   activeField?: Field
 }) {
   if (field.kind === "slug")
@@ -275,6 +285,18 @@ export function ScalarConstraintSection({
         localId={localId}
         field={field}
         constraints={constraints}
+        onPatch={onPatch}
+      />
+    )
+
+  if (field.kind === "relation")
+    return (
+      <RelationConstraints
+        localId={localId}
+        field={field}
+        constraints={constraints}
+        availableTypes={availableTypes}
+        locked={Boolean(activeField)}
         onPatch={onPatch}
       />
     )

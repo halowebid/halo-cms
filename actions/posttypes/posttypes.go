@@ -171,7 +171,7 @@ func validateFieldList(list []models.Field, ids map[string]bool, depth int) erro
 		switch field.Kind {
 		case "text", "textarea", "slug", "email", "url", "boolean", "integer", "decimal", "money",
 			"date", "time", "datetime", "select", "multiselect", "radio", "checkbox_group", "json",
-			"group", "repeater", "flexible":
+			"relation", "group", "repeater", "flexible":
 		default:
 			return invalid("Unsupported field kind.")
 		}
@@ -334,6 +334,11 @@ func validateConstraints(field models.Field) error {
 			return invalid("Choice fields must define at least one option.")
 		}
 	}
+	if field.Kind == "relation" {
+		if c == nil || !keyPattern.MatchString(c.TargetTypeKey) {
+			return invalid("Relation fields must specify a valid target post type key.")
+		}
+	}
 	if c == nil {
 		return nil
 	}
@@ -454,8 +459,8 @@ func validateConstraints(field models.Field) error {
 		}
 	}
 	if c.MinItems != nil || c.MaxItems != nil {
-		if !isMultiChoiceKind(field.Kind) && field.Kind != "repeater" && field.Kind != "flexible" {
-			return invalid("Item count bounds are only valid on multi-choice, repeater, or flexible fields.")
+		if !isMultiChoiceKind(field.Kind) && field.Kind != "repeater" && field.Kind != "flexible" && !(field.Kind == "relation" && c.Cardinality == "many") {
+			return invalid("Item count bounds are only valid on multi-choice, many-relation, repeater, or flexible fields.")
 		}
 		if c.MinItems != nil && *c.MinItems < 0 {
 			return invalid("Minimum selections cannot be negative.")
@@ -503,6 +508,19 @@ func validateConstraints(field models.Field) error {
 			return invalid("JSON max depth must be between 1 and 32.")
 		}
 	}
+	if c.TargetTypeKey != "" || c.Cardinality != "" {
+		if field.Kind != "relation" {
+			return invalid("Relation settings are only valid on relation fields.")
+		}
+		if !keyPattern.MatchString(c.TargetTypeKey) {
+			return invalid("Relation target type key is invalid.")
+		}
+		switch c.Cardinality {
+		case "", "one", "many":
+		default:
+			return invalid("Relation cardinality must be one or many.")
+		}
+	}
 	return nil
 }
 
@@ -536,6 +554,22 @@ func compatibleFields(baseFields, nextFields []models.Field) error {
 				if !nextOpts[opt.Key] {
 					return invalid("Existing choice option keys cannot be removed after activation.")
 				}
+			}
+		}
+		if field.Kind == "relation" && field.Constraints != nil {
+			nextTarget, nextCard := "", "one"
+			if updated.Constraints != nil {
+				nextTarget = updated.Constraints.TargetTypeKey
+				if updated.Constraints.Cardinality != "" {
+					nextCard = updated.Constraints.Cardinality
+				}
+			}
+			baseCard := field.Constraints.Cardinality
+			if baseCard == "" {
+				baseCard = "one"
+			}
+			if nextTarget != field.Constraints.TargetTypeKey || nextCard != baseCard {
+				return invalid("Relation target type and cardinality cannot change after activation.")
 			}
 		}
 		if field.Kind == "group" || field.Kind == "repeater" {

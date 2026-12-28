@@ -25,6 +25,7 @@ export const fieldKinds: { value: FieldKind; label: string }[] = [
   { value: "radio", label: "Radio buttons" },
   { value: "checkbox_group", label: "Checkbox group" },
   { value: "json", label: "JSON" },
+  { value: "relation", label: "Relation" },
   { value: "group", label: "Field group" },
   { value: "repeater", label: "Repeater" },
   { value: "flexible", label: "Flexible layout" },

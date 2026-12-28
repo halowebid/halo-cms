@@ -3,7 +3,13 @@ import type { ComponentType } from "react"
 import * as stylex from "@stylexjs/stylex"
 import { nanoid } from "nanoid"
 
-import type { Field, FieldLayout, FieldValue, JsonValue } from "@/types/content"
+import type {
+  Field,
+  FieldLayout,
+  FieldValue,
+  JsonValue,
+  RelationOption,
+} from "@/types/content"
 
 import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
@@ -26,6 +32,7 @@ export interface ChildFieldControlProps {
   error?: string
   allErrors?: Record<string, string>
   errorPath?: string
+  relationOptions?: Record<string, RelationOption[]>
 }
 
 export interface NestedInputProps {
@@ -36,6 +43,7 @@ export interface NestedInputProps {
   controlId?: string
   allErrors?: Record<string, string>
   errorPath?: string
+  relationOptions?: Record<string, RelationOption[]>
   ChildControl: ComponentType<ChildFieldControlProps>
 }
 
@@ -119,6 +127,7 @@ export function NestedFieldScope({
   controlPrefix,
   errorPrefix,
   allErrors,
+  relationOptions,
   preview,
   onChangeValue,
   ChildControl,
@@ -128,6 +137,7 @@ export function NestedFieldScope({
   controlPrefix: string
   errorPrefix?: string
   allErrors?: Record<string, string>
+  relationOptions?: Record<string, RelationOption[]>
   preview?: boolean
   onChangeValue: (childId: string, next: FieldValue) => void
   ChildControl: ComponentType<ChildFieldControlProps>
@@ -148,6 +158,7 @@ export function NestedFieldScope({
             error={allErrors?.[path]}
             allErrors={allErrors}
             errorPath={path}
+            relationOptions={relationOptions}
             preview={preview}
             onChangeValue={onChangeValue}
             ChildControl={ChildControl}
@@ -165,6 +176,7 @@ export function NestedFieldItem({
   error,
   allErrors,
   errorPath,
+  relationOptions,
   preview,
   onChangeValue,
   ChildControl,
@@ -175,6 +187,7 @@ export function NestedFieldItem({
   error?: string
   allErrors?: Record<string, string>
   errorPath: string
+  relationOptions?: Record<string, RelationOption[]>
   preview?: boolean
   onChangeValue: (childId: string, next: FieldValue) => void
   ChildControl: ComponentType<ChildFieldControlProps>
@@ -191,6 +204,7 @@ export function NestedFieldItem({
       error={error}
       allErrors={allErrors}
       errorPath={errorPath}
+      relationOptions={relationOptions}
       preview={preview}
       onChange={handleChange}
     />
@@ -205,6 +219,7 @@ export function GroupFieldInput({
   controlId,
   allErrors,
   errorPath,
+  relationOptions,
   ChildControl,
 }: NestedInputProps) {
   const children = field.fields ?? emptyFields
@@ -232,6 +247,7 @@ export function GroupFieldInput({
           controlPrefix={controlId ?? `group-${field.id}`}
           errorPrefix={errorPath}
           allErrors={allErrors}
+          relationOptions={relationOptions}
           preview={preview}
           onChangeValue={changeChild}
           ChildControl={ChildControl}
@@ -249,6 +265,7 @@ export function RepeaterFieldInput({
   controlId,
   allErrors,
   errorPath,
+  relationOptions,
   ChildControl,
 }: NestedInputProps) {
   const children = field.fields ?? emptyFields
@@ -310,6 +327,7 @@ export function RepeaterFieldInput({
           controlPrefix={`${controlId ?? field.id}-${row.id}`}
           errorPrefix={childErrorPath(errorPath, row.id)}
           allErrors={allErrors}
+          relationOptions={relationOptions}
           preview={preview}
           onUpdate={updateRow}
           onMove={moveRow}
@@ -336,6 +354,7 @@ export function RepeaterRowCard({
   controlPrefix,
   errorPrefix,
   allErrors,
+  relationOptions,
   preview,
   onUpdate,
   onMove,
@@ -349,6 +368,7 @@ export function RepeaterRowCard({
   controlPrefix: string
   errorPrefix: string
   allErrors?: Record<string, string>
+  relationOptions?: Record<string, RelationOption[]>
   preview?: boolean
   onUpdate: (rowId: string, childId: string, next: FieldValue) => void
   onMove: (index: number, delta: number) => void
@@ -398,6 +418,7 @@ export function RepeaterRowCard({
           controlPrefix={controlPrefix}
           errorPrefix={errorPrefix}
           allErrors={allErrors}
+          relationOptions={relationOptions}
           preview={preview}
           onChangeValue={changeChild}
           ChildControl={ChildControl}
@@ -415,6 +436,7 @@ export function FlexibleFieldInput({
   controlId,
   allErrors,
   errorPath,
+  relationOptions,
   ChildControl,
 }: NestedInputProps) {
   const layouts = field.layouts ?? []
@@ -484,6 +506,7 @@ export function FlexibleFieldInput({
           controlPrefix={`${controlId ?? field.id}-${block.id}`}
           errorPrefix={childErrorPath(errorPath, block.id)}
           allErrors={allErrors}
+          relationOptions={relationOptions}
           preview={preview}
           onUpdate={updateBlock}
           onMove={moveBlock}
@@ -530,6 +553,7 @@ export function FlexibleBlockCard({
   controlPrefix,
   errorPrefix,
   allErrors,
+  relationOptions,
   preview,
   onUpdate,
   onMove,
@@ -543,6 +567,7 @@ export function FlexibleBlockCard({
   controlPrefix: string
   errorPrefix: string
   allErrors?: Record<string, string>
+  relationOptions?: Record<string, RelationOption[]>
   preview?: boolean
   onUpdate: (blockId: string, childId: string, next: FieldValue) => void
   onMove: (index: number, delta: number) => void
@@ -596,6 +621,7 @@ export function FlexibleBlockCard({
             controlPrefix={controlPrefix}
             errorPrefix={errorPrefix}
             allErrors={allErrors}
+            relationOptions={relationOptions}
             preview={preview}
             onChangeValue={changeChild}
             ChildControl={ChildControl}

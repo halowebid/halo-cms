@@ -1,0 +1,280 @@
+package entries
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/halowebid/halo-cms/models"
+	nanoid "github.com/matoous/go-nanoid/v2"
+	"go.laravel.com/db"
+)
+
+type RelationOption struct {
+	ID    string `db:"id" json:"id"`
+	Title string `db:"title" json:"title"`
+}
+
+type InverseReference struct {
+	DocumentID string `db:"document_id" json:"documentId"`
+	TypeID     string `db:"type_id" json:"typeId"`
+	Title      string `db:"title" json:"title"`
+	TypePlural string `json:"typePlural"`
+	Definition string `db:"definition" json:"-"`
+}
+
+type referenceRecord struct {
+	FieldID          string
+	Position         int
+	TargetDocumentID string
+}
+
+type targetTypeRow struct {
+	ID string `db:"id"`
+}
+
+func validateAndCollectReferences(ctx context.Context, fields []models.Field, values map[string]json.RawMessage) ([]referenceRecord, error) {
+	refs := []referenceRecord{}
+	fieldErrs := models.FieldErrors{}
+	typeIDCache := map[string]string{}
+	if err := collectReferencesScope(ctx, fields, values, "", typeIDCache, &refs, fieldErrs); err != nil {
+		return nil, err
+	}
+	if len(fieldErrs) > 0 {
+		return nil, &models.ValidationError{Message: "Fix the highlighted fields and try again.", Fields: fieldErrs}
+	}
+	return refs, nil
+}
+
+func collectReferencesScope(
+	ctx context.Context,
+	fields []models.Field,
+	values map[string]json.RawMessage,
+	prefix string,
+	typeIDCache map[string]string,
+	refs *[]referenceRecord,
+	fieldErrs models.FieldErrors,
+) error {
+	for _, field := range fields {
+		raw, ok := values[field.ID]
+		if !ok || len(raw) == 0 || string(raw) == "null" {
+			continue
+		}
+		path := joinPath(prefix, field.Key)
+		switch field.Kind {
+		case "relation":
+			if field.Constraints == nil || field.Constraints.TargetTypeKey == "" {
+				continue
+			}
+			var ids []string
+			if field.Constraints.Cardinality == "many" {
+				if json.Unmarshal(raw, &ids) != nil {
+					continue
+				}
+			} else {
+				var single string
+				if json.Unmarshal(raw, &single) != nil || single == "" {
+					continue
+				}
+				ids = []string{single}
+			}
+			targetTypeID, err := resolveTargetTypeID(ctx, field.Constraints.TargetTypeKey, typeIDCache)
+			if err != nil {
+				return err
+			}
+			if targetTypeID == "" {
+				fieldErrs.Add(path, fmt.Sprintf("Target post type %q is not available.", field.Constraints.TargetTypeKey))
+				continue
+			}
+			for pos, targetID := range ids {
+				doc, err := db.Table("documents").
+					WhereEq("id", targetID).
+					WhereEq("type_id", targetTypeID).
+					WhereEq("status", "draft").
+					First[document](ctx)
+				if db.IsNotFound(err) {
+					fieldErrs.Add(path, "Selected related entry was not found or is in trash.")
+					break
+				}
+				if err != nil {
+					return err
+				}
+				*refs = append(*refs, referenceRecord{
+					FieldID:          field.ID,
+					Position:         pos,
+					TargetDocumentID: doc.ID,
+				})
+			}
+		case "group":
+			var nested map[string]json.RawMessage
+			if json.Unmarshal(raw, &nested) == nil && nested != nil {
+				if err := collectReferencesScope(ctx, field.Fields, nested, path, typeIDCache, refs, fieldErrs); err != nil {
+					return err
+				}
+			}
+		case "repeater":
+			var rows []repeaterRow
+			if json.Unmarshal(raw, &rows) == nil {
+				for _, row := range rows {
+					if err := collectReferencesScope(ctx, field.Fields, row.Values, joinPath(path, row.ID), typeIDCache, refs, fieldErrs); err != nil {
+						return err
+					}
+				}
+			}
+		case "flexible":
+			var blocks []flexibleBlock
+			if json.Unmarshal(raw, &blocks) == nil {
+				layoutByKey := make(map[string]models.FieldLayout, len(field.Layouts))
+				for _, l := range field.Layouts {
+					layoutByKey[l.Key] = l
+				}
+				for _, block := range blocks {
+					if layout, ok := layoutByKey[block.Layout]; ok {
+						if err := collectReferencesScope(ctx, layout.Fields, block.Values, joinPath(path, block.ID), typeIDCache, refs, fieldErrs); err != nil {
+							return err
+						}
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func resolveTargetTypeID(ctx context.Context, typeKey string, cache map[string]string) (string, error) {
+	if id, ok := cache[typeKey]; ok {
+		return id, nil
+	}
+	row, err := db.Table("post_types").WhereEq("type_key", typeKey).First[targetTypeRow](ctx)
+	if db.IsNotFound(err) {
+		cache[typeKey] = ""
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	cache[typeKey] = row.ID
+	return row.ID, nil
+}
+
+func writeRevisionReferences(ctx context.Context, revisionID, sourceDocumentID string, refs []referenceRecord) error {
+	for _, ref := range refs {
+		refID, err := nanoid.New()
+		if err != nil {
+			return err
+		}
+		if err := db.Table("revision_references").Insert(ctx, db.Values{
+			"id":                 refID,
+			"revision_id":        revisionID,
+			"source_document_id": sourceDocumentID,
+			"field_id":           ref.FieldID,
+			"position":           ref.Position,
+			"target_document_id": ref.TargetDocumentID,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func RelationOptions(ctx context.Context, fields []models.Field) (map[string][]RelationOption, error) {
+	result := map[string][]RelationOption{}
+	typeIDCache := map[string]string{}
+	optionsByType := map[string][]RelationOption{}
+	if err := loadRelationOptionsScope(ctx, fields, typeIDCache, optionsByType, result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func loadRelationOptionsScope(
+	ctx context.Context,
+	fields []models.Field,
+	typeIDCache map[string]string,
+	optionsByType map[string][]RelationOption,
+	result map[string][]RelationOption,
+) error {
+	for _, field := range fields {
+		switch field.Kind {
+		case "relation":
+			if field.Constraints == nil || field.Constraints.TargetTypeKey == "" {
+				continue
+			}
+			targetKey := field.Constraints.TargetTypeKey
+			if cached, ok := optionsByType[targetKey]; ok {
+				result[field.ID] = cached
+				continue
+			}
+			typeID, err := resolveTargetTypeID(ctx, targetKey, typeIDCache)
+			if err != nil {
+				return err
+			}
+			if typeID == "" {
+				optionsByType[targetKey] = []RelationOption{}
+				result[field.ID] = []RelationOption{}
+				continue
+			}
+			rows, err := db.Table("documents").
+				WhereEq("type_id", typeID).
+				WhereEq("status", "draft").
+				Select("id", "title").
+				OrderBy("title").
+				OrderBy("id").
+				Limit(200).
+				Get[RelationOption](ctx)
+			if err != nil {
+				return err
+			}
+			if rows == nil {
+				rows = []RelationOption{}
+			}
+			optionsByType[targetKey] = rows
+			result[field.ID] = rows
+		case "group", "repeater":
+			if err := loadRelationOptionsScope(ctx, field.Fields, typeIDCache, optionsByType, result); err != nil {
+				return err
+			}
+		case "flexible":
+			for _, layout := range field.Layouts {
+				if err := loadRelationOptionsScope(ctx, layout.Fields, typeIDCache, optionsByType, result); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func InverseReferences(ctx context.Context, documentID string) ([]InverseReference, error) {
+	rows, err := db.Table("revision_references").
+		Join("document_variants", "document_variants.draft_id", "=", "revision_references.revision_id").
+		Join("documents", "documents.id", "=", "revision_references.source_document_id").
+		Join("post_types", "post_types.id", "=", "documents.type_id").
+		Join("type_revisions", "type_revisions.id", "=", "post_types.active_id").
+		WhereEq("revision_references.target_document_id", documentID).
+		WhereEq("documents.status", "draft").
+		Select("documents.id as document_id", "documents.type_id", "documents.title", "type_revisions.definition").
+		OrderByDesc("documents.updated_at").
+		OrderBy("documents.id").
+		Limit(50).
+		Get[InverseReference](ctx)
+	if err != nil {
+		return nil, err
+	}
+	dedup := make([]InverseReference, 0, len(rows))
+	seen := map[string]bool{}
+	for _, row := range rows {
+		if seen[row.DocumentID] {
+			continue
+		}
+		seen[row.DocumentID] = true
+		var def struct {
+			Plural string `json:"plural"`
+		}
+		if json.Unmarshal([]byte(row.Definition), &def) == nil {
+			row.TypePlural = def.Plural
+		}
+		dedup = append(dedup, row)
+	}
+	return dedup, nil
+}

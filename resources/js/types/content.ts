@@ -16,6 +16,7 @@ export type FieldKind =
   | "radio"
   | "checkbox_group"
   | "json"
+  | "relation"
   | "group"
   | "repeater"
   | "flexible"
@@ -66,6 +67,8 @@ export interface FieldConstraints {
   notBeforeField?: string
   jsonRoot?: "any" | "object" | "array"
   maxDepth?: number
+  targetTypeKey?: string
+  cardinality?: "one" | "many"
 }
 
 export interface Field {
@@ -120,4 +123,22 @@ export interface Entry {
   status: "draft" | "in_trash"
   draftId: string
   values: Record<string, FieldValue>
+}
+
+export interface RelationOption {
+  id: string
+  title: string
+}
+
+export interface InverseReference {
+  documentId: string
+  typeId: string
+  title: string
+  typePlural: string
+}
+
+export interface TypeOption {
+  key: string
+  label: string
+  plural: string
 }

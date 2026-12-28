@@ -1,0 +1,130 @@
+package feature_test
+
+import (
+	"encoding/json"
+	"net/url"
+	"testing"
+
+	"github.com/halowebid/halo-cms/models"
+	"github.com/halowebid/halo-cms/tests"
+	"go.laravel.com/webtest"
+)
+
+func TestRelationFieldsAndInverseReferences(t *testing.T) {
+	client := tests.New(t)
+
+	// 1. Create and activate Authors post type.
+	authorFields, _ := json.Marshal([]models.Field{
+		{Key: "name", Label: "Name", Kind: "text", Required: true},
+	})
+	client.Post(postTypesPath, url.Values{
+		"label": {"Author"}, "plural": {"Authors"}, "key": {"authors"}, "kind": {"collection"}, "fieldsJson": {string(authorFields)},
+	}).AssertValid()
+	var authorType models.PostType
+	client.Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { authorType = value; return value.ID != "" }).Etc()
+	})
+	client.Post(postTypesPath+"/"+authorType.ID+"/activations", url.Values{
+		"candidateId": {authorType.CandidateID}, "activeId": {""},
+	}).AssertValid()
+
+	authorWorkspace := "/dashboard/content/" + authorType.ID
+	authorNameID := authorType.Fields[0].ID
+	for i, name := range []string{"Ada Lovelace", "Grace Hopper"} {
+		payload, _ := json.Marshal(map[string]any{authorNameID: name})
+		client.Post(authorWorkspace, url.Values{
+			"schemaRevision": {authorType.CandidateID},
+			"operationId":    {"createAuthor00000000" + string(rune('1'+i))},
+			"changesJson":    {string(payload)},
+			"clearJson":      {"[]"},
+		}).AssertValid()
+	}
+	var authors []models.Entry
+	client.Get(authorWorkspace).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entries", func(value []models.Entry) bool { authors = value; return len(value) == 2 }).Etc()
+	})
+	ada, grace := authors[0], authors[1]
+	if ada.Title != "Ada Lovelace" {
+		ada, grace = authors[1], authors[0]
+	}
+
+	// 2. Create and activate Articles post type with single and many relations to authors.
+	intPtr := func(v int) *int { return &v }
+	articleFields, _ := json.Marshal([]models.Field{
+		{Key: "title", Label: "Title", Kind: "text", Required: true},
+		{Key: "lead_author", Label: "Lead author", Kind: "relation", Required: true, Constraints: &models.Constraints{TargetTypeKey: "authors", Cardinality: "one"}},
+		{Key: "co_authors", Label: "Co-authors", Kind: "relation", Constraints: &models.Constraints{TargetTypeKey: "authors", Cardinality: "many", MaxItems: intPtr(2)}},
+	})
+	client.Post(postTypesPath, url.Values{
+		"label": {"Article"}, "plural": {"Articles"}, "key": {"articles"}, "kind": {"collection"}, "fieldsJson": {string(articleFields)},
+	}).AssertValid()
+	var articleType models.PostType
+	client.Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types", func(list []models.PostType) bool {
+			for _, item := range list {
+				if item.Key == "articles" {
+					articleType = item
+					return true
+				}
+			}
+			return false
+		}).Etc()
+	})
+	client.Post(postTypesPath+"/"+articleType.ID+"/activations", url.Values{
+		"candidateId": {articleType.CandidateID}, "activeId": {""},
+	}).AssertValid()
+
+	articleWorkspace := "/dashboard/content/" + articleType.ID
+	aIDs := map[string]string{}
+	for _, f := range articleType.Fields {
+		aIDs[f.Key] = f.ID
+	}
+
+	// Create form exposes human-readable relation options.
+	client.Get(articleWorkspace+"/create").AssertOK().
+		AssertProp("relationOptions."+aIDs["lead_author"]+".0.title", "Ada Lovelace").
+		AssertProp("relationOptions."+aIDs["lead_author"]+".1.title", "Grace Hopper")
+
+	// Reject nonexistent target document ID.
+	badTarget, _ := json.Marshal(map[string]any{
+		aIDs["title"]:       "Ghost Link",
+		aIDs["lead_author"]: "nonexistent-doc-id",
+	})
+	client.From(articleWorkspace+"/create").Post(articleWorkspace, url.Values{
+		"schemaRevision": {articleType.CandidateID}, "operationId": {"badRelationTarget0001"}, "changesJson": {string(badTarget)}, "clearJson": {"[]"},
+	}).AssertInvalid("form", "lead_author")
+
+	// Save valid article referencing Ada (lead) and [Grace, Ada] (ordered many).
+	goodArticle, _ := json.Marshal(map[string]any{
+		aIDs["title"]:       "Analytical Engines",
+		aIDs["lead_author"]: ada.ID,
+		aIDs["co_authors"]:  []string{grace.ID, ada.ID},
+	})
+	client.Post(articleWorkspace, url.Values{
+		"schemaRevision": {articleType.CandidateID}, "operationId": {"goodRelationArticle01"}, "changesJson": {string(goodArticle)}, "clearJson": {"[]"},
+	}).AssertValid().AssertInertia("entries/edit").
+		AssertProp("entry.values."+aIDs["lead_author"], ada.ID).
+		AssertProp("entry.values."+aIDs["co_authors"]+".0", grace.ID).
+		AssertProp("entry.values."+aIDs["co_authors"]+".1", ada.ID)
+
+	client.AssertDatabaseCount("revision_references", 3)
+
+	// Author edit screen shows inverse reference from the article.
+	client.Get(authorWorkspace+"/"+ada.ID+"/edit").AssertOK().
+		AssertProp("inverseReferences.0.title", "Analytical Engines").
+		AssertProp("inverseReferences.0.typePlural", "Articles")
+	client.Get(authorWorkspace+"/"+grace.ID+"/edit").AssertOK().
+		AssertProp("inverseReferences.0.title", "Analytical Engines")
+
+	// Trashing Grace prevents new articles from selecting Grace.
+	client.Post(authorWorkspace+"/"+grace.ID+"/trash", url.Values{
+		"schemaRevision": {authorType.CandidateID}, "expectedDraft": {grace.DraftID}, "operationId": {"trashGrace00000000001"},
+	}).AssertValid()
+	trashedRef, _ := json.Marshal(map[string]any{
+		aIDs["title"]:       "Trashed Target",
+		aIDs["lead_author"]: grace.ID,
+	})
+	client.From(articleWorkspace+"/create").Post(articleWorkspace, url.Values{
+		"schemaRevision": {articleType.CandidateID}, "operationId": {"trashedRelationRef001"}, "changesJson": {string(trashedRef)}, "clearJson": {"[]"},
+	}).AssertInvalid("form", "lead_author")
+}
