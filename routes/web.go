@@ -4,8 +4,11 @@ import (
 	"net/http"
 
 	"github.com/halowebid/halo-cms/handlers/accounts"
+	"github.com/halowebid/halo-cms/handlers/activations"
 	"github.com/halowebid/halo-cms/handlers/analytics"
 	"github.com/halowebid/halo-cms/handlers/dashboard"
+	"github.com/halowebid/halo-cms/handlers/entries"
+	"github.com/halowebid/halo-cms/handlers/posttypes"
 	"github.com/halowebid/halo-cms/handlers/readiness"
 	"github.com/halowebid/halo-cms/handlers/serviceworker"
 	"github.com/halowebid/halo-cms/handlers/siteindex"
@@ -23,6 +26,20 @@ func Web(route *routing.Router, _ *config.Config) {
 	)
 	route.Get("/account", accounts.Show).Middleware(web.MiddlewareFunc(accounts.Require))
 	route.Get("/dashboard", dashboard.Show).Middleware(web.MiddlewareFunc(accounts.RequireDashboard))
+	route.Get("/dashboard/post-types", posttypes.Index).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
+	route.Get("/dashboard/post-types/create", posttypes.Create).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
+	route.Post("/dashboard/post-types", posttypes.Store).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
+	route.Get("/dashboard/post-types/{type}/edit", posttypes.Edit).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
+	route.Patch("/dashboard/post-types/{type}", posttypes.Update).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
+	route.Post("/dashboard/post-types/{type}/activations", activations.Store).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
+	route.Get("/dashboard/content/{type}", entries.Index).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
+	route.Get("/dashboard/content/{type}/create", entries.Create).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
+	route.Post("/dashboard/content/{type}", entries.Store).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
+	route.Get("/dashboard/content/{type}/{document}/edit", entries.Edit).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
+	route.Patch("/dashboard/content/{type}/{document}", entries.Update).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
+	route.Post("/dashboard/content/{type}/{document}/duplicates", entries.Duplicate).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
+	route.Post("/dashboard/content/{type}/{document}/trash", entries.Trash).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
+	route.Post("/dashboard/content/{type}/{document}/restore", entries.Restore).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
 	route.Get("/dashboard/settings", accounts.ShowSiteSettings)
 	route.Post("/dashboard/settings", accounts.UpdateSiteSettings).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/users", accounts.ShowUsers)

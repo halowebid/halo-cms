@@ -1,0 +1,122 @@
+package feature_test
+
+import (
+	"encoding/json"
+	"net/url"
+	"testing"
+
+	"github.com/halowebid/halo-cms/models"
+	"github.com/halowebid/halo-cms/tests"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
+	"go.laravel.com/webtest"
+)
+
+const postTypesPath = "/dashboard/post-types"
+
+func TestPostTypeAccess(t *testing.T) {
+	const password = "sufficiently long password"
+	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}))
+	client.Post("/setup", url.Values{"setup_token": {setupToken}, "mode": {"on"}, "name": {"CMS Admin"}, "email": {"admin@example.com"}, "password": {password}, "password_confirmation": {password}, "site_name": {"Studio CMS"}, "site_language": {"en"}, "site_timezone": {"UTC"}}).AssertRedirect("/setup/complete")
+	admin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Get(postTypesPath).AssertRedirect("/auth/login")
+	client.Post(postTypesPath, nil).AssertRedirect("/auth/login")
+	client.ActingAs(&admin).Get(postTypesPath + "/create").AssertOK().AssertInertia("post-types/create")
+	client.ActingAs(&admin).Post("/dashboard/users", url.Values{"name": {"Member"}, "email": {"member@example.com"}, "password": {password}}).AssertRedirect("/dashboard/users")
+	member := client.NewBrowser()
+	member.Post("/auth/login", url.Values{"email": {"member@example.com"}, "password": {password}}).AssertRedirect("/dashboard")
+	member.Get(postTypesPath).AssertStatus(403)
+	member.Post(postTypesPath, nil).AssertStatus(403)
+	member.Post(postTypesPath+"/properties/activations", nil).AssertStatus(403)
+	member.Post("/dashboard/content/properties", nil).AssertStatus(403)
+	client.AssertDatabaseCount("content_revisions", 0)
+}
+
+func TestPostTypePrivateDraft(t *testing.T) {
+	client := tests.New(t)
+
+	definition := url.Values{"label": {"Property"}, "plural": {"Properties"}, "key": {"properties"}, "kind": {"collection"}, "fieldsJson": {`[{"id":"","key":"title","kind":"text","label":"Title","required":true},{"id":"","key":"featured","kind":"boolean","label":"Featured","required":false}]`}}
+	client.Post(postTypesPath, definition).AssertValid().AssertInertia("post-types/edit")
+	var id string
+	client.Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Count("types", 1).Where("types.0.id", func(value string) bool { id = value; return id != "" }).Etc()
+	})
+	designer := postTypesPath + "/" + id
+	workspace := "/dashboard/content/" + id
+	client.Get(workspace).AssertStatus(404)
+	loadType := func() models.PostType {
+		t.Helper()
+		var result models.PostType
+		client.Get(designer + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Where("postType", func(value models.PostType) bool { result = value; return result.ID == id }).Etc()
+		})
+		return result
+	}
+	activate := func(pt models.PostType) {
+		t.Helper()
+		client.Post(designer+"/activations", url.Values{"candidateId": {pt.CandidateID}, "activeId": {pt.ActiveID}}).AssertRedirect(workspace).AssertValid()
+	}
+	pt := loadType()
+	if len(pt.Fields) != 2 || pt.Fields[0].ID == "" || pt.Fields[1].ID == "" {
+		t.Fatal("missing field identities")
+	}
+	activate(pt)
+	client.Get(workspace + "/create").AssertInertia("entries/create")
+	title, featured := pt.Fields[0].ID, pt.Fields[1].ID
+	save := url.Values{"schemaRevision": {pt.CandidateID}, "operationId": {"createGardenHouse0001"}, "changesJson": {`{"` + title + `":"Garden House","` + featured + `":false}`}, "clearJson": {"[]"}}
+	client.Post(workspace, save).AssertValid().AssertInertia("entries/edit")
+	client.Post(workspace, save).AssertValid().AssertInertia("entries/edit")
+	client.AssertDatabaseCount("content_revisions", 1)
+	loadEntries := func(path string) []models.Entry {
+		t.Helper()
+		var result []models.Entry
+		client.Get(path).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Where("entries", func(value []models.Entry) bool { result = value; return result != nil }).Etc()
+		})
+		return result
+	}
+	list := loadEntries(workspace + "?search=Garden")
+	if len(list) != 1 {
+		t.Fatal("expected one matching draft")
+	}
+	entry := list[0]
+	path := workspace + "/" + entry.ID
+	pt = loadType()
+	fields, err := json.Marshal(append(pt.Fields, models.Field{Key: "area", Label: "Floor area", Kind: "integer"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition.Set("fieldsJson", string(fields))
+	definition.Set("candidateId", pt.CandidateID)
+	definition.Set("activeId", pt.ActiveID)
+	client.Patch(designer, definition).AssertValid().AssertRedirect(designer + "/edit")
+	next := loadType()
+	activate(next)
+	client.NewBrowser().Get(path+"/edit").AssertOK().AssertProp("entry.id", entry.ID).AssertProp("entry.values."+title, "Garden House").AssertProp("entry.values."+featured, false).AssertProp("postType.fields.2.label", "Floor area")
+	save.Set("expectedDraft", entry.DraftID)
+	save.Set("operationId", "staleGardenHouse00001")
+	client.From(path+"/edit").Patch(path, save).AssertInvalid("form")
+	client.AssertDatabaseCount("content_revisions", 1)
+	action := url.Values{"schemaRevision": {next.CandidateID}, "expectedDraft": {entry.DraftID}, "operationId": {"copyGardenHouse000001"}}
+	client.Post(path+"/duplicates", action).AssertValid().AssertInertia("entries/edit")
+	list = loadEntries(workspace)
+	if len(list) != 2 {
+		t.Fatal("missing independent draft")
+	}
+	for _, duplicate := range list {
+		if duplicate.ID == entry.ID {
+			continue
+		}
+		copyPath := workspace + "/" + duplicate.ID
+		action.Set("expectedDraft", duplicate.DraftID)
+		for _, operation := range []string{"trash", "restore"} {
+			action.Set("operationId", operation+"GardenHouse000001")
+			client.Post(copyPath+"/"+operation, action).AssertValid().AssertRedirect(workspace)
+		}
+		client.Get(copyPath+"/edit").AssertOK().AssertProp("entry.status", "draft").AssertProp("entry.values."+featured, false)
+	}
+	client.Get("/properties").AssertStatus(404)
+}

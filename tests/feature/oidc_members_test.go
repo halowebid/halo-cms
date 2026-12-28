@@ -32,6 +32,7 @@ func TestDashboardApprovesAndRevokesVerifiedOIDCMembers(t *testing.T) {
 	client.WithSession(map[string]any{"yopem_subject": subject, "cms_oidc_member_key": request.AccessKey}).Get("/dashboard").AssertRedirect("/auth/login")
 
 	admin := client.WithSession(map[string]any{"yopem_subject": adminSubject})
+	admin.Get(postTypesPath).AssertOK().AssertInertia("post-types/index")
 	admin.Get(path).AssertOK().AssertProp("oidcMembers.data.0.id", request.ID)
 	admin.Post(endpoint, url.Values{"status": {"admin"}}).AssertRedirect(path).AssertInvalid("status")
 	admin.Post(endpoint, memberForm).AssertRedirect(path)
@@ -43,6 +44,8 @@ func TestDashboardApprovesAndRevokesVerifiedOIDCMembers(t *testing.T) {
 	member.Get("/dashboard").AssertOK().AssertProp("menuManageCMS", false)
 	member.Get("/account").AssertOK()
 	member.Get("/dashboard/settings").AssertStatus(403)
+	member.Get(postTypesPath).AssertStatus(403)
+	member.Post(postTypesPath, nil).AssertStatus(403)
 	member.Post(endpoint, url.Values{"status": {models.MemberInactive}}).AssertStatus(403)
 	admin.WithSession(map[string]any{"yopem_subject": adminSubject}).Post(endpoint, url.Values{"status": {models.MemberInactive}}).AssertRedirect(path)
 	member.WithSession(map[string]any{"yopem_subject": subject, "cms_oidc_member_key": active.AccessKey}).Get("/dashboard").AssertRedirect("/auth/login")
