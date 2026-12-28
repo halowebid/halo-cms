@@ -51,7 +51,8 @@ type typeState struct {
 	Generation int `db:"generation"`
 }
 
-func invalid(message string) error { return fmt.Errorf("%w: %s", models.ErrInvalid, message) }
+func invalid(message string) error  { return fmt.Errorf("%w: %s", models.ErrInvalid, message) }
+func conflict(message string) error { return fmt.Errorf("%w: %s", models.ErrConflict, message) }
 
 func defaultLocaleFor(pt models.PostType) string {
 	if len(pt.Locales) > 0 {
@@ -326,7 +327,7 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 	if actor == "" || input.OperationID == "" || len(input.OperationID) > 255 || len(input.ChangesJSON) > 262144 || len(input.ClearJSON) > 262144 {
 		return "", invalid("Invalid write request.")
 	}
-	if operation != "create" && operation != "update" && operation != "duplicate" && operation != "trash" && operation != "restore" {
+	if operation != "create" && operation != "update" && operation != "autosave" && operation != "duplicate" && operation != "trash" && operation != "restore" {
 		return "", invalid("Invalid operation.")
 	}
 	if (operation == "create") != (id == "") {
@@ -359,11 +360,11 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			return err
 		}
 		if input.SchemaRevision == "" || input.SchemaRevision != pt.ActiveID {
-			return invalid("The active schema has changed.")
+			return conflict("The active schema has changed.")
 		}
 		state, err := db.Table("post_types").WhereEq("id", typeID).WhereEq("active_id", input.SchemaRevision).First[typeState](ctx)
 		if db.IsNotFound(err) {
-			return invalid("The active schema has changed.")
+			return conflict("The active schema has changed.")
 		}
 		if err != nil {
 			return err
@@ -373,7 +374,7 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			return err
 		}
 		if changed != 1 {
-			return invalid("The active schema has changed.")
+			return conflict("The active schema has changed.")
 		}
 		locale, isDefault, err := resolveLocale(pt, input.Locale)
 		if err != nil {
@@ -404,17 +405,17 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			if err != nil {
 				return err
 			}
-			if isDefault || operation != "update" {
+			if isDefault || (operation != "update" && operation != "autosave") {
 				v = defV
 				if input.ExpectedDraft == "" || input.ExpectedDraft != v.DraftID {
-					return invalid("The draft has changed.")
+					return conflict("The draft has changed.")
 				}
 				values = defValues
 			} else {
 				locV, err := findVariant(ctx, id, locale)
 				if err == models.ErrNotFound {
 					if input.ExpectedDraft != "" {
-						return invalid("The draft has changed.")
+						return conflict("The draft has changed.")
 					}
 					creatingLocaleVariant = true
 					values = mergeSharedAndLocalized(pt.Fields, defValues, nil)
@@ -422,7 +423,7 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 					return err
 				} else {
 					if input.ExpectedDraft == "" || input.ExpectedDraft != locV.DraftID {
-						return invalid("The draft has changed.")
+						return conflict("The draft has changed.")
 					}
 					v = locV
 					locValues, err := loadValues(ctx, locV)
@@ -435,7 +436,7 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 		} else if input.ExpectedDraft != "" {
 			return invalid("Invalid draft revision.")
 		}
-		if operation == "create" || operation == "update" {
+		if operation == "create" || operation == "update" || operation == "autosave" {
 			values, err = applyChanges(pt, scope, values, input, !isDefault)
 			if err != nil {
 				return err
@@ -576,7 +577,7 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 				return err
 			}
 			if count != 1 {
-				return invalid("The draft has changed.")
+				return conflict("The draft has changed.")
 			}
 			docUpdate := db.Values{"updated_at": now}
 			if isDefault {

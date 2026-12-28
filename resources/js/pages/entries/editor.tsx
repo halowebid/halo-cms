@@ -1,7 +1,7 @@
 import { Form, Link } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 import { nanoid } from "nanoid"
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import type {
   Entry,
@@ -22,6 +22,7 @@ import { Heading } from "@/components/ui/heading"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { UnsavedChanges } from "@/components/unsaved-changes"
+import { useDraftAutosave } from "@/hooks/use-draft-autosave"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { Workspace } from "@/layouts/workspace"
 import { isFieldVisible } from "@/lib/field-kinds"
@@ -87,6 +88,14 @@ function resolveEditorLocale(postType: PostType, entry?: Entry) {
   }
 }
 
+function entryEditHref(base: string, entry?: Entry, locale?: string): string {
+  if (!entry) return base
+
+  return locale
+    ? `${base}/${entry.id}/edit?locale=${encodeURIComponent(locale)}`
+    : `${base}/${entry.id}/edit`
+}
+
 export function EntryEditor({
   postType,
   entry,
@@ -104,15 +113,46 @@ export function EntryEditor({
     initialEntryValues(postType, entry),
   )
 
-  const [operationId] = useState(() => nanoid())
+  const valuesRef = useRef(values)
   const tabs = collectTabs(postType.fields)
   const [activeTab, setActiveTab] = useState<string>(() => tabs[0] ?? "")
   const base = `/dashboard/content/${postType.id}`
-  const { changes, clear } = entryChanges(postType.fields, values, entry)
+
+  const { currentLocale, isNonDefaultLocale } = resolveEditorLocale(
+    postType,
+    entry,
+  )
+
+  const autosave = useDraftAutosave({
+    base,
+    postType,
+    entry,
+    currentLocale,
+    computeDiff: entryChanges,
+  })
+
+  const baselineEntry = entry
+    ? { ...entry, values: autosave.savedValues }
+    : undefined
+
+  const { changes, clear } = entryChanges(
+    postType.fields,
+    values,
+    baselineEntry,
+  )
+
   const dirty = Object.keys(changes).length > 0 || clear.length > 0
 
   const changeValue = useEventCallback((id: string, value: FieldValue) => {
-    setValues((current) => ({ ...current, [id]: value }))
+    const next = { ...valuesRef.current, [id]: value }
+
+    valuesRef.current = next
+    setValues(next)
+    autosave.schedule(next)
+  })
+
+  const copyUnsavedChanges = useEventCallback(() => {
+    autosave.markCopied(valuesRef.current)
   })
 
   const selectTab = useEventCallback((name: string) => {
@@ -130,15 +170,10 @@ export function EntryEditor({
   })
 
   const currentTab = tabs.includes(activeTab) ? activeTab : (tabs[0] ?? "")
-
-  const { currentLocale, isNonDefaultLocale } = resolveEditorLocale(
-    postType,
-    entry,
-  )
-
   const pageTitle = entry ? `Edit ${postType.label}` : `New ${postType.label}`
   const formAction = entry ? `${base}/${entry.id}` : base
   const formMethod = entry ? "patch" : "post"
+  const reloadHref = entryEditHref(base, entry, currentLocale)
 
   return (
     <UnsavedChanges dirty={dirty}>
@@ -149,7 +184,20 @@ export function EntryEditor({
           entry={entry}
           currentLocale={currentLocale}
         />
-        <Form action={formAction} method={formMethod} onError={handleFormError}>
+        {entry && autosave.status !== "idle" && (
+          <AutosaveNotice
+            note={autosave.note}
+            onCopy={copyUnsavedChanges}
+            reloadHref={reloadHref}
+            status={autosave.status}
+          />
+        )}
+        <Form
+          action={formAction}
+          method={formMethod}
+          onError={handleFormError}
+          onStart={autosave.cancel}
+        >
           {({ errors, processing }) => (
             <Box render={<div {...stylex.props(styles.form)} />}>
               <FormErrors errors={errors} excludeFields={postType.fields} />
@@ -161,9 +209,13 @@ export function EntryEditor({
               <input
                 type="hidden"
                 name="expectedDraft"
-                value={entry?.draftId ?? ""}
+                value={autosave.draftId}
               />
-              <input type="hidden" name="operationId" value={operationId} />
+              <input
+                type="hidden"
+                name="operationId"
+                value={autosave.operationId}
+              />
               <input type="hidden" name="locale" value={currentLocale} />
               <input
                 type="hidden"
@@ -206,30 +258,113 @@ export function EntryEditor({
           )}
         </Form>
         {entry && (
-          <EntryActionsBar
-            base={base}
-            postType={postType}
-            entry={entry}
-            dirty={dirty}
-          />
-        )}
-        {entry && inverseReferences && inverseReferences.length > 0 && (
-          <InverseReferencesPanel
-            label={postType.label}
-            references={inverseReferences}
-          />
-        )}
-        {entry && revisions && revisions.length > 0 && (
-          <RevisionsPanel
+          <EntryFooterPanels
             base={base}
             dirty={dirty}
             entry={entry}
+            inverseReferences={inverseReferences}
             postType={postType}
             revisions={revisions}
           />
         )}
       </Workspace>
     </UnsavedChanges>
+  )
+}
+
+export function EntryFooterPanels({
+  base,
+  postType,
+  entry,
+  dirty,
+  inverseReferences,
+  revisions,
+}: {
+  base: string
+  postType: PostType
+  entry: Entry
+  dirty: boolean
+  inverseReferences?: InverseReference[]
+  revisions?: EntryRevision[]
+}) {
+  return (
+    <>
+      <EntryActionsBar
+        base={base}
+        postType={postType}
+        entry={entry}
+        dirty={dirty}
+      />
+      {inverseReferences && inverseReferences.length > 0 && (
+        <InverseReferencesPanel
+          label={postType.label}
+          references={inverseReferences}
+        />
+      )}
+      {revisions && revisions.length > 0 && (
+        <RevisionsPanel
+          base={base}
+          dirty={dirty}
+          entry={entry}
+          postType={postType}
+          revisions={revisions}
+        />
+      )}
+    </>
+  )
+}
+
+export function AutosaveNotice({
+  status,
+  note,
+  reloadHref,
+  onCopy,
+}: {
+  status: "saving" | "saved" | "conflict" | "error"
+  note: string
+  reloadHref: string
+  onCopy: () => void
+}) {
+  if (status === "conflict") {
+    return (
+      <Box render={<div role="alert" {...stylex.props(styles.conflict)} />}>
+        <Stack>
+          <Text tone="destructive">
+            {note || "Another save updated this draft."} Your unsaved edits are
+            still in the form.
+          </Text>
+          <Box render={<div {...stylex.props(styles.actions)} />}>
+            <Button type="button" size="sm" variant="outline" onClick={onCopy}>
+              Copy unsaved edits
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              render={<Link href={reloadHref} />}
+            >
+              Reload latest draft
+            </Button>
+          </Box>
+        </Stack>
+      </Box>
+    )
+  }
+
+  const label =
+    status === "saving"
+      ? "Autosaving draft..."
+      : status === "saved"
+        ? `Draft autosaved${note ? ` at ${note}` : "."}`
+        : note
+
+  return (
+    <Text
+      role={status === "error" ? "alert" : "status"}
+      size="small"
+      tone={status === "error" ? "destructive" : "muted"}
+    >
+      {label}
+    </Text>
   )
 }
 
@@ -651,6 +786,14 @@ function entryChanges(
 }
 
 const styles = stylex.create({
+  conflict: {
+    borderColor: tokens["--destructive"],
+    borderRadius: tokens["--radius"],
+    borderStyle: "solid",
+    borderWidth: 1,
+    padding: "0.75rem 1rem",
+    maxInlineSize: "48rem",
+  },
   form: {
     display: "flex",
     flexDirection: "column",

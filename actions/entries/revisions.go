@@ -12,6 +12,28 @@ import (
 	"go.laravel.com/db"
 )
 
+type AutosaveResult struct {
+	DocumentID string `json:"documentId"`
+	DraftID    string `json:"draftId"`
+	SavedAt    string `json:"savedAt"`
+}
+
+func Autosave(ctx context.Context, scope models.AccessScope, typeID, docID string, input Input) (AutosaveResult, error) {
+	id, err := Write(ctx, scope, typeID, docID, "autosave", input)
+	if err != nil {
+		return AutosaveResult{}, err
+	}
+	entry, err := Get(ctx, scope, typeID, id, input.Locale)
+	if err != nil {
+		return AutosaveResult{}, err
+	}
+	return AutosaveResult{
+		DocumentID: id,
+		DraftID:    entry.DraftID,
+		SavedAt:    date.Now(ctx).UTC().Format(time.RFC3339),
+	}, nil
+}
+
 type revisionRow struct {
 	ID        string    `db:"id"`
 	ParentID  string    `db:"parent_id"`

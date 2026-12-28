@@ -220,6 +220,48 @@ func RestoreRevision(r *web.Request) *web.Response {
 	return web.Redirect(path).WithStatus(http.StatusSeeOther)
 }
 
+func Autosave(r *web.Request) *web.Response {
+	form, err := r.Validate[input]()
+	if err != nil {
+		return web.JSON(map[string]any{"error": "Invalid autosave payload."}).WithStatus(http.StatusUnprocessableEntity)
+	}
+	if !rules.ContentFields(r, "schemaRevision", "expectedDraft", "operationId", "locale", "changesJson", "clearJson") {
+		return web.JSON(map[string]any{"error": "Submit only the listed fields, once each."}).WithStatus(http.StatusUnprocessableEntity)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	result, err := entries.Autosave(r, scope, r.PathValue("type"), r.PathValue("document"), entries.Input{
+		SchemaRevision: form.SchemaRevision,
+		ExpectedDraft:  form.ExpectedDraft,
+		OperationID:    form.OperationID,
+		Locale:         form.Locale,
+		ChangesJSON:    form.ChangesJSON,
+		ClearJSON:      form.ClearJSON,
+	})
+	if err != nil {
+		if errors.Is(err, models.ErrForbidden) {
+			return web.JSON(map[string]any{"error": "Forbidden."}).WithStatus(http.StatusForbidden)
+		}
+		if errors.Is(err, models.ErrNotFound) {
+			return web.JSON(map[string]any{"error": "Entry not found."}).WithStatus(http.StatusNotFound)
+		}
+		if errors.Is(err, models.ErrConflict) {
+			return web.JSON(map[string]any{"error": err.Error(), "conflict": true}).WithStatus(http.StatusConflict)
+		}
+		var ve *models.ValidationError
+		if errors.As(err, &ve) {
+			return web.JSON(map[string]any{"error": ve.Message, "fields": ve.Fields}).WithStatus(http.StatusUnprocessableEntity)
+		}
+		if errors.Is(err, models.ErrInvalid) {
+			return web.JSON(map[string]any{"error": err.Error()}).WithStatus(http.StatusUnprocessableEntity)
+		}
+		return web.Fail(err)
+	}
+	return web.JSON(result)
+}
+
 func write(r *web.Request, operation string) *web.Response {
 	form, err := r.Validate[input]()
 	if err != nil {
@@ -268,7 +310,7 @@ func failure(err error) *web.Response {
 		}
 		return web.InvalidErrors(invalid)
 	}
-	if errors.Is(err, models.ErrInvalid) {
+	if errors.Is(err, models.ErrConflict) || errors.Is(err, models.ErrInvalid) {
 		return web.Invalid("form", err.Error())
 	}
 	return web.Fail(err)

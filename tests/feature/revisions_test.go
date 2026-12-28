@@ -149,3 +149,114 @@ func TestRevisionHistoryAndDraftRestoration(t *testing.T) {
 		"schemaRevision": {pt.CandidateID}, "expectedDraft": {restoredEntry.DraftID}, "operationId": {"histRestoreDupSlug001"},
 	}).AssertInvalid("slug")
 }
+
+func TestDraftAutosaveAndConflictRecovery(t *testing.T) {
+	const password = "sufficiently long password"
+	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}))
+	client.Post("/setup", url.Values{
+		"setup_token": {setupToken}, "mode": {"on"}, "name": {"CMS Admin"}, "email": {"admin@example.com"},
+		"password": {password}, "password_confirmation": {password},
+		"site_name": {"Autosave Studio"}, "site_language": {"en"}, "site_timezone": {"UTC"},
+	}).AssertRedirect("/setup/complete")
+
+	admin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fieldsJSON, _ := json.Marshal([]models.Field{
+		{Key: "title", Label: "Title", Kind: "text", Required: true},
+		{Key: "body", Label: "Body", Kind: "textarea"},
+	})
+	client.ActingAs(&admin).Post(postTypesPath, url.Values{
+		"label": {"Note"}, "plural": {"Notes"}, "key": {"notes"}, "kind": {"collection"}, "fieldsJson": {string(fieldsJSON)},
+	}).AssertValid()
+
+	var pt models.PostType
+	client.ActingAs(&admin).Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { pt = value; return value.ID != "" }).Etc()
+	})
+	client.ActingAs(&admin).Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{
+		"candidateId": {pt.CandidateID}, "activeId": {""},
+	}).AssertValid()
+
+	ids := map[string]string{}
+	for _, f := range pt.Fields {
+		ids[f.Key] = f.ID
+	}
+	workspace := "/dashboard/content/" + pt.ID
+
+	initial, _ := json.Marshal(map[string]any{ids["title"]: "Draft 1", ids["body"]: "First"})
+	client.ActingAs(&admin).Post(workspace, url.Values{
+		"schemaRevision": {pt.CandidateID}, "operationId": {"autoCreate00000000001"}, "changesJson": {string(initial)}, "clearJson": {"[]"},
+	}).AssertValid()
+
+	var entries []models.Entry
+	client.ActingAs(&admin).Get(workspace).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entries", func(value []models.Entry) bool { entries = value; return len(value) == 1 }).Etc()
+	})
+	doc := entries[0]
+
+	// Autosave creates a new revision with origin="autosave" and returns JSON draftId.
+	autoChange, _ := json.Marshal(map[string]any{ids["body"]: "Autosaved body"})
+	autoPayload := map[string]string{
+		"schemaRevision": pt.CandidateID,
+		"expectedDraft":  doc.DraftID,
+		"operationId":    "autoSave0000000000001",
+		"changesJson":    string(autoChange),
+		"clearJson":      "[]",
+	}
+	res := client.ActingAs(&admin).PostJSON(workspace+"/"+doc.ID+"/autosave", autoPayload).AssertOK()
+	var saved struct {
+		DocumentID string `json:"documentId"`
+		DraftID    string `json:"draftId"`
+		SavedAt    string `json:"savedAt"`
+	}
+	if err := json.Unmarshal([]byte(res.Body), &saved); err != nil || saved.DraftID == "" || saved.DraftID == doc.DraftID {
+		t.Fatalf("expected new draftId from autosave, got err=%v body=%s", err, res.Body)
+	}
+
+	// Replaying the same operationId is idempotent.
+	replay := client.ActingAs(&admin).PostJSON(workspace+"/"+doc.ID+"/autosave", autoPayload).AssertOK()
+	var replayed struct {
+		DraftID string `json:"draftId"`
+	}
+	_ = json.Unmarshal([]byte(replay.Body), &replayed)
+	if replayed.DraftID != saved.DraftID {
+		t.Fatalf("expected idempotent replay draftId %s, got %s", saved.DraftID, replayed.DraftID)
+	}
+
+	// Stale expectedDraft returns 409 Conflict JSON for conflict recovery.
+	staleChange, _ := json.Marshal(map[string]any{ids["body"]: "Conflicting edit"})
+	conflictRes := client.ActingAs(&admin).PostJSON(workspace+"/"+doc.ID+"/autosave", map[string]string{
+		"schemaRevision": pt.CandidateID,
+		"expectedDraft":  doc.DraftID,
+		"operationId":    "autoSaveStale00000001",
+		"changesJson":    string(staleChange),
+		"clearJson":      "[]",
+	}).AssertStatus(409)
+	var conflictBody struct {
+		Conflict bool   `json:"conflict"`
+		Error    string `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(conflictRes.Body), &conflictBody); err != nil || !conflictBody.Conflict {
+		t.Fatalf("expected conflict=true JSON body, got %s", conflictRes.Body)
+	}
+
+	// Clearing a required field returns 422 JSON with field errors.
+	clearTitle, _ := json.Marshal([]string{ids["title"]})
+	client.ActingAs(&admin).PostJSON(workspace+"/"+doc.ID+"/autosave", map[string]string{
+		"schemaRevision": pt.CandidateID,
+		"expectedDraft":  saved.DraftID,
+		"operationId":    "autoSaveInvalid000001",
+		"changesJson":    "{}",
+		"clearJson":      string(clearTitle),
+	}).AssertStatus(422)
+
+	// Revision history records the autosave snapshot.
+	client.ActingAs(&admin).Get(workspace + "/" + doc.ID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("revisions", func(value []models.EntryRevision) bool {
+			return len(value) == 2 && value[0].Origin == "autosave" && value[0].ID == saved.DraftID
+		}).Etc()
+	})
+}

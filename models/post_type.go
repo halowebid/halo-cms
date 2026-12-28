@@ -5,6 +5,7 @@ import "errors"
 var (
 	ErrNotFound = errors.New("content not found")
 	ErrInvalid  = errors.New("invalid content")
+	ErrConflict = errors.New("revision conflict")
 )
 
 type FieldErrors map[string][]string
