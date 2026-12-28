@@ -37,6 +37,19 @@ type FieldOption struct {
 	Label string `json:"label"`
 }
 
+type FieldCondition struct {
+	FieldKey string `json:"fieldKey"`
+	Operator string `json:"operator"`
+	Value    string `json:"value,omitempty"`
+}
+
+type FieldLayout struct {
+	ID     string  `json:"id"`
+	Key    string  `json:"key"`
+	Label  string  `json:"label"`
+	Fields []Field `json:"fields"`
+}
+
 type Constraints struct {
 	MinLength      *int          `json:"minLength,omitempty"`
 	MaxLength      *int          `json:"maxLength,omitempty"`
@@ -61,14 +74,18 @@ type Constraints struct {
 }
 
 type Field struct {
-	ID          string       `json:"id"`
-	Key         string       `json:"key"`
-	Label       string       `json:"label"`
-	Kind        string       `json:"kind"`
-	Required    bool         `json:"required"`
-	Unique      bool         `json:"unique,omitempty"`
-	Help        string       `json:"help,omitempty"`
-	Constraints *Constraints `json:"constraints,omitempty"`
+	ID          string           `json:"id"`
+	Key         string           `json:"key"`
+	Label       string           `json:"label"`
+	Kind        string           `json:"kind"`
+	Required    bool             `json:"required"`
+	Unique      bool             `json:"unique,omitempty"`
+	Help        string           `json:"help,omitempty"`
+	Tab         string           `json:"tab,omitempty"`
+	Constraints *Constraints     `json:"constraints,omitempty"`
+	Conditions  []FieldCondition `json:"conditions,omitempty"`
+	Fields      []Field          `json:"fields,omitempty"`
+	Layouts     []FieldLayout    `json:"layouts,omitempty"`
 }
 
 func (f Field) IsUnique() bool {

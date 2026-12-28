@@ -25,6 +25,11 @@ import { isString } from "@/lib/stylex"
 import { tokens } from "@/styles/tokens.stylex"
 
 import {
+  FlexibleFieldInput,
+  GroupFieldInput,
+  RepeaterFieldInput,
+} from "./nested-inputs"
+import {
   DateInput,
   DateTimeInput,
   JsonFieldInput,
@@ -41,6 +46,8 @@ interface Props {
   preview?: boolean
   controlId?: string
   error?: string
+  allErrors?: Record<string, string>
+  errorPath?: string
   sourceValue?: string
 }
 
@@ -70,6 +77,8 @@ export function FieldControl({
   preview = false,
   controlId,
   error,
+  allErrors,
+  errorPath,
   sourceValue,
 }: Props) {
   const id = controlId ?? `field-${field.id}`
@@ -96,6 +105,8 @@ export function FieldControl({
         preview={preview}
         controlId={id}
         error={error}
+        allErrors={allErrors}
+        errorPath={errorPath ?? field.key}
         describedBy={describedBy}
         sourceValue={sourceValue}
       />
@@ -367,6 +378,18 @@ export function ScalarTextInput({
   )
 }
 
+export function GroupInputAdapter(props: InputProps) {
+  return <GroupFieldInput {...props} ChildControl={FieldControl} />
+}
+
+export function RepeaterInputAdapter(props: InputProps) {
+  return <RepeaterFieldInput {...props} ChildControl={FieldControl} />
+}
+
+export function FlexibleInputAdapter(props: InputProps) {
+  return <FlexibleFieldInput {...props} ChildControl={FieldControl} />
+}
+
 const inputByKind: Record<FieldKind, ComponentType<InputProps>> = {
   text: ScalarTextInput,
   textarea: TextareaInput,
@@ -385,6 +408,9 @@ const inputByKind: Record<FieldKind, ComponentType<InputProps>> = {
   radio: RadioGroupInput,
   checkbox_group: MultiChoiceInput,
   json: JsonFieldInput,
+  group: GroupInputAdapter,
+  repeater: RepeaterInputAdapter,
+  flexible: FlexibleInputAdapter,
 }
 
 const styles = stylex.create({

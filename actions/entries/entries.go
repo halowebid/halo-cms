@@ -260,6 +260,9 @@ func Write(ctx context.Context, actor, typeID, id, operation string, input Input
 						delete(values, field.ID)
 					}
 				}
+				if err := regenerateNestedIDs(pt.Fields, values); err != nil {
+					return err
+				}
 			}
 			newID, err := nanoid.New()
 			if err != nil {
@@ -471,27 +474,15 @@ func applyChanges(fields []models.Field, values map[string]json.RawMessage, inpu
 	for _, field := range fields {
 		byID[field.ID] = field
 	}
-	fieldErrs := models.FieldErrors{}
 	for key, value := range changes {
-		field, ok := byID[key]
-		if !ok || string(value) == "null" {
+		if _, ok := byID[key]; !ok || string(value) == "null" {
 			return nil, invalid("Invalid field value.")
 		}
-		validated, msg := validateFieldValue(field, value)
-		if msg != "" {
-			fieldErrs.Add(field.Key, msg)
-			continue
-		}
-		if isEmptyFieldValue(field, validated) && !field.Required && field.Kind != "text" && field.Kind != "textarea" {
-			delete(values, key)
-			continue
-		}
-		values[key] = validated
+		values[key] = value
 	}
 	seen := map[string]bool{}
 	for _, key := range clear {
-		field, ok := byID[key]
-		if !ok || seen[key] {
+		if _, ok := byID[key]; !ok || seen[key] {
 			return nil, invalid("Invalid field clear.")
 		}
 		if _, ok := changes[key]; ok {
@@ -499,20 +490,11 @@ func applyChanges(fields []models.Field, values map[string]json.RawMessage, inpu
 		}
 		seen[key] = true
 		delete(values, key)
-		if field.Required {
-			fieldErrs.Add(field.Key, fmt.Sprintf("%s is required.", field.Label))
-		}
 	}
-	for _, field := range fields {
-		if !field.Required || len(fieldErrs[field.Key]) > 0 {
-			continue
-		}
-		raw, ok := values[field.ID]
-		if !ok || isEmptyFieldValue(field, raw) {
-			fieldErrs.Add(field.Key, fmt.Sprintf("%s is required.", field.Label))
-		}
+	fieldErrs := models.FieldErrors{}
+	if err := validateScope(fields, values, "", fieldErrs, true); err != nil {
+		return nil, err
 	}
-	validateCrossFieldRules(fields, values, fieldErrs)
 	if len(fieldErrs) > 0 {
 		return nil, &models.ValidationError{Message: "Fix the highlighted fields and try again.", Fields: fieldErrs}
 	}

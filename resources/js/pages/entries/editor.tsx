@@ -15,7 +15,42 @@ import { Text } from "@/components/ui/text"
 import { UnsavedChanges } from "@/components/unsaved-changes"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { Workspace } from "@/layouts/workspace"
+import { isFieldVisible } from "@/lib/field-kinds"
 import { tokens } from "@/styles/tokens.stylex"
+
+function tabName(field: Field): string {
+  const trimmed = field.tab?.trim() ?? ""
+
+  return trimmed.length > 0 ? trimmed : "General"
+}
+
+function collectTabs(fields: Field[]): string[] {
+  const hasExplicitTab = fields.some((field) => Boolean(field.tab?.trim()))
+
+  if (!hasExplicitTab) return []
+
+  const tabs: string[] = []
+  const seen = new Set<string>()
+
+  for (const field of fields) {
+    const name = tabName(field)
+
+    if (!seen.has(name)) {
+      seen.add(name)
+      tabs.push(name)
+    }
+  }
+
+  return tabs
+}
+
+function fieldHasError(field: Field, errors: Record<string, string>): boolean {
+  if (field.key in errors) return true
+
+  const prefix = `${field.key}.`
+
+  return Object.keys(errors).some((key) => key.startsWith(prefix))
+}
 
 export function EntryEditor({
   postType,
@@ -34,6 +69,8 @@ export function EntryEditor({
   )
 
   const [operationId] = useState(() => nanoid())
+  const tabs = collectTabs(postType.fields)
+  const [activeTab, setActiveTab] = useState<string>(() => tabs[0] ?? "")
   const base = `/dashboard/content/${postType.id}`
   const { changes, clear } = entryChanges(postType.fields, values, entry)
 
@@ -43,7 +80,26 @@ export function EntryEditor({
     setValues((current) => ({ ...current, [id]: value }))
   })
 
+  const selectTab = useEventCallback((name: string) => {
+    setActiveTab(name)
+  })
+
+  const handleFormError = useEventCallback((errors: Record<string, string>) => {
+    if (tabs.length > 0) {
+      const failingField = postType.fields.find((field) =>
+        fieldHasError(field, errors),
+      )
+
+      if (failingField) {
+        setActiveTab(tabName(failingField))
+      }
+    }
+
+    focusInvalidInstallationField()
+  })
+
   const isSingleton = postType.kind === "singleton"
+  const currentTab = tabs.includes(activeTab) ? activeTab : (tabs[0] ?? "")
 
   return (
     <UnsavedChanges dirty={dirty}>
@@ -67,7 +123,7 @@ export function EntryEditor({
         <Form
           action={entry ? `${base}/${entry.id}` : base}
           method={entry ? "patch" : "post"}
-          onError={focusInvalidInstallationField}
+          onError={handleFormError}
         >
           {({ errors, processing }) => (
             <Box render={<div {...stylex.props(styles.form)} />}>
@@ -93,7 +149,21 @@ export function EntryEditor({
                 name="clearJson"
                 value={JSON.stringify(clear)}
               />
+              {tabs.length > 0 && (
+                <EntryTabBar
+                  tabs={tabs}
+                  activeTab={currentTab}
+                  fields={postType.fields}
+                  errors={errors}
+                  onSelect={selectTab}
+                />
+              )}
               {postType.fields.map((field) => {
+                if (!isFieldVisible(field, postType.fields, values)) return null
+
+                if (tabs.length > 0 && tabName(field) !== currentTab)
+                  return null
+
                 const sourceField =
                   field.kind === "slug" && field.constraints?.sourceKey
                     ? postType.fields.find(
@@ -117,6 +187,7 @@ export function EntryEditor({
                     field={field}
                     value={values[field.id]}
                     error={errors[field.key]}
+                    allErrors={errors}
                     sourceValue={sourceValue}
                     onChange={changeValue}
                   />
@@ -202,16 +273,87 @@ export function EntryAction({
   )
 }
 
+export function EntryTabBar({
+  tabs,
+  activeTab,
+  fields,
+  errors,
+  onSelect,
+}: {
+  tabs: string[]
+  activeTab: string
+  fields: Field[]
+  errors: Record<string, string>
+  onSelect: (tab: string) => void
+}) {
+  return (
+    <Box
+      render={
+        <div
+          role="tablist"
+          aria-label="Form sections"
+          {...stylex.props(styles.actions)}
+        />
+      }
+    >
+      {tabs.map((tab) => {
+        const hasError = fields.some(
+          (field) => tabName(field) === tab && fieldHasError(field, errors),
+        )
+
+        return (
+          <EntryTabButton
+            key={tab}
+            tab={tab}
+            active={tab === activeTab}
+            hasError={hasError}
+            onSelect={onSelect}
+          />
+        )
+      })}
+    </Box>
+  )
+}
+
+export function EntryTabButton({
+  tab,
+  active,
+  hasError,
+  onSelect,
+}: {
+  tab: string
+  active: boolean
+  hasError: boolean
+  onSelect: (tab: string) => void
+}) {
+  const handleSelect = useEventCallback(() => onSelect(tab))
+
+  return (
+    <Button
+      role="tab"
+      aria-selected={active}
+      variant={active ? "secondary" : "outline"}
+      onClick={handleSelect}
+      render={<button {...stylex.props(styles.button)} />}
+    >
+      {tab}
+      {hasError ? " (!)" : ""}
+    </Button>
+  )
+}
+
 export function EntryField({
   field,
   value,
   error,
+  allErrors,
   sourceValue,
   onChange,
 }: {
   field: Field
   value: FieldValue | undefined
   error?: string
+  allErrors?: Record<string, string>
   sourceValue?: string
   onChange: (id: string, value: FieldValue) => void
 }) {
@@ -227,6 +369,8 @@ export function EntryField({
         field={field}
         value={value}
         error={error}
+        allErrors={allErrors}
+        errorPath={field.key}
         sourceValue={sourceValue}
         onChange={change}
       />

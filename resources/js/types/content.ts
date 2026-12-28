@@ -16,10 +16,33 @@ export type FieldKind =
   | "radio"
   | "checkbox_group"
   | "json"
+  | "group"
+  | "repeater"
+  | "flexible"
 
 export interface FieldOption {
   key: string
   label: string
+}
+
+export type ConditionOperator =
+  | "equals"
+  | "not_equals"
+  | "empty"
+  | "present"
+  | "selected"
+
+export interface FieldCondition {
+  fieldKey: string
+  operator: ConditionOperator
+  value?: string
+}
+
+export interface FieldLayout {
+  id: string
+  key: string
+  label: string
+  fields: Field[]
 }
 
 export interface FieldConstraints {
@@ -53,7 +76,11 @@ export interface Field {
   required: boolean
   unique?: boolean
   help?: string
+  tab?: string
   constraints?: FieldConstraints
+  conditions?: FieldCondition[]
+  fields?: Field[]
+  layouts?: FieldLayout[]
 }
 
 export interface PostType {

@@ -23,6 +23,11 @@ import { isChoiceKind, supportsUnique } from "@/lib/field-kinds"
 import { tokens } from "@/styles/tokens.stylex"
 
 import {
+  ConditionEditor,
+  FlexibleLayoutsEditor,
+  GroupRepeaterEditor,
+} from "./nested-constraints"
+import {
   ChoiceConstraints,
   DateConstraints,
   JsonConstraints,
@@ -123,21 +128,36 @@ export function FieldConstraintSettings({
     },
   )
 
+  const changeTab = useEventCallback((event: ChangeEvent<HTMLInputElement>) => {
+    onUpdate({ tab: event.target.value || undefined })
+  })
+
   const changeUnique = useEventCallback((unique: boolean) => {
     onUpdate({ unique: unique || undefined })
   })
 
   return (
     <Stack>
-      <Stack>
-        <Label htmlFor={`field-help-${localId}`}>Help text</Label>
-        <Input
-          id={`field-help-${localId}`}
-          value={field.help ?? ""}
-          placeholder="Optional instructions shown to editors"
-          onChange={changeHelp}
-        />
-      </Stack>
+      <Box render={<div {...stylex.props(styles.grid)} />}>
+        <Stack>
+          <Label htmlFor={`field-help-${localId}`}>Help text</Label>
+          <Input
+            id={`field-help-${localId}`}
+            value={field.help ?? ""}
+            placeholder="Optional instructions shown to editors"
+            onChange={changeHelp}
+          />
+        </Stack>
+        <Stack>
+          <Label htmlFor={`field-tab-${localId}`}>Tab section</Label>
+          <Input
+            id={`field-tab-${localId}`}
+            value={field.tab ?? ""}
+            placeholder="Optional tab label (e.g. SEO)"
+            onChange={changeTab}
+          />
+        </Stack>
+      </Box>
       {supportsUnique(field.kind) && field.kind !== "slug" && (
         <HStack>
           <Checkbox
@@ -149,67 +169,155 @@ export function FieldConstraintSettings({
           <Label htmlFor={`unique-${localId}`}>Unique value</Label>
         </HStack>
       )}
-      {field.kind === "slug" && (
-        <SlugConstraints
-          localId={localId}
-          field={field}
-          constraints={constraints}
-          allFields={allFields}
-          onPatch={patchConstraints}
-        />
-      )}
-      {(field.kind === "text" || field.kind === "textarea") && (
-        <TextConstraints
-          localId={localId}
-          field={field}
-          constraints={constraints}
-          onPatch={patchConstraints}
-        />
-      )}
-      {field.kind === "integer" && (
-        <IntegerConstraints
-          localId={localId}
-          field={field}
-          constraints={constraints}
-          onPatch={patchConstraints}
-        />
-      )}
-      {(field.kind === "decimal" || field.kind === "money") && (
-        <DecimalConstraints
-          localId={localId}
-          field={field}
-          constraints={constraints}
-          onPatch={patchConstraints}
-        />
-      )}
-      {(field.kind === "date" || field.kind === "datetime") && (
-        <DateConstraints
-          localId={localId}
-          field={field}
-          constraints={constraints}
-          allFields={allFields}
-          onPatch={patchConstraints}
-        />
-      )}
-      {isChoiceKind(field.kind) && (
-        <ChoiceConstraints
-          localId={localId}
-          field={field}
-          constraints={constraints}
-          activeField={activeField}
-          onPatch={patchConstraints}
-        />
-      )}
-      {field.kind === "json" && (
-        <JsonConstraints
-          localId={localId}
-          field={field}
-          constraints={constraints}
-          onPatch={patchConstraints}
-        />
-      )}
+      <ScalarConstraintSection
+        localId={localId}
+        field={field}
+        constraints={constraints}
+        allFields={allFields}
+        activeField={activeField}
+        onPatch={patchConstraints}
+      />
+      <NestedConstraintSection
+        localId={localId}
+        field={field}
+        constraints={constraints}
+        activeField={activeField}
+        onUpdate={onUpdate}
+        onPatch={patchConstraints}
+      />
+      <ConditionEditor
+        localId={localId}
+        field={field}
+        allFields={allFields}
+        onUpdate={onUpdate}
+      />
     </Stack>
   )
+}
+
+export function ScalarConstraintSection({
+  localId,
+  field,
+  constraints,
+  allFields,
+  activeField,
+  onPatch,
+}: ConstraintEditorProps & {
+  allFields: { field: Field }[]
+  activeField?: Field
+}) {
+  if (field.kind === "slug")
+    return (
+      <SlugConstraints
+        localId={localId}
+        field={field}
+        constraints={constraints}
+        allFields={allFields}
+        onPatch={onPatch}
+      />
+    )
+
+  if (field.kind === "text" || field.kind === "textarea")
+    return (
+      <TextConstraints
+        localId={localId}
+        field={field}
+        constraints={constraints}
+        onPatch={onPatch}
+      />
+    )
+
+  if (field.kind === "integer")
+    return (
+      <IntegerConstraints
+        localId={localId}
+        field={field}
+        constraints={constraints}
+        onPatch={onPatch}
+      />
+    )
+
+  if (field.kind === "decimal" || field.kind === "money")
+    return (
+      <DecimalConstraints
+        localId={localId}
+        field={field}
+        constraints={constraints}
+        onPatch={onPatch}
+      />
+    )
+
+  if (field.kind === "date" || field.kind === "datetime")
+    return (
+      <DateConstraints
+        localId={localId}
+        field={field}
+        constraints={constraints}
+        allFields={allFields}
+        onPatch={onPatch}
+      />
+    )
+
+  if (isChoiceKind(field.kind))
+    return (
+      <ChoiceConstraints
+        localId={localId}
+        field={field}
+        constraints={constraints}
+        activeField={activeField}
+        onPatch={onPatch}
+      />
+    )
+
+  if (field.kind === "json")
+    return (
+      <JsonConstraints
+        localId={localId}
+        field={field}
+        constraints={constraints}
+        onPatch={onPatch}
+      />
+    )
+
+  return null
+}
+
+export function NestedConstraintSection({
+  localId,
+  field,
+  constraints,
+  activeField,
+  onUpdate,
+  onPatch,
+}: ConstraintEditorProps & {
+  activeField?: Field
+  onUpdate: (change: Partial<Field>) => void
+}) {
+  if (field.kind === "group" || field.kind === "repeater")
+    return (
+      <GroupRepeaterEditor
+        localId={localId}
+        field={field}
+        constraints={constraints}
+        activeField={activeField}
+        onUpdate={onUpdate}
+        onPatchConstraints={onPatch}
+      />
+    )
+
+  if (field.kind === "flexible")
+    return (
+      <FlexibleLayoutsEditor
+        localId={localId}
+        field={field}
+        constraints={constraints}
+        activeField={activeField}
+        onUpdate={onUpdate}
+        onPatchConstraints={onPatch}
+      />
+    )
+
+  return null
 }
 
 export function SlugConstraints({

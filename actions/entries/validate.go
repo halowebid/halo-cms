@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/halowebid/halo-cms/models"
+	nanoid "github.com/matoous/go-nanoid/v2"
 	"go.laravel.com/numeric"
 )
 
@@ -35,6 +36,357 @@ type moneyValue struct {
 type dateTimeValue struct {
 	Value    string `json:"value"`
 	Timezone string `json:"timezone"`
+}
+
+type repeaterRow struct {
+	ID     string                     `json:"id"`
+	Values map[string]json.RawMessage `json:"values"`
+}
+
+type flexibleBlock struct {
+	ID     string                     `json:"id"`
+	Layout string                     `json:"layout"`
+	Values map[string]json.RawMessage `json:"values"`
+}
+
+func joinPath(parts ...string) string {
+	filtered := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p != "" {
+			filtered = append(filtered, p)
+		}
+	}
+	return strings.Join(filtered, ".")
+}
+
+func validateScope(fields []models.Field, values map[string]json.RawMessage, prefix string, fieldErrs models.FieldErrors, enforceRequired bool) error {
+	byID := make(map[string]models.Field, len(fields))
+	byKey := make(map[string]models.Field, len(fields))
+	for _, field := range fields {
+		byID[field.ID] = field
+		byKey[field.Key] = field
+	}
+	for id, raw := range values {
+		field, ok := byID[id]
+		if !ok {
+			return invalid("Invalid field value.")
+		}
+		if string(raw) == "null" {
+			return invalid("Invalid field value.")
+		}
+		path := joinPath(prefix, field.Key)
+		childRequired := enforceRequired && isFieldVisible(field, byKey, values)
+		switch field.Kind {
+		case "group":
+			normalized, err := validateGroupValue(field, raw, path, fieldErrs, childRequired)
+			if err != nil {
+				return err
+			}
+			if normalized != nil {
+				values[id] = normalized
+			}
+		case "repeater":
+			normalized, err := validateRepeaterValue(field, raw, path, fieldErrs, childRequired)
+			if err != nil {
+				return err
+			}
+			if normalized != nil {
+				values[id] = normalized
+			}
+		case "flexible":
+			normalized, err := validateFlexibleValue(field, raw, path, fieldErrs, childRequired)
+			if err != nil {
+				return err
+			}
+			if normalized != nil {
+				values[id] = normalized
+			}
+		default:
+			validated, msg := validateFieldValue(field, raw)
+			if msg != "" {
+				fieldErrs.Add(path, msg)
+				continue
+			}
+			if isEmptyFieldValue(field, validated) && !field.Required && field.Kind != "text" && field.Kind != "textarea" {
+				delete(values, id)
+				continue
+			}
+			values[id] = validated
+		}
+	}
+	if enforceRequired {
+		for _, field := range fields {
+			path := joinPath(prefix, field.Key)
+			if !isFieldVisible(field, byKey, values) {
+				continue
+			}
+			if !field.Required || len(fieldErrs[path]) > 0 {
+				continue
+			}
+			raw, ok := values[field.ID]
+			if !ok || isEmptyFieldValue(field, raw) {
+				fieldErrs.Add(path, fmt.Sprintf("%s is required.", field.Label))
+			}
+		}
+	}
+	validateCrossFieldRulesWithPrefix(fields, values, prefix, fieldErrs)
+	return nil
+}
+
+func validateGroupValue(field models.Field, raw json.RawMessage, path string, fieldErrs models.FieldErrors, enforceRequired bool) (json.RawMessage, error) {
+	var nested map[string]json.RawMessage
+	if json.Unmarshal(raw, &nested) != nil || nested == nil {
+		fieldErrs.Add(path, "Enter valid group fields.")
+		return nil, nil
+	}
+	if err := validateScope(field.Fields, nested, path, fieldErrs, enforceRequired); err != nil {
+		return nil, err
+	}
+	encoded, err := json.Marshal(nested)
+	if err != nil {
+		return nil, err
+	}
+	return encoded, nil
+}
+
+func validateRepeaterValue(field models.Field, raw json.RawMessage, path string, fieldErrs models.FieldErrors, enforceRequired bool) (json.RawMessage, error) {
+	var rows []repeaterRow
+	if jsonv2.Unmarshal(raw, &rows, jsonv2.RejectUnknownMembers(true)) != nil || rows == nil {
+		fieldErrs.Add(path, "Enter valid repeater rows.")
+		return nil, nil
+	}
+	if len(rows) > 200 {
+		fieldErrs.Add(path, "Too many repeater rows.")
+		return nil, nil
+	}
+	if c := field.Constraints; c != nil && (len(rows) > 0 || (enforceRequired && field.Required)) {
+		if c.MinItems != nil && len(rows) < *c.MinItems {
+			fieldErrs.Add(path, fmt.Sprintf("Add at least %d rows.", *c.MinItems))
+		}
+		if c.MaxItems != nil && len(rows) > *c.MaxItems {
+			fieldErrs.Add(path, fmt.Sprintf("Add at most %d rows.", *c.MaxItems))
+		}
+	}
+	seenIDs := map[string]bool{}
+	for i := range rows {
+		row := &rows[i]
+		if row.ID == "" || len(row.ID) > 64 || seenIDs[row.ID] {
+			fieldErrs.Add(path, "Each repeater row must have a unique ID.")
+			return nil, nil
+		}
+		seenIDs[row.ID] = true
+		if row.Values == nil {
+			row.Values = map[string]json.RawMessage{}
+		}
+		if err := validateScope(field.Fields, row.Values, joinPath(path, row.ID), fieldErrs, enforceRequired); err != nil {
+			return nil, err
+		}
+	}
+	encoded, err := json.Marshal(rows)
+	if err != nil {
+		return nil, err
+	}
+	return encoded, nil
+}
+
+func validateFlexibleValue(field models.Field, raw json.RawMessage, path string, fieldErrs models.FieldErrors, enforceRequired bool) (json.RawMessage, error) {
+	var blocks []flexibleBlock
+	if jsonv2.Unmarshal(raw, &blocks, jsonv2.RejectUnknownMembers(true)) != nil || blocks == nil {
+		fieldErrs.Add(path, "Enter valid layout blocks.")
+		return nil, nil
+	}
+	if len(blocks) > 200 {
+		fieldErrs.Add(path, "Too many layout blocks.")
+		return nil, nil
+	}
+	if c := field.Constraints; c != nil && (len(blocks) > 0 || (enforceRequired && field.Required)) {
+		if c.MinItems != nil && len(blocks) < *c.MinItems {
+			fieldErrs.Add(path, fmt.Sprintf("Add at least %d blocks.", *c.MinItems))
+		}
+		if c.MaxItems != nil && len(blocks) > *c.MaxItems {
+			fieldErrs.Add(path, fmt.Sprintf("Add at most %d blocks.", *c.MaxItems))
+		}
+	}
+	layoutByKey := make(map[string]models.FieldLayout, len(field.Layouts))
+	for _, layout := range field.Layouts {
+		layoutByKey[layout.Key] = layout
+	}
+	seenIDs := map[string]bool{}
+	for i := range blocks {
+		block := &blocks[i]
+		if block.ID == "" || len(block.ID) > 64 || seenIDs[block.ID] {
+			fieldErrs.Add(path, "Each layout block must have a unique ID.")
+			return nil, nil
+		}
+		seenIDs[block.ID] = true
+		layout, ok := layoutByKey[block.Layout]
+		if !ok {
+			fieldErrs.Add(joinPath(path, block.ID), "Unsupported layout type.")
+			continue
+		}
+		if block.Values == nil {
+			block.Values = map[string]json.RawMessage{}
+		}
+		if err := validateScope(layout.Fields, block.Values, joinPath(path, block.ID), fieldErrs, enforceRequired); err != nil {
+			return nil, err
+		}
+	}
+	encoded, err := json.Marshal(blocks)
+	if err != nil {
+		return nil, err
+	}
+	return encoded, nil
+}
+
+func isFieldVisible(field models.Field, siblings map[string]models.Field, values map[string]json.RawMessage) bool {
+	if len(field.Conditions) == 0 {
+		return true
+	}
+	for _, cond := range field.Conditions {
+		target, ok := siblings[cond.FieldKey]
+		if !ok {
+			return false
+		}
+		raw := values[target.ID]
+		if !matchesCondition(target, raw, cond) {
+			return false
+		}
+	}
+	return true
+}
+
+func matchesCondition(target models.Field, raw json.RawMessage, cond models.FieldCondition) bool {
+	switch cond.Operator {
+	case "empty":
+		if target.Kind == "boolean" {
+			var b bool
+			return len(raw) == 0 || json.Unmarshal(raw, &b) != nil || !b
+		}
+		return isEmptyFieldValue(target, raw)
+	case "present":
+		if target.Kind == "boolean" {
+			var b bool
+			return len(raw) > 0 && json.Unmarshal(raw, &b) == nil && b
+		}
+		return !isEmptyFieldValue(target, raw)
+	case "equals":
+		return scalarConditionString(target, raw) == cond.Value
+	case "not_equals":
+		return scalarConditionString(target, raw) != cond.Value
+	case "selected":
+		switch target.Kind {
+		case "multiselect", "checkbox_group":
+			var items []string
+			return json.Unmarshal(raw, &items) == nil && slices.Contains(items, cond.Value)
+		default:
+			return scalarConditionString(target, raw) == cond.Value
+		}
+	default:
+		return false
+	}
+}
+
+func scalarConditionString(target models.Field, raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	switch target.Kind {
+	case "boolean":
+		var b bool
+		if json.Unmarshal(raw, &b) == nil {
+			return strconv.FormatBool(b)
+		}
+	case "integer":
+		if v, err := strconv.ParseInt(string(raw), 10, 64); err == nil {
+			return strconv.FormatInt(v, 10)
+		}
+	case "money":
+		var m moneyValue
+		if json.Unmarshal(raw, &m) == nil {
+			return m.Amount
+		}
+	case "datetime":
+		var dt dateTimeValue
+		if json.Unmarshal(raw, &dt) == nil {
+			return dt.Value
+		}
+	default:
+		var s string
+		if json.Unmarshal(raw, &s) == nil {
+			return s
+		}
+	}
+	return ""
+}
+
+func regenerateNestedIDs(fields []models.Field, values map[string]json.RawMessage) error {
+	for _, field := range fields {
+		raw, ok := values[field.ID]
+		if !ok || len(raw) == 0 {
+			continue
+		}
+		switch field.Kind {
+		case "group":
+			var nested map[string]json.RawMessage
+			if json.Unmarshal(raw, &nested) == nil && nested != nil {
+				if err := regenerateNestedIDs(field.Fields, nested); err != nil {
+					return err
+				}
+				encoded, err := json.Marshal(nested)
+				if err != nil {
+					return err
+				}
+				values[field.ID] = encoded
+			}
+		case "repeater":
+			var rows []repeaterRow
+			if json.Unmarshal(raw, &rows) == nil {
+				for i := range rows {
+					fresh, err := nanoid.New()
+					if err != nil {
+						return err
+					}
+					rows[i].ID = fresh
+					if rows[i].Values != nil {
+						if err := regenerateNestedIDs(field.Fields, rows[i].Values); err != nil {
+							return err
+						}
+					}
+				}
+				encoded, err := json.Marshal(rows)
+				if err != nil {
+					return err
+				}
+				values[field.ID] = encoded
+			}
+		case "flexible":
+			var blocks []flexibleBlock
+			if json.Unmarshal(raw, &blocks) == nil {
+				layoutByKey := make(map[string]models.FieldLayout, len(field.Layouts))
+				for _, layout := range field.Layouts {
+					layoutByKey[layout.Key] = layout
+				}
+				for i := range blocks {
+					fresh, err := nanoid.New()
+					if err != nil {
+						return err
+					}
+					blocks[i].ID = fresh
+					if layout, ok := layoutByKey[blocks[i].Layout]; ok && blocks[i].Values != nil {
+						if err := regenerateNestedIDs(layout.Fields, blocks[i].Values); err != nil {
+							return err
+						}
+					}
+				}
+				encoded, err := json.Marshal(blocks)
+				if err != nil {
+					return err
+				}
+				values[field.ID] = encoded
+			}
+		}
+	}
+	return nil
 }
 
 func validateFieldValue(field models.Field, raw json.RawMessage) (json.RawMessage, string) {
@@ -391,13 +743,17 @@ func jsonDepth(v any) int {
 	}
 }
 
-func validateCrossFieldRules(fields []models.Field, values map[string]json.RawMessage, fieldErrs models.FieldErrors) {
+func validateCrossFieldRulesWithPrefix(fields []models.Field, values map[string]json.RawMessage, prefix string, fieldErrs models.FieldErrors) {
 	byKey := make(map[string]models.Field, len(fields))
 	for _, field := range fields {
 		byKey[field.Key] = field
 	}
 	for _, field := range fields {
-		if field.Constraints == nil || field.Constraints.NotBeforeField == "" || len(fieldErrs[field.Key]) > 0 {
+		path := joinPath(prefix, field.Key)
+		if field.Constraints == nil || field.Constraints.NotBeforeField == "" || len(fieldErrs[path]) > 0 {
+			continue
+		}
+		if !isFieldVisible(field, byKey, values) {
 			continue
 		}
 		endRaw, hasEnd := values[field.ID]
@@ -416,7 +772,7 @@ func validateCrossFieldRules(fields []models.Field, values map[string]json.RawMe
 		case "date":
 			var startStr, endStr string
 			if json.Unmarshal(startRaw, &startStr) == nil && json.Unmarshal(endRaw, &endStr) == nil && endStr < startStr {
-				fieldErrs.Add(field.Key, fmt.Sprintf("%s cannot be before %s.", field.Label, startField.Label))
+				fieldErrs.Add(path, fmt.Sprintf("%s cannot be before %s.", field.Label, startField.Label))
 			}
 		case "datetime":
 			var startDT, endDT dateTimeValue
@@ -424,7 +780,7 @@ func validateCrossFieldRules(fields []models.Field, values map[string]json.RawMe
 				startTime, startMsg := parseDateTimeValue(startDT)
 				endTime, endMsg := parseDateTimeValue(endDT)
 				if startMsg == "" && endMsg == "" && endTime.Before(startTime) {
-					fieldErrs.Add(field.Key, fmt.Sprintf("%s cannot be before %s.", field.Label, startField.Label))
+					fieldErrs.Add(path, fmt.Sprintf("%s cannot be before %s.", field.Label, startField.Label))
 				}
 			}
 		}
@@ -498,6 +854,15 @@ func isEmptyFieldValue(field models.Field, raw json.RawMessage) bool {
 	case "multiselect", "checkbox_group":
 		var items []string
 		return json.Unmarshal(raw, &items) != nil || len(items) == 0
+	case "group":
+		var obj map[string]json.RawMessage
+		return json.Unmarshal(raw, &obj) != nil || len(obj) == 0
+	case "repeater":
+		var rows []repeaterRow
+		return json.Unmarshal(raw, &rows) != nil || len(rows) == 0
+	case "flexible":
+		var blocks []flexibleBlock
+		return json.Unmarshal(raw, &blocks) != nil || len(blocks) == 0
 	default:
 		return false
 	}

@@ -139,9 +139,20 @@ func validate(value models.PostType) error {
 	if len(value.Fields) > 100 {
 		return invalid("Too many fields.")
 	}
-	ids, keys := map[string]bool{}, map[string]bool{}
-	fieldsByKey := make(map[string]models.Field, len(value.Fields))
-	for _, field := range value.Fields {
+	ids := map[string]bool{}
+	return validateFieldList(value.Fields, ids, 0)
+}
+
+func validateFieldList(list []models.Field, ids map[string]bool, depth int) error {
+	if depth > 4 {
+		return invalid("Field nesting cannot exceed 4 levels.")
+	}
+	if len(list) > 100 {
+		return invalid("Too many fields.")
+	}
+	keys := map[string]bool{}
+	fieldsByKey := make(map[string]models.Field, len(list))
+	for _, field := range list {
 		if field.ID == "" || ids[field.ID] || !keyPattern.MatchString(field.Key) || keys[field.Key] {
 			return invalid("Field IDs and keys must be unique and valid.")
 		}
@@ -151,46 +162,158 @@ func validate(value models.PostType) error {
 		if len(field.Help) > 500 {
 			return invalid("Field help text must be at most 500 bytes.")
 		}
+		if len(field.Tab) > 64 {
+			return invalid("Tab label must be at most 64 bytes.")
+		}
+		if depth > 0 && field.Tab != "" {
+			return invalid("Tabs are only supported on top-level fields.")
+		}
 		switch field.Kind {
 		case "text", "textarea", "slug", "email", "url", "boolean", "integer", "decimal", "money",
-			"date", "time", "datetime", "select", "multiselect", "radio", "checkbox_group", "json":
+			"date", "time", "datetime", "select", "multiselect", "radio", "checkbox_group", "json",
+			"group", "repeater", "flexible":
 		default:
 			return invalid("Unsupported field kind.")
 		}
 		if field.Unique {
+			if depth > 0 {
+				return invalid("Unique values are only supported on top-level fields.")
+			}
 			switch field.Kind {
 			case "text", "slug", "email", "url", "integer", "decimal":
 			default:
 				return invalid("Unique values are not supported for this field type.")
 			}
 		}
+		if field.Kind == "slug" && depth > 0 {
+			return invalid("Slug fields are only supported on top-level fields.")
+		}
 		if err := validateConstraints(field); err != nil {
 			return err
+		}
+		if field.Kind == "group" || field.Kind == "repeater" {
+			if len(field.Fields) == 0 {
+				return invalid("Group and repeater fields must define at least one child field.")
+			}
+			if len(field.Layouts) > 0 {
+				return invalid("Layouts are only supported on flexible content fields.")
+			}
+		} else if field.Kind == "flexible" {
+			if len(field.Layouts) == 0 || len(field.Layouts) > 30 {
+				return invalid("Flexible content fields must define between 1 and 30 layouts.")
+			}
+			if len(field.Fields) > 0 {
+				return invalid("Flexible content fields define fields inside layouts.")
+			}
+		} else if len(field.Fields) > 0 || len(field.Layouts) > 0 {
+			return invalid("Nested fields are only supported on group, repeater, and flexible content fields.")
 		}
 		ids[field.ID], keys[field.Key] = true, true
 		fieldsByKey[field.Key] = field
 	}
-	for _, field := range value.Fields {
-		if field.Constraints == nil {
-			continue
+	for _, field := range list {
+		if field.Constraints != nil {
+			if field.Constraints.SourceKey != "" {
+				if field.Kind != "slug" {
+					return invalid("Source field is only supported for slug fields.")
+				}
+				source, ok := fieldsByKey[field.Constraints.SourceKey]
+				if !ok || source.Kind != "text" || source.Key == field.Key {
+					return invalid("Slug source field must reference another short text field.")
+				}
+			}
+			if field.Constraints.NotBeforeField != "" {
+				if field.Kind != "date" && field.Kind != "datetime" {
+					return invalid("Not-before constraint is only supported on date and datetime fields.")
+				}
+				target, ok := fieldsByKey[field.Constraints.NotBeforeField]
+				if !ok || target.Kind != field.Kind || target.Key == field.Key {
+					return invalid("Not-before field must reference another field of the same date type.")
+				}
+			}
 		}
-		if field.Constraints.SourceKey != "" {
-			if field.Kind != "slug" {
-				return invalid("Source field is only supported for slug fields.")
-			}
-			source, ok := fieldsByKey[field.Constraints.SourceKey]
-			if !ok || source.Kind != "text" || source.Key == field.Key {
-				return invalid("Slug source field must reference another short text field.")
+		if err := validateConditions(field, fieldsByKey); err != nil {
+			return err
+		}
+		if field.Kind == "group" || field.Kind == "repeater" {
+			if err := validateFieldList(field.Fields, ids, depth+1); err != nil {
+				return err
 			}
 		}
-		if field.Constraints.NotBeforeField != "" {
-			if field.Kind != "date" && field.Kind != "datetime" {
-				return invalid("Not-before constraint is only supported on date and datetime fields.")
+		if field.Kind == "flexible" {
+			layoutKeys := map[string]bool{}
+			for _, layout := range field.Layouts {
+				if layout.ID == "" || ids[layout.ID] || !keyPattern.MatchString(layout.Key) || layoutKeys[layout.Key] {
+					return invalid("Layout IDs and keys must be unique and valid.")
+				}
+				if strings.TrimSpace(layout.Label) == "" || len(layout.Label) > 255 {
+					return invalid("Layout label is required and must be at most 255 bytes.")
+				}
+				if len(layout.Fields) == 0 {
+					return invalid("Each flexible layout must define at least one field.")
+				}
+				ids[layout.ID], layoutKeys[layout.Key] = true, true
+				if err := validateFieldList(layout.Fields, ids, depth+1); err != nil {
+					return err
+				}
 			}
-			target, ok := fieldsByKey[field.Constraints.NotBeforeField]
-			if !ok || target.Kind != field.Kind || target.Key == field.Key {
-				return invalid("Not-before field must reference another field of the same date type.")
+		}
+	}
+	return detectConditionCycles(list)
+}
+
+func validateConditions(field models.Field, siblings map[string]models.Field) error {
+	if len(field.Conditions) > 10 {
+		return invalid("Too many visibility conditions.")
+	}
+	for _, cond := range field.Conditions {
+		target, ok := siblings[cond.FieldKey]
+		if !ok || target.Key == field.Key {
+			return invalid("Condition must reference another sibling field.")
+		}
+		if target.Kind == "group" || target.Kind == "repeater" || target.Kind == "flexible" || target.Kind == "json" {
+			return invalid("Conditions cannot reference container or JSON fields.")
+		}
+		switch cond.Operator {
+		case "equals", "not_equals", "empty", "present", "selected":
+		default:
+			return invalid("Unsupported condition operator.")
+		}
+		if len(cond.Value) > 255 {
+			return invalid("Condition value is too long.")
+		}
+	}
+	return nil
+}
+
+func detectConditionCycles(list []models.Field) error {
+	deps := make(map[string][]string, len(list))
+	for _, field := range list {
+		for _, cond := range field.Conditions {
+			deps[field.Key] = append(deps[field.Key], cond.FieldKey)
+		}
+	}
+	state := make(map[string]int, len(list))
+	var visit func(string) bool
+	visit = func(key string) bool {
+		if state[key] == 1 {
+			return true
+		}
+		if state[key] == 2 {
+			return false
+		}
+		state[key] = 1
+		for _, dep := range deps[key] {
+			if visit(dep) {
+				return true
 			}
+		}
+		state[key] = 2
+		return false
+	}
+	for _, field := range list {
+		if visit(field.Key) {
+			return invalid("Conditional visibility rules cannot form a cycle.")
 		}
 	}
 	return nil
@@ -331,8 +454,8 @@ func validateConstraints(field models.Field) error {
 		}
 	}
 	if c.MinItems != nil || c.MaxItems != nil {
-		if !isMultiChoiceKind(field.Kind) {
-			return invalid("Selection counts are only valid on multi-choice fields.")
+		if !isMultiChoiceKind(field.Kind) && field.Kind != "repeater" && field.Kind != "flexible" {
+			return invalid("Item count bounds are only valid on multi-choice, repeater, or flexible fields.")
 		}
 		if c.MinItems != nil && *c.MinItems < 0 {
 			return invalid("Minimum selections cannot be negative.")
@@ -387,12 +510,16 @@ func compatible(base, next models.PostType) error {
 	if base.Key != next.Key || base.Kind != next.Kind {
 		return invalid("Type key and kind cannot change.")
 	}
-	fields := make(map[string]models.Field, len(next.Fields))
-	for _, field := range next.Fields {
+	return compatibleFields(base.Fields, next.Fields)
+}
+
+func compatibleFields(baseFields, nextFields []models.Field) error {
+	fields := make(map[string]models.Field, len(nextFields))
+	for _, field := range nextFields {
 		fields[field.ID] = field
 	}
-	old := make(map[string]bool, len(base.Fields))
-	for _, field := range base.Fields {
+	old := make(map[string]bool, len(baseFields))
+	for _, field := range baseFields {
 		old[field.ID] = true
 		updated, ok := fields[field.ID]
 		if !ok || updated.Key != field.Key || updated.Kind != field.Kind || (!field.Required && updated.Required) || (!field.IsUnique() && updated.IsUnique()) {
@@ -411,10 +538,73 @@ func compatible(base, next models.PostType) error {
 				}
 			}
 		}
+		if field.Kind == "group" || field.Kind == "repeater" {
+			if err := compatibleFields(field.Fields, updated.Fields); err != nil {
+				return err
+			}
+		}
+		if field.Kind == "flexible" {
+			nextLayouts := make(map[string]models.FieldLayout, len(updated.Layouts))
+			for _, layout := range updated.Layouts {
+				nextLayouts[layout.ID] = layout
+			}
+			for _, layout := range field.Layouts {
+				updatedLayout, ok := nextLayouts[layout.ID]
+				if !ok || updatedLayout.Key != layout.Key {
+					return invalid("Existing flexible layouts cannot be removed or renamed after activation.")
+				}
+				if err := compatibleFields(layout.Fields, updatedLayout.Fields); err != nil {
+					return err
+				}
+			}
+		}
 	}
-	for _, field := range next.Fields {
+	for _, field := range nextFields {
 		if !old[field.ID] && field.Required {
 			return invalid("New fields must be optional.")
+		}
+	}
+	return nil
+}
+
+func collectKnownIDs(fields []models.Field, known map[string]bool) {
+	for _, field := range fields {
+		known[field.ID] = true
+		collectKnownIDs(field.Fields, known)
+		for _, layout := range field.Layouts {
+			known[layout.ID] = true
+			collectKnownIDs(layout.Fields, known)
+		}
+	}
+}
+
+func assignFieldIDs(fields []models.Field, known map[string]bool) error {
+	for i := range fields {
+		if fields[i].ID == "" {
+			fieldID, err := gonanoid.New()
+			if err != nil {
+				return err
+			}
+			fields[i].ID = fieldID
+		} else if !known[fields[i].ID] {
+			return invalid("Unknown field ID.")
+		}
+		if err := assignFieldIDs(fields[i].Fields, known); err != nil {
+			return err
+		}
+		for j := range fields[i].Layouts {
+			if fields[i].Layouts[j].ID == "" {
+				layoutID, err := gonanoid.New()
+				if err != nil {
+					return err
+				}
+				fields[i].Layouts[j].ID = layoutID
+			} else if !known[fields[i].Layouts[j].ID] {
+				return invalid("Unknown layout ID.")
+			}
+			if err := assignFieldIDs(fields[i].Layouts[j].Fields, known); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -462,20 +652,10 @@ func Save(ctx context.Context, actor, id string, input models.PostType) (string,
 			if err != nil {
 				return err
 			}
-			for _, field := range previous.Fields {
-				known[field.ID] = true
-			}
+			collectKnownIDs(previous.Fields, known)
 		}
-		for i := range input.Fields {
-			if input.Fields[i].ID == "" {
-				fieldID, err := gonanoid.New()
-				if err != nil {
-					return err
-				}
-				input.Fields[i].ID = fieldID
-			} else if !known[input.Fields[i].ID] {
-				return invalid("Unknown field ID.")
-			}
+		if err := assignFieldIDs(input.Fields, known); err != nil {
+			return err
 		}
 		input.ID, input.CandidateID, input.ActiveID = id, "", ""
 		if input.Fields == nil {

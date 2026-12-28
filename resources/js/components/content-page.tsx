@@ -13,7 +13,13 @@ export function FormErrors({
     ? new Set(excludeFields.map((field) => field.key))
     : undefined
 
-  const messages = Object.entries(errors).filter(([key]) => !hidden?.has(key))
+  const messages = Object.entries(errors).filter(([key]) => {
+    if (!hidden) return true
+
+    const rootKey = key.split(".")[0] ?? key
+
+    return !hidden.has(key) && !hidden.has(rootKey)
+  })
 
   if (messages.length === 0) return null
 

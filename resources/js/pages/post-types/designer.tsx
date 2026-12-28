@@ -29,10 +29,11 @@ import { Text } from "@/components/ui/text"
 import { UnsavedChanges } from "@/components/unsaved-changes"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { Workspace } from "@/layouts/workspace"
-import { fieldKindLabel, fieldKinds } from "@/lib/field-kinds"
+import { fieldKinds } from "@/lib/field-kinds"
 import { tokens } from "@/styles/tokens.stylex"
 
 import { FieldConstraintSettings } from "./field-constraints"
+import { FieldKindSelect } from "./nested-constraints"
 
 function suggestKey(label: string) {
   return label
@@ -496,25 +497,14 @@ export function DesignerFieldRow({
             onChange={changeKey}
           />
         </Stack>
-        <Stack>
-          <Label htmlFor={`field-kind-${localId}`}>Field type</Label>
-          <Select
-            value={field.kind}
-            disabled={locked}
-            onValueChange={changeKind}
-          >
-            <SelectTrigger id={`field-kind-${localId}`}>
-              <SelectValue>{fieldKindLabel(field.kind)}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              {fieldKinds.map((kind) => (
-                <SelectItem key={kind.value} value={kind.value}>
-                  {kind.label}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </Stack>
+        <FieldKindSelect
+          id={`field-kind-${localId}`}
+          label="Field type"
+          value={field.kind}
+          options={fieldKinds}
+          disabled={locked}
+          onChange={changeKind}
+        />
         <HStack>
           <Checkbox
             id={`required-${localId}`}

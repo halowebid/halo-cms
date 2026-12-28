@@ -1,4 +1,11 @@
-import type { FieldKind } from "@/types/content"
+import type {
+  Field,
+  FieldCondition,
+  FieldKind,
+  FieldValue,
+} from "@/types/content"
+
+import { isNumber, isString } from "@/lib/stylex"
 
 export const fieldKinds: { value: FieldKind; label: string }[] = [
   { value: "text", label: "Short text" },
@@ -18,6 +25,9 @@ export const fieldKinds: { value: FieldKind; label: string }[] = [
   { value: "radio", label: "Radio buttons" },
   { value: "checkbox_group", label: "Checkbox group" },
   { value: "json", label: "JSON" },
+  { value: "group", label: "Field group" },
+  { value: "repeater", label: "Repeater" },
+  { value: "flexible", label: "Flexible layout" },
 ]
 
 export const commonCurrencies = [
@@ -82,4 +92,91 @@ export function slugify(value: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 200)
+}
+
+export function isContainerKind(kind: FieldKind): boolean {
+  return kind === "group" || kind === "repeater" || kind === "flexible"
+}
+
+function scalarConditionValue(
+  target: Field,
+  value: FieldValue | undefined,
+): string {
+  if (value === undefined || value === null) return ""
+
+  if (target.kind === "boolean") return value === true ? "true" : "false"
+
+  if (isNumber(value)) return `${value}`
+
+  if (isString(value)) return value
+
+  if (value instanceof Object && !Array.isArray(value)) {
+    if (target.kind === "money" && isString(value.amount)) return value.amount
+
+    if (target.kind === "datetime" && isString(value.value)) return value.value
+  }
+
+  return ""
+}
+
+function isEmptyForCondition(
+  target: Field,
+  value: FieldValue | undefined,
+): boolean {
+  if (value === undefined || value === null) return true
+
+  if (target.kind === "boolean") return value !== true
+
+  if (isString(value)) return value.trim() === ""
+
+  if (Array.isArray(value)) return value.length === 0
+
+  if (value instanceof Object) return Object.keys(value).length === 0
+
+  return false
+}
+
+function matchesCondition(
+  target: Field,
+  value: FieldValue | undefined,
+  cond: FieldCondition,
+): boolean {
+  const expected = cond.value ?? ""
+
+  switch (cond.operator) {
+    case "empty":
+      return isEmptyForCondition(target, value)
+    case "present":
+      return !isEmptyForCondition(target, value)
+    case "equals":
+      return scalarConditionValue(target, value) === expected
+    case "not_equals":
+      return scalarConditionValue(target, value) !== expected
+    case "selected":
+      if (Array.isArray(value)) {
+        return value.some((item) => isString(item) && item === expected)
+      }
+
+      return scalarConditionValue(target, value) === expected
+  }
+}
+
+export function isFieldVisible(
+  field: Field,
+  siblings: Field[],
+  values: Record<string, FieldValue>,
+): boolean {
+  if (!field.conditions || field.conditions.length === 0) return true
+
+  const byKey = new Map(siblings.map((item) => [item.key, item]))
+
+  for (const cond of field.conditions) {
+    const target = byKey.get(cond.fieldKey)
+
+    if (!target) return false
+
+    if (!matchesCondition(target, values[target.id], cond)) return false
+  }
+
+  return true
 }
