@@ -27,9 +27,10 @@ type Input struct {
 }
 
 type document struct {
-	ID     string `db:"id"`
-	Title  string `db:"title"`
-	Status string `db:"status"`
+	ID      string `db:"id"`
+	Title   string `db:"title"`
+	Status  string `db:"status"`
+	Creator string `db:"creator"`
 }
 
 type variant struct {
@@ -75,10 +76,13 @@ func resolveLocale(pt models.PostType, requested string) (string, bool, error) {
 	return requested, requested == pt.DefaultLocale, nil
 }
 
-func List(ctx context.Context, typeID, search, status string, page int) ([]models.Entry, bool, error) {
+func List(ctx context.Context, scope models.AccessScope, typeID, search, status string, page int) ([]models.Entry, bool, error) {
 	pt, err := posttypes.Get(ctx, typeID, true)
 	if err != nil {
 		return nil, false, err
+	}
+	if !scope.CanAccessType(pt.Key) {
+		return nil, false, models.ErrForbidden
 	}
 	if page < 1 {
 		page = 1
@@ -87,6 +91,9 @@ func List(ctx context.Context, typeID, search, status string, page int) ([]model
 		return nil, false, invalid("Page is too large.")
 	}
 	query := db.Table("documents").WhereEq("type_id", typeID)
+	if scope.OwnContentOnly {
+		query = query.WhereEq("creator", scope.Actor)
+	}
 	if status == "draft" || status == "in_trash" {
 		query = query.WhereEq("status", status)
 	}
@@ -133,22 +140,31 @@ func listVariants(ctx context.Context, id string) ([]variant, error) {
 	return db.Table("document_variants").WhereEq("document_id", id).OrderBy("locale").Get[variant](ctx)
 }
 
-func Get(ctx context.Context, typeID, id, requestedLocale string) (models.Entry, error) {
+func Get(ctx context.Context, scope models.AccessScope, typeID, id, requestedLocale string) (models.Entry, error) {
 	pt, err := posttypes.Get(ctx, typeID, true)
 	if err != nil {
 		return models.Entry{}, err
+	}
+	if !scope.CanAccessType(pt.Key) {
+		return models.Entry{}, models.ErrForbidden
 	}
 	row, err := findDocument(ctx, typeID, id)
 	if err != nil {
 		return models.Entry{}, err
 	}
-	return hydrateEntry(ctx, pt, row, requestedLocale)
+	if scope.OwnContentOnly && row.Creator != scope.Actor {
+		return models.Entry{}, models.ErrNotFound
+	}
+	return hydrateEntry(ctx, pt, scope, row, requestedLocale)
 }
 
-func FindSingleton(ctx context.Context, typeID, requestedLocale string) (models.Entry, bool, error) {
+func FindSingleton(ctx context.Context, scope models.AccessScope, typeID, requestedLocale string) (models.Entry, bool, error) {
 	pt, err := posttypes.Get(ctx, typeID, true)
 	if err != nil {
 		return models.Entry{}, false, err
+	}
+	if !scope.CanAccessType(pt.Key) {
+		return models.Entry{}, false, models.ErrForbidden
 	}
 	row, err := db.Table("documents").WhereEq("type_id", typeID).WhereEq("slot", "singleton").First[document](ctx)
 	if db.IsNotFound(err) {
@@ -157,14 +173,17 @@ func FindSingleton(ctx context.Context, typeID, requestedLocale string) (models.
 	if err != nil {
 		return models.Entry{}, false, err
 	}
-	entry, err := hydrateEntry(ctx, pt, row, requestedLocale)
+	if scope.OwnContentOnly && row.Creator != scope.Actor {
+		return models.Entry{}, false, models.ErrNotFound
+	}
+	entry, err := hydrateEntry(ctx, pt, scope, row, requestedLocale)
 	if err != nil {
 		return models.Entry{}, false, err
 	}
 	return entry, true, nil
 }
 
-func hydrateEntry(ctx context.Context, pt models.PostType, row document, requestedLocale string) (models.Entry, error) {
+func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessScope, row document, requestedLocale string) (models.Entry, error) {
 	locale, isDefault, err := resolveLocale(pt, requestedLocale)
 	if err != nil {
 		return models.Entry{}, err
@@ -191,7 +210,7 @@ func hydrateEntry(ctx context.Context, pt models.PostType, row document, request
 		}
 	}
 	if isDefault {
-		return models.Entry{ID: row.ID, Title: row.Title, Status: row.Status, Locale: locale, AvailableLocales: available, DraftID: defVariant.DraftID, Values: defValues}, nil
+		return models.Entry{ID: row.ID, Title: row.Title, Status: row.Status, Locale: locale, AvailableLocales: available, DraftID: defVariant.DraftID, Values: filterReadableValues(pt, scope, defValues)}, nil
 	}
 	merged := mergeSharedAndLocalized(pt.Fields, defValues, nil)
 	locVariant, err := findVariant(ctx, row.ID, locale)
@@ -201,12 +220,42 @@ func hydrateEntry(ctx context.Context, pt models.PostType, row document, request
 			return models.Entry{}, loadErr
 		}
 		merged = mergeSharedAndLocalized(pt.Fields, defValues, locValues)
-		return models.Entry{ID: row.ID, Title: row.Title, Status: row.Status, Locale: locale, AvailableLocales: available, DraftID: locVariant.DraftID, Values: merged}, nil
+		return models.Entry{ID: row.ID, Title: row.Title, Status: row.Status, Locale: locale, AvailableLocales: available, DraftID: locVariant.DraftID, Values: filterReadableValues(pt, scope, merged)}, nil
 	}
 	if err != models.ErrNotFound {
 		return models.Entry{}, err
 	}
-	return models.Entry{ID: row.ID, Title: row.Title, Status: row.Status, Locale: locale, AvailableLocales: available, DraftID: "", Values: merged}, nil
+	return models.Entry{ID: row.ID, Title: row.Title, Status: row.Status, Locale: locale, AvailableLocales: available, DraftID: "", Values: filterReadableValues(pt, scope, merged)}, nil
+}
+
+func filterReadableValues(pt models.PostType, scope models.AccessScope, values map[string]json.RawMessage) map[string]json.RawMessage {
+	if scope.FullAdmin || len(scope.DeniedFields) == 0 {
+		return values
+	}
+	filtered := make(map[string]json.RawMessage, len(values))
+	for _, field := range pt.Fields {
+		if !scope.CanAccessField(pt.Key, field.Key) {
+			continue
+		}
+		if raw, ok := values[field.ID]; ok {
+			filtered[field.ID] = raw
+		}
+	}
+	return filtered
+}
+
+func FilterPostTypeForScope(pt models.PostType, scope models.AccessScope) models.PostType {
+	if scope.FullAdmin || len(scope.DeniedFields) == 0 {
+		return pt
+	}
+	visible := make([]models.Field, 0, len(pt.Fields))
+	for _, field := range pt.Fields {
+		if scope.CanAccessField(pt.Key, field.Key) {
+			visible = append(visible, field)
+		}
+	}
+	pt.Fields = visible
+	return pt
 }
 
 func mergeSharedAndLocalized(fields []models.Field, sharedSource, localizedSource map[string]json.RawMessage) map[string]json.RawMessage {
@@ -272,7 +321,8 @@ func commandFingerprint(actor, typeID, id, operation string, input Input) string
 	return digest(data)
 }
 
-func Write(ctx context.Context, actor, typeID, id, operation string, input Input) (string, error) {
+func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation string, input Input) (string, error) {
+	actor := scope.Actor
 	if actor == "" || input.OperationID == "" || len(input.OperationID) > 255 || len(input.ChangesJSON) > 262144 || len(input.ClearJSON) > 262144 {
 		return "", invalid("Invalid write request.")
 	}
@@ -290,6 +340,9 @@ func Write(ctx context.Context, actor, typeID, id, operation string, input Input
 		pt, err := posttypes.Get(ctx, typeID, true)
 		if err != nil {
 			return err
+		}
+		if !scope.CanAccessType(pt.Key) {
+			return models.ErrForbidden
 		}
 		previous, err := db.Table("entry_operations").WhereEq("id", key).First[operationResult](ctx)
 		if err == nil {
@@ -340,6 +393,9 @@ func Write(ctx context.Context, actor, typeID, id, operation string, input Input
 			if err != nil {
 				return err
 			}
+			if scope.OwnContentOnly && row.Creator != scope.Actor {
+				return models.ErrNotFound
+			}
 			defV, err := findVariant(ctx, id, defLocale)
 			if err != nil {
 				return err
@@ -380,7 +436,7 @@ func Write(ctx context.Context, actor, typeID, id, operation string, input Input
 			return invalid("Invalid draft revision.")
 		}
 		if operation == "create" || operation == "update" {
-			values, err = applyChanges(pt.Fields, values, input, !isDefault)
+			values, err = applyChanges(pt, scope, values, input, !isDefault)
 			if err != nil {
 				return err
 			}
@@ -494,7 +550,7 @@ func Write(ctx context.Context, actor, typeID, id, operation string, input Input
 				storedValues = pickLocalizedValues(pt.Fields, values)
 				claimFields = localizedFieldsOnly(pt.Fields)
 			}
-			refs, err := validateAndCollectReferences(ctx, claimFields, storedValues)
+			refs, err := validateAndCollectReferences(ctx, scope, claimFields, storedValues)
 			if err != nil {
 				return err
 			}
@@ -609,7 +665,8 @@ func titleFor(fields []models.Field, values map[string]json.RawMessage) string {
 	return fallback
 }
 
-func applyChanges(fields []models.Field, values map[string]json.RawMessage, input Input, localizedOnly bool) (map[string]json.RawMessage, error) {
+func applyChanges(pt models.PostType, scope models.AccessScope, values map[string]json.RawMessage, input Input, localizedOnly bool) (map[string]json.RawMessage, error) {
+	fields := pt.Fields
 	if input.ChangesJSON == "" {
 		input.ChangesJSON = "{}"
 	}
@@ -659,6 +716,9 @@ func applyChanges(fields []models.Field, values map[string]json.RawMessage, inpu
 		if !ok || string(value) == "null" {
 			return nil, invalid("Invalid field value.")
 		}
+		if !scope.CanAccessField(pt.Key, field.Key) {
+			return nil, models.ErrForbidden
+		}
 		if field.Kind == "computed" {
 			return nil, &models.ValidationError{
 				Message: "Fix the highlighted fields and try again.",
@@ -679,6 +739,9 @@ func applyChanges(fields []models.Field, values map[string]json.RawMessage, inpu
 		if !ok || seen[key] {
 			return nil, invalid("Invalid field clear.")
 		}
+		if !scope.CanAccessField(pt.Key, field.Key) {
+			return nil, models.ErrForbidden
+		}
 		if field.Kind == "computed" {
 			return nil, &models.ValidationError{
 				Message: "Fix the highlighted fields and try again.",
@@ -698,7 +761,7 @@ func applyChanges(fields []models.Field, values map[string]json.RawMessage, inpu
 		delete(values, key)
 	}
 	fieldErrs := models.FieldErrors{}
-	if err := validateScope(fields, values, "", fieldErrs, true); err != nil {
+	if err := validateScopeWithAccess(pt.Key, scope, fields, values, "", fieldErrs, true); err != nil {
 		return nil, err
 	}
 	if len(fieldErrs) > 0 {

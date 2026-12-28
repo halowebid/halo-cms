@@ -59,52 +59,68 @@ func Index(r *web.Request) *web.Response {
 	if query.Page < 1 {
 		query.Page = 1
 	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
 	id := r.PathValue("type")
 	postType, err := posttypes.Get(r, id, true)
 	if err != nil {
 		return failure(err)
 	}
+	if !scope.CanAccessType(postType.Key) {
+		return web.Abort(http.StatusForbidden)
+	}
+	visibleType := entries.FilterPostTypeForScope(postType, scope)
 	if postType.Kind == "singleton" {
-		entry, exists, err := entries.FindSingleton(r, id, query.Locale)
+		entry, exists, err := entries.FindSingleton(r, scope, id, query.Locale)
 		if err != nil {
 			return failure(err)
 		}
-		relOptions, err := entries.RelationOptions(r, postType.Fields)
+		relOptions, err := entries.RelationOptions(r, scope, visibleType.Fields)
 		if err != nil {
 			return failure(err)
 		}
 		if exists {
-			inverse, err := entries.InverseReferences(r, entry.ID)
+			inverse, err := entries.InverseReferences(r, scope, entry.ID)
 			if err != nil {
 				return failure(err)
 			}
 			return inertia.Render("entries/edit", inertia.Props{
-				"postType":          postType,
+				"postType":          visibleType,
 				"entry":             entry,
 				"relationOptions":   relOptions,
 				"inverseReferences": inverse,
 			})
 		}
-		return inertia.Render("entries/create", inertia.Props{"postType": postType, "relationOptions": relOptions})
+		return inertia.Render("entries/create", inertia.Props{"postType": visibleType, "relationOptions": relOptions})
 	}
-	items, hasMore, err := entries.List(r, id, query.Search, query.Status, query.Page)
+	items, hasMore, err := entries.List(r, scope, id, query.Search, query.Status, query.Page)
 	if err != nil {
 		return failure(err)
 	}
 	if items == nil {
 		items = []models.Entry{}
 	}
-	return inertia.Render("entries/index", inertia.Props{"postType": postType, "entries": items, "search": query.Search, "status": query.Status, "page": query.Page, "hasMore": hasMore})
+	return inertia.Render("entries/index", inertia.Props{"postType": visibleType, "entries": items, "search": query.Search, "status": query.Status, "page": query.Page, "hasMore": hasMore})
 }
 
 func Create(r *web.Request) *web.Response {
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
 	id := r.PathValue("type")
 	postType, err := posttypes.Get(r, id, true)
 	if err != nil {
 		return failure(err)
 	}
+	if !scope.CanAccessType(postType.Key) {
+		return web.Abort(http.StatusForbidden)
+	}
+	visibleType := entries.FilterPostTypeForScope(postType, scope)
 	if postType.Kind == "singleton" {
-		entry, exists, err := entries.FindSingleton(r, id, "")
+		entry, exists, err := entries.FindSingleton(r, scope, id, "")
 		if err != nil {
 			return failure(err)
 		}
@@ -112,15 +128,19 @@ func Create(r *web.Request) *web.Response {
 			return web.Redirect("/dashboard/content/" + id + "/" + entry.ID + "/edit").WithStatus(http.StatusSeeOther)
 		}
 	}
-	relOptions, err := entries.RelationOptions(r, postType.Fields)
+	relOptions, err := entries.RelationOptions(r, scope, visibleType.Fields)
 	if err != nil {
 		return failure(err)
 	}
-	return inertia.Render("entries/create", inertia.Props{"postType": postType, "relationOptions": relOptions})
+	return inertia.Render("entries/create", inertia.Props{"postType": visibleType, "relationOptions": relOptions})
 }
 
 func Edit(r *web.Request) *web.Response {
 	query, err := r.Query[filters]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -129,20 +149,24 @@ func Edit(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	entry, err := entries.Get(r, typeID, r.PathValue("document"), query.Locale)
+	if !scope.CanAccessType(postType.Key) {
+		return web.Abort(http.StatusForbidden)
+	}
+	visibleType := entries.FilterPostTypeForScope(postType, scope)
+	entry, err := entries.Get(r, scope, typeID, r.PathValue("document"), query.Locale)
 	if err != nil {
 		return failure(err)
 	}
-	relOptions, err := entries.RelationOptions(r, postType.Fields)
+	relOptions, err := entries.RelationOptions(r, scope, visibleType.Fields)
 	if err != nil {
 		return failure(err)
 	}
-	inverse, err := entries.InverseReferences(r, entry.ID)
+	inverse, err := entries.InverseReferences(r, scope, entry.ID)
 	if err != nil {
 		return failure(err)
 	}
 	return inertia.Render("entries/edit", inertia.Props{
-		"postType":          postType,
+		"postType":          visibleType,
 		"entry":             entry,
 		"relationOptions":   relOptions,
 		"inverseReferences": inverse,
@@ -163,8 +187,12 @@ func write(r *web.Request, operation string) *web.Response {
 	if !rules.ContentFields(r, "schemaRevision", "expectedDraft", "operationId", "locale", "changesJson", "clearJson") {
 		return web.Invalid("form", "Submit only the listed fields, once each.")
 	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
 	typeID := r.PathValue("type")
-	id, err := entries.Write(r, accounts.Actor(r), typeID, r.PathValue("document"), operation, entries.Input{
+	id, err := entries.Write(r, scope, typeID, r.PathValue("document"), operation, entries.Input{
 		SchemaRevision: form.SchemaRevision, ExpectedDraft: form.ExpectedDraft, OperationID: form.OperationID,
 		Locale: form.Locale, ChangesJSON: form.ChangesJSON, ClearJSON: form.ClearJSON,
 	})
@@ -182,6 +210,9 @@ func write(r *web.Request, operation string) *web.Response {
 }
 
 func failure(err error) *web.Response {
+	if errors.Is(err, models.ErrForbidden) {
+		return web.Abort(http.StatusForbidden)
+	}
 	if errors.Is(err, models.ErrNotFound) {
 		return web.Abort(http.StatusNotFound)
 	}

@@ -162,12 +162,21 @@ export function WorkspaceNavigation({
 }) {
   const {
     url,
-    props: { menuManageCMS, contentNavigation },
+    props: {
+      menuManageCMS,
+      menuDesignTypes,
+      menuManageContent,
+      contentNavigation,
+    },
   } = usePage<{
     menuManageCMS: boolean
+    menuDesignTypes?: boolean
+    menuManageContent?: boolean
     contentNavigation?: { id: string; plural: string }[]
   }>()
 
+  const canDesign = menuDesignTypes ?? menuManageCMS
+  const canManageContent = menuManageContent ?? menuManageCMS
   const path = url.split("?")[0] ?? url
 
   return (
@@ -179,7 +188,7 @@ export function WorkspaceNavigation({
         </Box>
         <Box render={<nav aria-label="Workspace" />}>
           <Box render={<div {...stylex.props(styles.topActions)} />}>
-            {menuManageCMS && (
+            {canDesign && (
               <Button
                 variant="outline"
                 render={
@@ -209,7 +218,7 @@ export function WorkspaceNavigation({
               active={path === "/dashboard"}
               onNavigate={onNavigate}
             />
-            {menuManageCMS && (
+            {canDesign && (
               <WorkspaceLink
                 href="/dashboard/post-types"
                 title="Post types"
@@ -219,13 +228,13 @@ export function WorkspaceNavigation({
               />
             )}
           </Box>
-          {menuManageCMS && (
-            <>
-              <Box
-                render={<div {...stylex.props(styles.items, styles.section)} />}
-              >
-                <Box render={<div {...stylex.props(styles.sectionHeader)} />}>
-                  <strong>Content</strong>
+          {canManageContent && (
+            <Box
+              render={<div {...stylex.props(styles.items, styles.section)} />}
+            >
+              <Box render={<div {...stylex.props(styles.sectionHeader)} />}>
+                <strong>Content</strong>
+                {canDesign && (
                   <Button
                     variant="ghost"
                     size="icon"
@@ -239,45 +248,47 @@ export function WorkspaceNavigation({
                   >
                     <PlusIcon aria-hidden size={16} />
                   </Button>
-                </Box>
-                {contentNavigation?.map(({ id, plural }) => (
-                  <WorkspaceLink
-                    key={id}
-                    href={`/dashboard/content/${id}`}
-                    title={plural}
-                    icon={FileTextIcon}
-                    active={path.startsWith(`/dashboard/content/${id}`)}
-                    onNavigate={onNavigate}
-                  />
-                ))}
-                {!contentNavigation?.length && (
-                  <Box render={<div {...stylex.props(styles.empty)} />}>
-                    No active post types
-                  </Box>
                 )}
               </Box>
-              <Box
-                render={<div {...stylex.props(styles.items, styles.section)} />}
-              >
-                <Box render={<div {...stylex.props(styles.sectionHeader)} />}>
-                  <strong>Administration</strong>
+              {contentNavigation?.map(({ id, plural }) => (
+                <WorkspaceLink
+                  key={id}
+                  href={`/dashboard/content/${id}`}
+                  title={plural}
+                  icon={FileTextIcon}
+                  active={path.startsWith(`/dashboard/content/${id}`)}
+                  onNavigate={onNavigate}
+                />
+              ))}
+              {!contentNavigation?.length && (
+                <Box render={<div {...stylex.props(styles.empty)} />}>
+                  No active post types
                 </Box>
-                <WorkspaceLink
-                  href="/dashboard/users"
-                  title="Users"
-                  icon={UsersIcon}
-                  active={path === "/dashboard/users"}
-                  onNavigate={onNavigate}
-                />
-                <WorkspaceLink
-                  href="/dashboard/settings"
-                  title="Settings"
-                  icon={SettingsIcon}
-                  active={path === "/dashboard/settings"}
-                  onNavigate={onNavigate}
-                />
+              )}
+            </Box>
+          )}
+          {menuManageCMS && (
+            <Box
+              render={<div {...stylex.props(styles.items, styles.section)} />}
+            >
+              <Box render={<div {...stylex.props(styles.sectionHeader)} />}>
+                <strong>Administration</strong>
               </Box>
-            </>
+              <WorkspaceLink
+                href="/dashboard/users"
+                title="Users"
+                icon={UsersIcon}
+                active={path === "/dashboard/users"}
+                onNavigate={onNavigate}
+              />
+              <WorkspaceLink
+                href="/dashboard/settings"
+                title="Settings"
+                icon={SettingsIcon}
+                active={path === "/dashboard/settings"}
+                onNavigate={onNavigate}
+              />
+            </Box>
           )}
         </Box>
       </Box>

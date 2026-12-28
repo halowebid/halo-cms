@@ -14,6 +14,8 @@ func TestDraftChangesRejectInvalidValues(t *testing.T) {
 		{ID: "featured", Key: "featured", Label: "Featured", Kind: "boolean"},
 		{ID: "area", Key: "area", Label: "Area", Kind: "integer"},
 	}
+	pt := models.PostType{Key: "test", Fields: fields}
+	scope := models.FullAccess("test")
 	for _, input := range []Input{
 		{ChangesJSON: `{"missing":"x"}`, ClearJSON: `[]`},
 		{ChangesJSON: `{"title":"House","featured":"false"}`, ClearJSON: `[]`},
@@ -24,19 +26,19 @@ func TestDraftChangesRejectInvalidValues(t *testing.T) {
 		{ChangesJSON: `{}`, ClearJSON: `[]`},
 		{ChangesJSON: `{"title":"   "}`, ClearJSON: `[]`},
 	} {
-		if _, err := applyChanges(fields, map[string]json.RawMessage{}, input, false); !errors.Is(err, models.ErrInvalid) {
+		if _, err := applyChanges(pt, scope, map[string]json.RawMessage{}, input, false); !errors.Is(err, models.ErrInvalid) {
 			t.Errorf("expected invalid input for %+v, got %v", input, err)
 		}
 	}
 	existing := map[string]json.RawMessage{"title": json.RawMessage(`"House"`)}
-	if _, err := applyChanges(fields, existing, Input{ChangesJSON: `{}`, ClearJSON: `["title"]`}, false); !errors.Is(err, models.ErrInvalid) {
+	if _, err := applyChanges(pt, scope, existing, Input{ChangesJSON: `{}`, ClearJSON: `["title"]`}, false); !errors.Is(err, models.ErrInvalid) {
 		t.Fatalf("expected clearing required field to fail, got %v", err)
 	}
-	requiredFlags := []models.Field{
+	requiredFlags := models.PostType{Key: "flags", Fields: []models.Field{
 		{ID: "active", Key: "active", Label: "Active", Kind: "boolean", Required: true},
 		{ID: "count", Key: "count", Label: "Count", Kind: "integer", Required: true},
-	}
-	got, err := applyChanges(requiredFlags, map[string]json.RawMessage{}, Input{ChangesJSON: `{"active":false,"count":0}`, ClearJSON: `[]`}, false)
+	}}
+	got, err := applyChanges(requiredFlags, scope, map[string]json.RawMessage{}, Input{ChangesJSON: `{"active":false,"count":0}`, ClearJSON: `[]`}, false)
 	if err != nil {
 		t.Fatalf("false and zero must satisfy required fields, got %v", err)
 	}

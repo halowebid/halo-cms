@@ -33,11 +33,11 @@ type targetTypeRow struct {
 	ID string `db:"id"`
 }
 
-func validateAndCollectReferences(ctx context.Context, fields []models.Field, values map[string]json.RawMessage) ([]referenceRecord, error) {
+func validateAndCollectReferences(ctx context.Context, scope models.AccessScope, fields []models.Field, values map[string]json.RawMessage) ([]referenceRecord, error) {
 	refs := []referenceRecord{}
 	fieldErrs := models.FieldErrors{}
 	typeIDCache := map[string]string{}
-	if err := collectReferencesScope(ctx, fields, values, "", typeIDCache, &refs, fieldErrs); err != nil {
+	if err := collectReferencesScope(ctx, scope, fields, values, "", typeIDCache, &refs, fieldErrs); err != nil {
 		return nil, err
 	}
 	if len(fieldErrs) > 0 {
@@ -48,6 +48,7 @@ func validateAndCollectReferences(ctx context.Context, fields []models.Field, va
 
 func collectReferencesScope(
 	ctx context.Context,
+	scope models.AccessScope,
 	fields []models.Field,
 	values map[string]json.RawMessage,
 	prefix string,
@@ -82,16 +83,19 @@ func collectReferencesScope(
 			if err != nil {
 				return err
 			}
-			if targetTypeID == "" {
+			if targetTypeID == "" || !scope.CanAccessType(field.Constraints.TargetTypeKey) {
 				fieldErrs.Add(path, fmt.Sprintf("Target post type %q is not available.", field.Constraints.TargetTypeKey))
 				continue
 			}
 			for pos, targetID := range ids {
-				doc, err := db.Table("documents").
+				q := db.Table("documents").
 					WhereEq("id", targetID).
 					WhereEq("type_id", targetTypeID).
-					WhereEq("status", "draft").
-					First[document](ctx)
+					WhereEq("status", "draft")
+				if scope.OwnContentOnly {
+					q = q.WhereEq("creator", scope.Actor)
+				}
+				doc, err := q.First[document](ctx)
 				if db.IsNotFound(err) {
 					fieldErrs.Add(path, "Selected related entry was not found or is in trash.")
 					break
@@ -108,7 +112,7 @@ func collectReferencesScope(
 		case "group":
 			var nested map[string]json.RawMessage
 			if json.Unmarshal(raw, &nested) == nil && nested != nil {
-				if err := collectReferencesScope(ctx, field.Fields, nested, path, typeIDCache, refs, fieldErrs); err != nil {
+				if err := collectReferencesScope(ctx, scope, field.Fields, nested, path, typeIDCache, refs, fieldErrs); err != nil {
 					return err
 				}
 			}
@@ -116,7 +120,7 @@ func collectReferencesScope(
 			var rows []repeaterRow
 			if json.Unmarshal(raw, &rows) == nil {
 				for _, row := range rows {
-					if err := collectReferencesScope(ctx, field.Fields, row.Values, joinPath(path, row.ID), typeIDCache, refs, fieldErrs); err != nil {
+					if err := collectReferencesScope(ctx, scope, field.Fields, row.Values, joinPath(path, row.ID), typeIDCache, refs, fieldErrs); err != nil {
 						return err
 					}
 				}
@@ -130,7 +134,7 @@ func collectReferencesScope(
 				}
 				for _, block := range blocks {
 					if layout, ok := layoutByKey[block.Layout]; ok {
-						if err := collectReferencesScope(ctx, layout.Fields, block.Values, joinPath(path, block.ID), typeIDCache, refs, fieldErrs); err != nil {
+						if err := collectReferencesScope(ctx, scope, layout.Fields, block.Values, joinPath(path, block.ID), typeIDCache, refs, fieldErrs); err != nil {
 							return err
 						}
 					}
@@ -177,11 +181,11 @@ func writeRevisionReferences(ctx context.Context, revisionID, sourceDocumentID s
 	return nil
 }
 
-func RelationOptions(ctx context.Context, fields []models.Field) (map[string][]RelationOption, error) {
+func RelationOptions(ctx context.Context, scope models.AccessScope, fields []models.Field) (map[string][]RelationOption, error) {
 	result := map[string][]RelationOption{}
 	typeIDCache := map[string]string{}
 	optionsByType := map[string][]RelationOption{}
-	if err := loadRelationOptionsScope(ctx, fields, typeIDCache, optionsByType, result); err != nil {
+	if err := loadRelationOptionsScope(ctx, scope, fields, typeIDCache, optionsByType, result); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -189,6 +193,7 @@ func RelationOptions(ctx context.Context, fields []models.Field) (map[string][]R
 
 func loadRelationOptionsScope(
 	ctx context.Context,
+	scope models.AccessScope,
 	fields []models.Field,
 	typeIDCache map[string]string,
 	optionsByType map[string][]RelationOption,
@@ -201,6 +206,10 @@ func loadRelationOptionsScope(
 				continue
 			}
 			targetKey := field.Constraints.TargetTypeKey
+			if !scope.CanAccessType(targetKey) {
+				result[field.ID] = []RelationOption{}
+				continue
+			}
 			if cached, ok := optionsByType[targetKey]; ok {
 				result[field.ID] = cached
 				continue
@@ -214,10 +223,13 @@ func loadRelationOptionsScope(
 				result[field.ID] = []RelationOption{}
 				continue
 			}
-			rows, err := db.Table("documents").
+			q := db.Table("documents").
 				WhereEq("type_id", typeID).
-				WhereEq("status", "draft").
-				Select("id", "title").
+				WhereEq("status", "draft")
+			if scope.OwnContentOnly {
+				q = q.WhereEq("creator", scope.Actor)
+			}
+			rows, err := q.Select("id", "title").
 				OrderBy("title").
 				OrderBy("id").
 				Limit(200).
@@ -231,12 +243,12 @@ func loadRelationOptionsScope(
 			optionsByType[targetKey] = rows
 			result[field.ID] = rows
 		case "group", "repeater":
-			if err := loadRelationOptionsScope(ctx, field.Fields, typeIDCache, optionsByType, result); err != nil {
+			if err := loadRelationOptionsScope(ctx, scope, field.Fields, typeIDCache, optionsByType, result); err != nil {
 				return err
 			}
 		case "flexible":
 			for _, layout := range field.Layouts {
-				if err := loadRelationOptionsScope(ctx, layout.Fields, typeIDCache, optionsByType, result); err != nil {
+				if err := loadRelationOptionsScope(ctx, scope, layout.Fields, typeIDCache, optionsByType, result); err != nil {
 					return err
 				}
 			}
@@ -245,15 +257,18 @@ func loadRelationOptionsScope(
 	return nil
 }
 
-func InverseReferences(ctx context.Context, documentID string) ([]InverseReference, error) {
-	rows, err := db.Table("revision_references").
+func InverseReferences(ctx context.Context, scope models.AccessScope, documentID string) ([]InverseReference, error) {
+	q := db.Table("revision_references").
 		Join("document_variants", "document_variants.draft_id", "=", "revision_references.revision_id").
 		Join("documents", "documents.id", "=", "revision_references.source_document_id").
 		Join("post_types", "post_types.id", "=", "documents.type_id").
 		Join("type_revisions", "type_revisions.id", "=", "post_types.active_id").
 		WhereEq("revision_references.target_document_id", documentID).
-		WhereEq("documents.status", "draft").
-		Select("documents.id as document_id", "documents.type_id", "documents.title", "type_revisions.definition").
+		WhereEq("documents.status", "draft")
+	if scope.OwnContentOnly {
+		q = q.WhereEq("documents.creator", scope.Actor)
+	}
+	rows, err := q.Select("documents.id as document_id", "documents.type_id", "documents.title", "type_revisions.definition").
 		OrderByDesc("documents.updated_at").
 		OrderBy("documents.id").
 		Limit(50).
@@ -267,13 +282,17 @@ func InverseReferences(ctx context.Context, documentID string) ([]InverseReferen
 		if seen[row.DocumentID] {
 			continue
 		}
-		seen[row.DocumentID] = true
 		var def struct {
+			Key    string `json:"key"`
 			Plural string `json:"plural"`
 		}
 		if json.Unmarshal([]byte(row.Definition), &def) == nil {
+			if !scope.CanAccessType(def.Key) {
+				continue
+			}
 			row.TypePlural = def.Plural
 		}
+		seen[row.DocumentID] = true
 		dedup = append(dedup, row)
 	}
 	return dedup, nil

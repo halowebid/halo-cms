@@ -168,3 +168,16 @@ export interface MigrationReport {
   affectedEntries: number
   changes: SchemaChange[]
 }
+
+export interface RoleSummary {
+  id: string
+  key: string
+  name: string
+  designTypes: boolean
+  activateTypes: boolean
+  manageContent: boolean
+  publishContent: boolean
+  contentScope: "own" | "all"
+  allowedTypes: string[]
+  deniedFields: string[]
+}

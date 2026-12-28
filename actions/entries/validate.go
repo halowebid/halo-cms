@@ -74,6 +74,10 @@ func joinPath(parts ...string) string {
 }
 
 func validateScope(fields []models.Field, values map[string]json.RawMessage, prefix string, fieldErrs models.FieldErrors, enforceRequired bool) error {
+	return validateScopeWithAccess("", models.FullAccess(""), fields, values, prefix, fieldErrs, enforceRequired)
+}
+
+func validateScopeWithAccess(typeKey string, scope models.AccessScope, fields []models.Field, values map[string]json.RawMessage, prefix string, fieldErrs models.FieldErrors, enforceRequired bool) error {
 	byID := make(map[string]models.Field, len(fields))
 	byKey := make(map[string]models.Field, len(fields))
 	for _, field := range fields {
@@ -87,6 +91,9 @@ func validateScope(fields []models.Field, values map[string]json.RawMessage, pre
 		}
 		if string(raw) == "null" {
 			return invalid("Invalid field value.")
+		}
+		if prefix == "" && typeKey != "" && !scope.CanAccessField(typeKey, field.Key) {
+			continue
 		}
 		path := joinPath(prefix, field.Key)
 		childRequired := enforceRequired && isFieldVisible(field, byKey, values)
@@ -132,6 +139,9 @@ func validateScope(fields []models.Field, values map[string]json.RawMessage, pre
 	}
 	if enforceRequired {
 		for _, field := range fields {
+			if prefix == "" && typeKey != "" && !scope.CanAccessField(typeKey, field.Key) {
+				continue
+			}
 			path := joinPath(prefix, field.Key)
 			if !isFieldVisible(field, byKey, values) {
 				continue

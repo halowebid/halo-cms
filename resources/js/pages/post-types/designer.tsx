@@ -1,6 +1,6 @@
 import type { ChangeEvent, ReactNode } from "react"
 
-import { Form, Link } from "@inertiajs/react"
+import { Form, Link, usePage } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 import { nanoid } from "nanoid"
 import { useRef, useState } from "react"
@@ -10,6 +10,7 @@ import type {
   FieldKind,
   MigrationReport,
   PostType,
+  RoleSummary,
   TypeOption,
 } from "@/types/content"
 
@@ -69,6 +70,7 @@ export function PostTypeDesigner({
   postType,
   activePostType,
   availableTypes,
+  roles,
   migrationPreview,
   startingPoint,
   chooser,
@@ -77,6 +79,7 @@ export function PostTypeDesigner({
   postType?: PostType
   activePostType?: PostType
   availableTypes?: TypeOption[]
+  roles?: RoleSummary[]
   migrationPreview?: MigrationReport
   startingPoint?: PostType
   chooser?: ReactNode
@@ -322,7 +325,11 @@ export function PostTypeDesigner({
                   </Button>
                 </Stack>
               </Box>
-              <DesignerPreviewPanel fields={fields} />
+              <DesignerPreviewPanel
+                typeKey={key}
+                fields={fields}
+                roles={roles}
+              />
               <Text tone="muted">
                 Saving stores a definition. Activate the saved definition
                 separately to use it for draft edits. Neither step publishes
@@ -464,18 +471,76 @@ export function DesignerIdentityPanel({
   )
 }
 
-export function DesignerPreviewPanel({ fields }: { fields: DesignerField[] }) {
+export function DesignerPreviewPanel({
+  typeKey,
+  fields,
+  roles,
+}: {
+  typeKey: string
+  fields: DesignerField[]
+  roles?: RoleSummary[]
+}) {
+  const [roleId, setRoleId] = useState("admin")
+  const selectedRole = roles?.find((role) => role.id === roleId)
+
+  const changeRole = useEventCallback((next: string | null) => {
+    if (next !== null) setRoleId(next)
+  })
+
+  const roleCanAccessType =
+    !selectedRole ||
+    (selectedRole.manageContent &&
+      (selectedRole.allowedTypes.length === 0 ||
+        selectedRole.allowedTypes.includes(typeKey)))
+
+  const deniedSet = new Set(selectedRole?.deniedFields ?? [])
+
+  const visibleFields = roleCanAccessType
+    ? fields.filter((item) => !deniedSet.has(`${typeKey}.${item.field.key}`))
+    : []
+
   return (
     <Box render={<section {...stylex.props(styles.panel)} />}>
       <Stack>
         <Heading render={<h2>3. Preview the form</h2>} />
         <Text tone="muted">
-          This is how your fields will appear to editors.
+          This is how your fields will appear to editors. Preview uses synthetic
+          fields only and never exposes private entries.
         </Text>
-        {fields.length === 0 && (
-          <Text tone="muted">Add a field above to see a preview.</Text>
+        {roles && roles.length > 0 && (
+          <Stack>
+            <Label htmlFor="preview-role-select">Preview as role</Label>
+            <Select value={roleId} onValueChange={changeRole}>
+              <SelectTrigger id="preview-role-select">
+                <SelectValue>
+                  {selectedRole?.name ?? "Full administrator"}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value="admin">Full administrator</SelectItem>
+                {roles.map((role) => (
+                  <SelectItem key={role.id} value={role.id}>
+                    {role.name}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </Stack>
         )}
-        {fields.map((item) => (
+        {!roleCanAccessType && selectedRole && (
+          <Text tone="muted">
+            Role “{selectedRole.name}” does not have content access to this post
+            type.
+          </Text>
+        )}
+        {roleCanAccessType && visibleFields.length === 0 && (
+          <Text tone="muted">
+            {fields.length === 0
+              ? "Add a field above to see a preview."
+              : "All fields are hidden for this role."}
+          </Text>
+        )}
+        {visibleFields.map((item) => (
           <FieldControl
             key={item.localId}
             field={item.field}
@@ -498,6 +563,12 @@ export function ActivationForm({
   migrationPreview?: MigrationReport
   dirty: boolean
 }) {
+  const {
+    props: { menuActivateTypes, menuManageCMS },
+  } = usePage<{ menuActivateTypes?: boolean; menuManageCMS: boolean }>()
+
+  const canActivate = menuActivateTypes ?? menuManageCMS
+
   return (
     <Form
       action={`/dashboard/post-types/${postType.id}/activations`}
@@ -514,8 +585,9 @@ export function ActivationForm({
           <input type="hidden" name="activeId" value={postType.activeId} />
           <Heading render={<h2>Activate saved definition</h2>} />
           <Text>
-            Activation changes the form used for draft edits. It does not
-            publish content. Save your changes before activating.
+            {canActivate
+              ? "Activation changes the form used for draft edits. It does not publish content. Save your changes before activating."
+              : "Your role can draft schema changes, but activation requires separate permission."}
           </Text>
           {migrationPreview?.hasPendingChanges && (
             <Box render={<section {...stylex.props(styles.panel)} />}>
@@ -545,6 +617,7 @@ export function ActivationForm({
           <Button
             type="submit"
             disabled={
+              !canActivate ||
               processing ||
               dirty ||
               postType.candidateId === postType.activeId ||

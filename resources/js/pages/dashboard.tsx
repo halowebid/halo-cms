@@ -27,6 +27,7 @@ const sections = { overview: "Overview", settings: "Settings", users: "Users" }
 interface DashboardProps {
   section: keyof typeof sections
   menuManageCMS: boolean
+  menuManageContent?: boolean
   overview?: Overview
   members?: MemberPage
   oidcMembers?: OIDCMemberPage
@@ -47,6 +48,7 @@ export function Dashboard(props: DashboardProps) {
 export function DashboardContent({
   section,
   menuManageCMS,
+  menuManageContent,
   overview,
   appURL,
   site,
@@ -76,7 +78,7 @@ export function DashboardContent({
       </Text>
     )
 
-  if (!menuManageCMS || !overview)
+  if (!(menuManageContent ?? menuManageCMS) || !overview)
     return <Text tone="muted">Your CMS is ready.</Text>
 
   return <ContentOverview overview={overview} />

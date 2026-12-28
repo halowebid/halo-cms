@@ -2,7 +2,7 @@ import type { MouseEvent } from "react"
 
 import { useRef, useState } from "react"
 
-import type { PostType, TypeOption } from "@/types/content"
+import type { PostType, RoleSummary, TypeOption } from "@/types/content"
 
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
@@ -29,11 +29,13 @@ interface Starter {
 export function CreatePostType({
   starters,
   availableTypes,
+  roles,
   importedDefinition,
   importReport,
 }: {
   starters: Starter[]
   availableTypes?: TypeOption[]
+  roles?: RoleSummary[]
   importedDefinition?: PostType
   importReport?: ACFImportItem[]
 }) {
@@ -149,6 +151,7 @@ export function CreatePostType({
       key={designerKey}
       startingPoint={activeStartingPoint}
       availableTypes={availableTypes}
+      roles={roles}
       chooser={chooser}
       onDirtyChange={setDirty}
     />
