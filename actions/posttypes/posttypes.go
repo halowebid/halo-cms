@@ -154,6 +154,17 @@ func compatible(base, next models.PostType) error {
 	return nil
 }
 
+func checkActiveDefinition(ctx context.Context, activeID string, candidate models.PostType) error {
+	if activeID == "" {
+		return nil
+	}
+	active, _, err := loadRevision(ctx, candidate.ID, activeID)
+	if err != nil {
+		return err
+	}
+	return compatible(active, candidate)
+}
+
 func Save(ctx context.Context, actor, id string, input models.PostType) (string, error) {
 	creating := id == ""
 	if creating && (input.CandidateID != "" || input.ActiveID != "") {
@@ -205,6 +216,9 @@ func Save(ctx context.Context, actor, id string, input models.PostType) (string,
 			input.Fields = []models.Field{}
 		}
 		if err := validate(input); err != nil {
+			return err
+		}
+		if err := checkActiveDefinition(ctx, row.ActiveID, input); err != nil {
 			return err
 		}
 		revisionID, err := gonanoid.New()
@@ -266,14 +280,8 @@ func Activate(ctx context.Context, actor, id, candidateID, activeID string) erro
 		if candidate.ID != id || candidate.Key != row.Key || candidate.Kind != row.Kind {
 			return invalid("Definition does not match its type.")
 		}
-		if activeID != "" {
-			active, _, err := loadRevision(ctx, id, activeID)
-			if err != nil {
-				return err
-			}
-			if err := compatible(active, candidate); err != nil {
-				return err
-			}
+		if err := checkActiveDefinition(ctx, activeID, candidate); err != nil {
+			return err
 		}
 		count, err := db.Table("post_types").WhereEq("id", id).WhereEq("candidate_id", candidateID).WhereEq("active_id", activeID).WhereEq("generation", row.Generation).Update(ctx, db.Values{"active_id": candidateID, "status": "active", "generation": row.Generation + 1, "updated_at": date.Now(ctx).UTC()})
 		if err != nil {

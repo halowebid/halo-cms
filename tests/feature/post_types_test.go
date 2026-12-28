@@ -109,11 +109,21 @@ func TestPostTypePrivateDraft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	definition.Set("fieldsJson", string(fields))
 	definition.Set("candidateId", pt.CandidateID)
 	definition.Set("activeId", pt.ActiveID)
+	definition.Set("fieldsJson", "[]")
+	client.From(designer+"/edit").Patch(designer, definition).AssertInvalid("form")
+	client.AssertDatabaseCount("type_revisions", 1)
+	client.Get(path+"/edit").AssertOK().AssertProp("entry.values."+featured, false)
+	definition.Set("fieldsJson", string(fields))
 	client.Patch(designer, definition).AssertValid().AssertRedirect(designer + "/edit")
 	next := loadType()
+	client.From(designer+"/edit").Patch(designer, definition).AssertInvalid("form")
+	client.From(designer+"/edit").Post(designer+"/activations", url.Values{
+		"candidateId": {pt.CandidateID}, "activeId": {pt.ActiveID},
+	}).AssertInvalid("form")
+	client.AssertDatabaseCount("type_revisions", 2)
+	client.Get(workspace).AssertProp("postType.activeId", pt.ActiveID)
 	activate(next)
 	client.NewBrowser().Get(path+"/edit").AssertOK().AssertProp("entry.id", entry.ID).AssertProp("entry.values."+title, "Garden House").AssertProp("entry.values."+featured, false).AssertProp("postType.fields.2.label", "Floor area")
 	save.Set("expectedDraft", entry.DraftID)
