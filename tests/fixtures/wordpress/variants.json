@@ -1,0 +1,21 @@
+{
+  "missing-asset": {
+    "missing_asset": 94
+  },
+  "duplicate-slug": {
+    "post_id": 422,
+    "slug": "garden-house"
+  },
+  "denied-author": {
+    "post_id": 421,
+    "author": "denied"
+  },
+  "malformed-time": {
+    "viewing_key": "v9",
+    "starts_at": "not-a-time"
+  },
+  "unknown-block": {
+    "post_id": 421,
+    "block": "synthetic/unknown"
+  }
+}

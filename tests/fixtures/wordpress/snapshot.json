@@ -1,0 +1,147 @@
+{
+  "installation": "north",
+  "network": {
+    "coverage": "partial",
+    "site_ids": [7],
+    "custom_tables": null
+  },
+  "sites": [
+    {
+      "blog_id": 7,
+      "prefix": "news_7_",
+      "timezone": "UTC",
+      "permalink_structure": "/%year%/%monthnum%/%postname%/",
+      "languages": ["en", "fr"],
+      "plugins": ["acf-pro", "synthetic-locales"],
+      "posts": [
+        {
+          "id": 421,
+          "type": "property",
+          "status": "publish",
+          "locale": "en",
+          "slug": "garden-house",
+          "title": "Garden House",
+          "author": "editor",
+          "blocks": ["core/paragraph", "core/image"],
+          "meta": {
+            "price": "125000.50",
+            "_price": "field_price",
+            "available": "0",
+            "_available": "field_available",
+            "seo_meta_title": "Garden House for sale",
+            "rooms": "2",
+            "_rooms": "field_rooms",
+            "rooms_0_name": "Kitchen",
+            "rooms_0_photos": [91, 94],
+            "rooms_1_name": "Study",
+            "rooms_1_photos": [],
+            "sections": ["hero", "text", "hero"],
+            "sections_0_image": 91,
+            "sections_1_body": "<p>Open Sunday</p>",
+            "sections_2_image": 94,
+            "related_properties": [422, 423]
+          }
+        },
+        {
+          "id": 422,
+          "type": "property",
+          "status": "publish",
+          "locale": "en",
+          "slug": "orchard-house",
+          "title": "Orchard House",
+          "author": "editor",
+          "blocks": [],
+          "meta": {}
+        },
+        {
+          "id": 423,
+          "type": "property",
+          "status": "draft",
+          "locale": "en",
+          "slug": "river-house",
+          "title": "River House",
+          "author": "editor",
+          "blocks": [],
+          "meta": {}
+        },
+        {
+          "id": 424,
+          "type": "property",
+          "status": "publish",
+          "locale": "fr",
+          "slug": "maison-jardin",
+          "title": "Maison Jardin",
+          "author": "editor",
+          "translation_of": 421,
+          "blocks": [],
+          "meta": {}
+        },
+        {
+          "id": 91,
+          "type": "attachment",
+          "status": "inherit",
+          "locale": null,
+          "slug": "kitchen",
+          "title": "Kitchen",
+          "author": "editor",
+          "blocks": [],
+          "meta": {}
+        },
+        {
+          "id": 94,
+          "type": "attachment",
+          "status": "inherit",
+          "locale": null,
+          "slug": "garden",
+          "title": "Garden",
+          "author": "editor",
+          "blocks": [],
+          "meta": {}
+        }
+      ],
+      "acf_field_keys": ["field_price", "field_available", "field_rooms"],
+      "taxonomies": {
+        "property_kind": ["house"]
+      },
+      "menus": [
+        {
+          "name": "primary",
+          "items": [421]
+        }
+      ],
+      "forms": null,
+      "custom_tables": {
+        "news_7_viewings": [
+          {
+            "key": "v8",
+            "property_id": 421,
+            "starts_at": "2027-03-07T09:00:00Z"
+          },
+          {
+            "key": "v9",
+            "property_id": 421,
+            "starts_at": "2027-03-07T13:00:00Z"
+          }
+        ]
+      },
+      "media_references": [
+        {
+          "id": 91,
+          "path": "property:421.rooms[0].photos[0]"
+        },
+        {
+          "id": 94,
+          "path": "property:421.rooms[0].photos[1]"
+        },
+        {
+          "id": 91,
+          "path": "property:421.sections[0].image"
+        },
+        {
+          "id": 94,
+          "path": "property:421.sections[2].image"
+        }
+      ]
+    }
+  ]
+}
