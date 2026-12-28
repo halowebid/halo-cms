@@ -1,6 +1,7 @@
 import { Head, Link } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 
+import { type MemberPage, PasswordMembers } from "@/components/password-members"
 import {
   SiteSettingsForm,
   type SiteSettings,
@@ -39,6 +40,9 @@ interface DashboardProps {
   section: Section
   name: string
   menuSignedIn: boolean
+  menuManageCMS: boolean
+  members?: MemberPage
+  adminID?: string
   appURL?: string
   site?: SiteSettings
   siteStatus?: string
@@ -48,11 +52,18 @@ export function Dashboard({
   section,
   name,
   menuSignedIn,
+  menuManageCMS,
+  members,
+  adminID,
   appURL,
   site,
   siteStatus,
 }: DashboardProps) {
   const active = sections[section]
+
+  const navigation = menuManageCMS
+    ? Object.values(sections)
+    : [sections.overview]
 
   return (
     <>
@@ -82,7 +93,7 @@ export function Dashboard({
               />
             }
           >
-            {Object.values(sections).map(({ href, title }) => (
+            {navigation.map(({ href, title }) => (
               <Button
                 key={href}
                 render={
@@ -112,8 +123,14 @@ export function Dashboard({
                   site={site}
                   status={siteStatus}
                 />
+              ) : section === "users" && members && adminID ? (
+                <PasswordMembers members={members} adminID={adminID} />
               ) : (
-                <Text tone="muted">{active.description}</Text>
+                <Text tone="muted">
+                  {section === "overview" && !menuManageCMS
+                    ? "Your CMS is ready."
+                    : active.description}
+                </Text>
               )}
             </Stack>
           </Box>

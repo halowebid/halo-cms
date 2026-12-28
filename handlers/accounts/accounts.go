@@ -54,8 +54,8 @@ func Enabled(r *web.Request) bool {
 
 func Share(r *web.Request) inertia.Props {
 	enabled := Enabled(r)
-	_, identity, signedIn := currentIdentity(r)
-	props := inertia.Props{"menuAuthEnabled": enabled, "menuSignedIn": signedIn}
+	subject, identity, signedIn := currentIdentity(r)
+	props := inertia.Props{"menuAuthEnabled": enabled, "menuSignedIn": signedIn, "menuManageCMS": !enabled || signedIn && isInstallationAdmin(installation(r), subject)}
 	if site := installation(r).Settings(); site.Name != "" {
 		props["name"] = site.Name
 	}
@@ -235,8 +235,16 @@ func currentIdentity(r *web.Request) (string, profile, bool) {
 	switch installed.AuthMode {
 	case models.AuthLaravel:
 		user := models.CurrentUser(r)
-		if user != nil && installed.AdminUserID != nil && *installed.AdminUserID == user.ID {
-			return user.ID, profile{Name: &user.Name, Email: &user.Email}, true
+		if user != nil {
+			if isInstallationAdmin(installed, user.ID) {
+				return user.ID, profile{Name: &user.Name, Email: &user.Email}, true
+			}
+			if key, ok := r.Session().Value[string](passwordMemberKey); ok && key != "" {
+				member, err := models.FindPasswordMember(r, user.ID)
+				if err == nil && member.Status == models.MemberActive && member.AccessKey == key {
+					return user.ID, profile{Name: &user.Name, Email: &user.Email}, true
+				}
+			}
 		}
 	case models.AuthOIDC:
 		subject, ok := r.Session().Value[string](subjectKey)

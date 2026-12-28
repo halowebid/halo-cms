@@ -12,4 +12,5 @@ var All = []db.Migration{
 	{Name: "0001_01_01_000002_create_jobs_table", Run: queue.CreateTables},
 	{Name: "2026_12_01_000000_create_cms_installation_table", Run: createCMSInstallationTable},
 	{Name: "2026_12_02_000000_add_site_settings", Run: addSiteSettings},
+	{Name: "2026_12_03_000000_create_cms_password_members", Run: createCMSPasswordMembers},
 }

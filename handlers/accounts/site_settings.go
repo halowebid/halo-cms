@@ -16,13 +16,22 @@ func RequireAdmin(r *web.Request, next web.Next) *web.Response {
 	}
 	return Require(r, func(r *web.Request) *web.Response {
 		subject, _, _ := currentIdentity(r)
-		installed := installation(r)
-		if installed.AuthMode == models.AuthLaravel && installed.AdminUserID != nil && subject == *installed.AdminUserID ||
-			installed.AuthMode == models.AuthOIDC && installed.OIDCSubject != nil && subject == *installed.OIDCSubject {
+		if isInstallationAdmin(installation(r), subject) {
 			return private(next(r))
 		}
 		return private(web.Abort(http.StatusForbidden))
 	})
+}
+
+func isInstallationAdmin(installed models.Installation, subject string) bool {
+	switch installed.AuthMode {
+	case models.AuthLaravel:
+		return installed.AdminUserID != nil && subject == *installed.AdminUserID
+	case models.AuthOIDC:
+		return installed.OIDCSubject != nil && subject == *installed.OIDCSubject
+	default:
+		return false
+	}
 }
 
 func ShowSiteSettings(r *web.Request) *web.Response {

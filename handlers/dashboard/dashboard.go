@@ -6,10 +6,5 @@ import (
 )
 
 func Show(r *web.Request) *web.Response {
-	section := "overview"
-	switch r.URL.Path {
-	case "/dashboard/users":
-		section = "users"
-	}
-	return inertia.Render("dashboard", inertia.Props{"section": section}).WithHeader("Cache-Control", "no-store")
+	return inertia.Render("dashboard", inertia.Props{"section": "overview"}).WithHeader("Cache-Control", "no-store")
 }

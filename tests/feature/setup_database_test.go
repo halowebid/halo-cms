@@ -42,7 +42,7 @@ func TestSetupDoesNotMigrateWithoutAnOperatorToken(t *testing.T) {
 func TestSetupRequiresBackupConfirmationBeforeUpgrading(t *testing.T) {
 	client := freshSetupDatabase(t, setupToken)
 	ctx := client.Context()
-	migrator := db.Migrator{DB: db.From(ctx), Migrations: migrations.All[:len(migrations.All)-1]}
+	migrator := db.Migrator{DB: db.From(ctx), Migrations: migrations.All[:4]}
 	if _, err := migrator.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}

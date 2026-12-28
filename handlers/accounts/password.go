@@ -5,8 +5,8 @@ import (
 
 	"github.com/halowebid/halo-cms/models"
 	"go.laravel.com/auth"
+	"go.laravel.com/db"
 	"go.laravel.com/hash"
-	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -33,16 +33,34 @@ func PasswordLogin(r *web.Request) *web.Response {
 	if err != nil {
 		return installationFormError(r, "/auth/login", err)
 	}
-	admin, err := model.Find[models.User](r, *installed.AdminUserID)
+	user, err := auth.Validate[models.User](r, input.Email, input.Password)
 	if err != nil {
-		return private(web.Abort(http.StatusServiceUnavailable))
-	}
-	if input.Email != admin.Email {
-		return private(web.Redirect("/auth/login").WithStatus(http.StatusSeeOther).
-			WithError("email", "The email or password is incorrect."))
-	}
-	if err := auth.Attempt(r, input.Email, input.Password, false); err != nil {
 		return installationFormError(r, "/auth/login", err)
 	}
+	if user == nil {
+		return wrongPassword()
+	}
+	accessKey := ""
+	if user.ID != *installed.AdminUserID {
+		member, err := models.FindPasswordMember(r, user.ID)
+		if db.IsNotFound(err) || err == nil && member.Status != models.MemberActive {
+			return wrongPassword()
+		}
+		if err != nil {
+			return private(web.Abort(http.StatusServiceUnavailable))
+		}
+		accessKey = member.AccessKey
+	}
+	if err := auth.Login(r, user, false); err != nil {
+		return web.Fail(err)
+	}
+	r.Session().Put(passwordMemberKey, accessKey)
 	return private(web.Redirect("/dashboard").WithStatus(http.StatusSeeOther))
+}
+
+const passwordMemberKey = "cms_password_member_key"
+
+func wrongPassword() *web.Response {
+	return private(web.Redirect("/auth/login").WithStatus(http.StatusSeeOther).
+		WithError("email", "The email or password is incorrect."))
 }
