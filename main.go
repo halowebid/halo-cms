@@ -3,7 +3,7 @@ package main
 import (
 	laravel "go.laravel.com"
 
-	"github.com/yopem/halo-cms/bootstrap"
+	"github.com/halowebid/halo-cms/bootstrap"
 )
 
 func main() {

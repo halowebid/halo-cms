@@ -3,7 +3,7 @@ package welcome
 import (
 	"strings"
 
-	"github.com/yopem/halo-cms/handlers/accounts"
+	"github.com/halowebid/halo-cms/handlers/accounts"
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/inertia"

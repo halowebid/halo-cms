@@ -4,7 +4,8 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/yopem/halo-cms/tests"
+	"github.com/halowebid/halo-cms/models"
+	"github.com/halowebid/halo-cms/tests"
 	"go.laravel.com/laraveltest"
 )
 
@@ -17,13 +18,19 @@ func TestAccountsModeOff(t *testing.T) {
 }
 
 func TestAccountsModeOn(t *testing.T) {
-	client := tests.New(t, laraveltest.Env(map[string]string{
+	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{
 		"APP_URL":                    "https://halo-cms.example",
-		"AUTH_MODE":                  "true",
+		"AUTH_MODE":                  "oidc",
 		"OIDC_CLIENTS_CLIENT_ID":     "halo-cms-test-client",
 		"OIDC_CLIENTS_CLIENT_SECRET": "halo-cms-test-secret",
 		"OIDC_REDIRECT_URI":          "https://halo-cms.example/auth/callback",
 	}))
+	subject := "verified-subject"
+	if err := (models.Installation{AuthMode: models.AuthOIDC, OIDCSubject: &subject}).Save(client.Context()); err != nil {
+		t.Fatal(err)
+	}
+	client.WithSession(map[string]any{"yopem_subject": "not-the-admin"})
+	client.Get("/account").AssertRedirect("/auth/login")
 	client.Get("/").AssertOK().
 		AssertInertia("welcome").AssertProp("signInEnabled", true)
 	client.Get("/account").AssertRedirect("/auth/login")
@@ -54,11 +61,15 @@ func TestAccountsModeOn(t *testing.T) {
 }
 
 func TestAccountsRoutesFailClosedWithoutCredentials(t *testing.T) {
-	client := tests.New(t, laraveltest.Env(map[string]string{
-		"AUTH_MODE":                  "true",
+	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{
+		"AUTH_MODE":                  "oidc",
 		"OIDC_CLIENTS_CLIENT_ID":     "",
 		"OIDC_CLIENTS_CLIENT_SECRET": "",
 	}))
+	subject := "verified-subject"
+	if err := (models.Installation{AuthMode: models.AuthOIDC, OIDCSubject: &subject}).Save(client.Context()); err != nil {
+		t.Fatal(err)
+	}
 	client.Get("/account").AssertStatus(503).AssertHeader("Cache-Control", "no-store")
 	client.Get("/auth/login").AssertStatus(503)
 }

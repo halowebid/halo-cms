@@ -10,7 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/halowebid/halo-cms/models"
 	"go.laravel.com"
+	"go.laravel.com/auth"
 	"go.laravel.com/cache"
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
@@ -31,11 +33,12 @@ const (
 )
 
 type pendingLogin struct {
-	State     string
-	Nonce     string
-	Verifier  string
-	Return    string
-	ExpiresAt time.Time
+	State      string
+	Nonce      string
+	Verifier   string
+	Return     string
+	ExpiresAt  time.Time
+	SetupProof string
 }
 
 type profile struct {
@@ -44,16 +47,15 @@ type profile struct {
 }
 
 func Enabled(r *web.Request) bool {
-	return laravel.ServicesOf[*Settings](r).enabled
+	mode := installation(r).AuthMode
+	return mode == models.AuthLaravel || mode == models.AuthOIDC
 }
 
 func Share(r *web.Request) inertia.Props {
 	enabled := Enabled(r)
-	_, signedIn := r.Session().Value[string](subjectKey)
-	signedIn = enabled && signedIn
+	_, identity, signedIn := currentIdentity(r)
 	props := inertia.Props{"menuAuthEnabled": enabled, "menuSignedIn": signedIn}
 	if signedIn && r.URL.Path == "/" {
-		identity, _ := r.Session().Value[profile](profileKey)
 		props["menuIdentity"] = inertia.Defer(func(context.Context) (profile, error) {
 			return identity, nil
 		})
@@ -62,11 +64,11 @@ func Share(r *web.Request) inertia.Props {
 }
 
 func Check(r *web.Request, next web.Next) *web.Response {
-	if !Enabled(r) {
+	if installation(r).AuthMode != models.AuthOIDC {
 		return next(r)
 	}
 	s := r.Session()
-	_, signedIn := s.Value[string](subjectKey)
+	_, _, signedIn := currentIdentity(r)
 	signedOut, _ := s.Value[bool](signedOutKey)
 	destination := documentDestination(r)
 	if destination != "" && !signedIn && !signedOut {
@@ -77,7 +79,7 @@ func Check(r *web.Request, next web.Next) *web.Response {
 		} else if !exists || !time.Now().Before(pending.ExpiresAt) {
 			settings := laravel.ServicesOf[*Settings](r)
 			if _, ok := settings.oauthConfig(); ok {
-				return begin(r, settings, destination)
+				return begin(r, settings, destination, "")
 			}
 		}
 	}
@@ -89,10 +91,10 @@ func Require(r *web.Request, next web.Next) *web.Response {
 	if !Enabled(r) {
 		return private(web.Abort(http.StatusNotFound))
 	}
-	if _, ok := laravel.ServicesOf[*Settings](r).oauthConfig(); !ok {
+	if _, ok := laravel.ServicesOf[*Settings](r).oauthConfig(); installation(r).AuthMode == models.AuthOIDC && !ok {
 		return failure(http.StatusServiceUnavailable)
 	}
-	if _, ok := r.Session().Value[string](subjectKey); ok {
+	if _, _, ok := currentIdentity(r); ok {
 		return next(r)
 	}
 	if r.Header.Get("X-Inertia") != "" {
@@ -105,18 +107,22 @@ func Login(r *web.Request) *web.Response {
 	if !Enabled(r) {
 		return web.Abort(http.StatusNotFound)
 	}
+	if _, _, ok := currentIdentity(r); ok {
+		return private(web.Redirect("/account"))
+	}
+	if installation(r).AuthMode == models.AuthLaravel {
+		return private(web.View("password-login", nil))
+	}
 	settings := laravel.ServicesOf[*Settings](r)
 	if _, ok := settings.oauthConfig(); !ok {
 		return failure(http.StatusServiceUnavailable)
 	}
-	if _, ok := r.Session().Value[string](subjectKey); ok {
-		return private(web.Redirect("/account"))
-	}
-	return begin(r, settings, "")
+	return begin(r, settings, "", "")
 }
 
 func Callback(r *web.Request) *web.Response {
-	if !Enabled(r) {
+	installed := installation(r)
+	if installed.AuthMode != "" && installed.AuthMode != models.AuthOIDC {
 		return web.Abort(http.StatusNotFound)
 	}
 	settings := laravel.ServicesOf[*Settings](r)
@@ -128,6 +134,14 @@ func Callback(r *web.Request) *web.Response {
 	query := r.URL.Query()
 	if !exists || !login.valid(query.Get("state")) {
 		return failure(http.StatusBadRequest)
+	}
+	setup := login.SetupProof != ""
+	if setup {
+		if installed.AuthMode != "" || subtle.ConstantTimeCompare([]byte(login.SetupProof), []byte(settings.setupProof())) != 1 {
+			return failure(http.StatusForbidden)
+		}
+	} else if installed.AuthMode != models.AuthOIDC {
+		return failure(http.StatusForbidden)
 	}
 	r.Session().Forget(pendingKey)
 	claimed, err := cache.Use("database").Add(r, "yopem-callback:"+login.State, true, loginLifetime)
@@ -152,6 +166,13 @@ func Callback(r *web.Request) *web.Response {
 	if status != 0 {
 		return failure(status)
 	}
+	if setup {
+		if err := (models.Installation{AuthMode: models.AuthOIDC, OIDCSubject: &account.Subject}).Save(r); err != nil {
+			return installationError(err)
+		}
+	} else if installed.OIDCSubject == nil || *installed.OIDCSubject != account.Subject {
+		return failure(http.StatusForbidden)
+	}
 	r.Session().Regenerate()
 	r.Session().Forget(signedOutKey, guestReturnKey)
 	r.Session().Put(subjectKey, account.Subject)
@@ -167,7 +188,13 @@ func Logout(r *web.Request) *web.Response {
 	if !Enabled(r) {
 		return web.Abort(http.StatusNotFound)
 	}
-	r.Session().Invalidate()
+	if installation(r).AuthMode == models.AuthLaravel {
+		if err := auth.Logout(r); err != nil {
+			return web.Fail(err)
+		}
+	} else {
+		r.Session().Invalidate()
+	}
 	r.Session().Put(signedOutKey, true)
 	inertia.ClearHistory(r)
 	if r.Header.Get("X-Inertia") != "" {
@@ -180,17 +207,34 @@ func Show(r *web.Request) *web.Response {
 	if !Enabled(r) {
 		return web.Abort(http.StatusNotFound)
 	}
-	subject, ok := r.Session().Value[string](subjectKey)
+	subject, identity, ok := currentIdentity(r)
 	if !ok {
 		return web.Abort(http.StatusUnauthorized)
 	}
-	identity, _ := r.Session().Value[profile](profileKey)
 	inertia.WithoutSSR(r)
 	inertia.EncryptHistory(r)
 	return private(inertia.Render("account", inertia.Props{"account": map[string]string{"subject": subject}, "profile": identity}))
 }
 
-func begin(r *web.Request, settings *Settings, destination string) *web.Response {
+func currentIdentity(r *web.Request) (string, profile, bool) {
+	installed := installation(r)
+	switch installed.AuthMode {
+	case models.AuthLaravel:
+		user := models.CurrentUser(r)
+		if user != nil && installed.AdminUserID != nil && *installed.AdminUserID == user.ID {
+			return user.ID, profile{Name: &user.Name, Email: &user.Email}, true
+		}
+	case models.AuthOIDC:
+		subject, ok := r.Session().Value[string](subjectKey)
+		if ok && installed.OIDCSubject != nil && subject == *installed.OIDCSubject {
+			identity, _ := r.Session().Value[profile](profileKey)
+			return subject, identity, true
+		}
+	}
+	return "", profile{}, false
+}
+
+func begin(r *web.Request, settings *Settings, destination, setupProof string) *web.Response {
 	config, ok := settings.oauthConfig()
 	if !ok {
 		return failure(http.StatusServiceUnavailable)
@@ -208,9 +252,9 @@ func begin(r *web.Request, settings *Settings, destination string) *web.Response
 	if destination != "" {
 		options = append(options, oauth2.SetAuthURLParam("prompt", "none"))
 	}
-	r.Session().Put(pendingKey, pendingLogin{State: state, Nonce: nonce, Verifier: verifier, Return: destination, ExpiresAt: time.Now().Add(loginLifetime)})
+	r.Session().Put(pendingKey, pendingLogin{State: state, Nonce: nonce, Verifier: verifier, Return: destination, SetupProof: setupProof, ExpiresAt: time.Now().Add(loginLifetime)})
 	response := web.Redirect(config.AuthCodeURL(state, options...))
-	if destination != "" {
+	if destination != "" || setupProof != "" {
 		response.WithStatus(http.StatusSeeOther)
 	}
 	return private(response)

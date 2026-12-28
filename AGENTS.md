@@ -7,7 +7,7 @@
 | Frontend | Inertia v3, React, TypeScript, Vite Plus, and Yopem UI |
 | Navigation | Laravel URL routes; SSR for public pages, SPA for authenticated pages |
 | Validation | Typed Laravel validation; focused tests, lint, format, and typecheck |
-| Authentication | App-owned `AUTH_MODE`; custom Accounts SSO, not scaffold auth |
+| Authentication | Laravel auth by default; Accounts OIDC or off at setup |
 | Deployment | One Laravel web application with same-origin Inertia assets and internal SSR |
 
 ## Scope and priority
@@ -48,9 +48,8 @@
 
 ### License
 
-- For new applications, use the GNU Affero General Public License v3.0 or later
-  (`AGPL-3.0-or-later`). Put the full text in a root `LICENSE` file and set the
-  license identifier to `AGPL-3.0-or-later` in project metadata that supports it.
+- halo-cms uses the MIT License. Keep the full text in the root `LICENSE`
+  file and use the `MIT` identifier in project metadata that supports it.
 
 ## Readability contract
 
@@ -129,8 +128,8 @@
 
 ### Data and integrations
 
-- Use Laravel models and migrations with PostgreSQL for new shared deployments.
-  Preserve the configured database in existing apps. Use Redis only when a
+- Use Laravel models and migrations. Default to PostgreSQL. Support MySQL
+  and SQLite. Preserve the configured database in existing apps. Use Redis only when a
   requested feature needs it and the installed driver supports it.
 - Use shared Accounts with OIDC. Do not deploy a separate issuer.
 - Use Cloudflare R2 through its S3-compatible API for uploads and Cloudflare
@@ -542,24 +541,23 @@ Page response:     Laravel handler → Inertia props → React page
 
 ### Mode and issuer
 
-`AUTH_MODE` is application configuration, not a Laravel setting. Implement
-and test both modes. Self-hosting defaults to no authentication when the
-setting is absent. Set `AUTH_MODE=true` for deployments that require sign-in.
-Do not expose private data on an untrusted network with authentication off.
+`AUTH_MODE` is application configuration. It selects the initial setup option.
+Save the installed mode and first admin in the database. Set `DATABASE_URL`
+before startup. Require a one-time setup token and block CMS access until
+setup is complete. Keep existing records during an upgrade.
 
-| `AUTH_MODE` in `.env` | Behavior |
+| `AUTH_MODE` | Behavior |
 | --- | --- |
-| `true` | Use custom authentication through the shared [Accounts](https://accounts.yopem.com) instance. Enforce app authorization server-side. |
-| `off` or unset | Default for self-hosting. Allow use without sign-in. |
+| `on`, `default`, or unset | Use built-in Laravel email and password login. Create a new first admin. |
+| `oidc` | Use the shared [Accounts](https://accounts.yopem.com) instance. Verify the first admin during setup. |
+| `off` or `false` | Allow access without sign-in. Use only on a trusted network. |
 
-Use the shared instance's OIDC setup. Do not use the scaffold's
-session guard or built-in login, registration, or password flows. The app
-owns the OIDC callbacks and local session. See the [Accounts integration
-examples](https://github.com/yopem/accounts/tree/main/integrations).
+Do not add public registration. Use the shared instance's OIDC setup. See
+[Accounts integration examples](https://github.com/yopem/accounts/tree/main/integrations).
 
 ### Authorization and token lifecycle
 
-- Use app middleware to resolve the verified Accounts identity and
+- For OIDC mode, use app middleware to resolve the verified Accounts identity and
   enforce access to protected routes. Use Laravel session and policy tools
   where they fit the custom integration. Check the provider metadata, client
   ID, callback allowlist, subject schema,

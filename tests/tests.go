@@ -1,21 +1,35 @@
 package tests
 
 import (
+	"os"
 	"testing"
 
+	"github.com/halowebid/halo-cms/bootstrap"
+	"github.com/halowebid/halo-cms/models"
 	"go.laravel.com/laraveltest"
-
-	"github.com/yopem/halo-cms/bootstrap"
 )
 
 func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
+	client := Uninstalled(t, with...)
+	if err := (models.Installation{AuthMode: models.AuthOff}).Save(client.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+func Uninstalled(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
+	databaseURL := os.Getenv("HALO_TEST_DATABASE_URL")
+	if databaseURL == "" {
+		databaseURL = "sqlite::memory:"
+	}
 	with = append([]laraveltest.Option{
 		laraveltest.Env(map[string]string{
 			"APP_ENV":              "testing",
 			"APP_DEBUG":            "false",
-			"AUTH_MODE":            "off",
+			"AUTH_MODE":            "",
+			"SETUP_TOKEN":          "",
 			"DB_CONNECTION":        "",
-			"DATABASE_URL":         "",
+			"DATABASE_URL":         databaseURL,
 			"BCRYPT_ROUNDS":        "4",
 			"BROADCAST_CONNECTION": "discard",
 			"CACHE_STORE":          "memory",
@@ -29,6 +43,7 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 			"SMS_SENDER":           "log",
 			"WORKFLOW_STORE":       "memory",
 		}),
+		laraveltest.RefreshDatabase,
 	}, with...)
 
 	return laraveltest.New(t, bootstrap.Options(), with...)

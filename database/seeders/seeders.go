@@ -5,8 +5,8 @@ import (
 
 	laravel "go.laravel.com"
 
-	"github.com/yopem/halo-cms/database/factories"
-	"github.com/yopem/halo-cms/models"
+	"github.com/halowebid/halo-cms/database/factories"
+	"github.com/halowebid/halo-cms/models"
 )
 
 var All = []laravel.Seeder{

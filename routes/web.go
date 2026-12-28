@@ -3,12 +3,12 @@ package routes
 import (
 	"net/http"
 
-	"github.com/yopem/halo-cms/handlers/accounts"
-	"github.com/yopem/halo-cms/handlers/analytics"
-	"github.com/yopem/halo-cms/handlers/readiness"
-	"github.com/yopem/halo-cms/handlers/serviceworker"
-	"github.com/yopem/halo-cms/handlers/siteindex"
-	"github.com/yopem/halo-cms/handlers/welcome"
+	"github.com/halowebid/halo-cms/handlers/accounts"
+	"github.com/halowebid/halo-cms/handlers/analytics"
+	"github.com/halowebid/halo-cms/handlers/readiness"
+	"github.com/halowebid/halo-cms/handlers/serviceworker"
+	"github.com/halowebid/halo-cms/handlers/siteindex"
+	"github.com/halowebid/halo-cms/handlers/welcome"
 	"go.laravel.com/config"
 	"go.laravel.com/middleware"
 	"go.laravel.com/routing"
@@ -20,6 +20,9 @@ func Web(route *routing.Router, _ *config.Config) {
 		middleware.ThrottlePerMinute(60).WithBucket("welcome"), web.MiddlewareFunc(accounts.Check),
 	)
 	route.Get("/account", accounts.Show).Middleware(web.MiddlewareFunc(accounts.Require))
+	route.Get("/setup", accounts.Setup)
+	route.Post("/setup", accounts.Install).Middleware(middleware.ThrottlePerMinute(8).WithBucket("cms-setup"))
+	route.Post("/auth/login", accounts.PasswordLogin).Middleware(middleware.ThrottlePerMinute(12).WithBucket("password-login"))
 	route.Get("/auth/login", accounts.Login).Middleware(middleware.ThrottlePerMinute(12).WithBucket("oidc-login"))
 	route.Get("/auth/callback", accounts.Callback).Middleware(middleware.ThrottlePerMinute(12).WithBucket("oidc-callback"))
 	route.Post("/auth/logout", accounts.Logout)

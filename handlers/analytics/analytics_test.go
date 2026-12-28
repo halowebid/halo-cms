@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yopem/halo-cms/handlers/analytics"
+	"github.com/halowebid/halo-cms/handlers/analytics"
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/httpclienttest"

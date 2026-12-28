@@ -3,7 +3,7 @@ package feature_test
 import (
 	"testing"
 
-	"github.com/yopem/halo-cms/tests"
+	"github.com/halowebid/halo-cms/tests"
 	laravel "go.laravel.com"
 )
 

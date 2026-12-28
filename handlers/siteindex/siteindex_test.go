@@ -1,7 +1,7 @@
 package siteindex_test
 
 import (
-	"github.com/yopem/halo-cms/handlers/siteindex"
+	"github.com/halowebid/halo-cms/handlers/siteindex"
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/laraveltest"

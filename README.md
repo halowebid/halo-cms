@@ -38,19 +38,19 @@ renders the account page after Laravel checks access.
 ### Local Development Setup
 
 ```sh
-git clone https://github.com/yopem/halo-cms.git
+git clone https://github.com/halowebid/halo-cms.git
 cd halo-cms
 ```
 
-Use Go 1.27, Node.js and pnpm from `package.json`, Vite Plus, and a local
-PostgreSQL database. Start with a fresh database. The Go app uses Nano IDs
-for user records.
+Use Go 1.27, Node.js and pnpm from `package.json`, and Vite Plus. The
+default database is PostgreSQL. The app also supports MySQL and SQLite.
 
-1. Copy `.env.example` to `.env`. Set `DATABASE_URL` to your local database.
+1. Copy `.env.example` to `.env`. Set `DATABASE_URL` and set `SETUP_TOKEN`
+   to the output of `openssl rand -hex 32`.
 2. Run `vp install --frozen-lockfile` and `pnpm exec lefthook install`.
 3. Run `go run . key:generate` to set a local app key.
 4. Run `go run . migrate` against the local database.
-5. Run `vp run dev`. Open <http://localhost:8000>. To use a different
+5. Run `vp run dev`. Open <http://localhost:8000/setup>. To use a different
    port, set `APP_PORT` in `.env`.
 
 ### Docker Setup
@@ -66,7 +66,8 @@ docker compose run --rm --no-deps app migrate
 docker compose up -d --wait app
 ```
 
-Open `APP_URL`. Only the HTTP port binds to host loopback. Check `/up`
+Set `SETUP_TOKEN` before starting Compose. Open `/setup` on `APP_URL`.
+Only the HTTP port binds to host loopback. Check `/up`
 for liveness and `/ready` for database access. Run `docker compose down` to
 stop the services and keep the database volume.
 
@@ -80,17 +81,44 @@ Use `.env.example` as a template. Keep `.env` out of Git. Set `APP_URL`
 to the browser origin, generate `APP_KEY` once, and check `DATABASE_URL`
 before you run migrations.
 
-### Sign in with Accounts
+### Database and first install
 
-`AUTH_MODE=off` does not require sign-in. Use this mode only on a trusted
-network.
+Set `DATABASE_URL` before you start Laravel:
 
-To require sign-in for the account page, set `AUTH_MODE=true` and configure
-`OIDC_CLIENTS_CLIENT_ID` and
-`OIDC_CLIENTS_CLIENT_SECRET` in the server environment. The
-Accounts registration must allow the exact value of
-`OIDC_REDIRECT_URI`, such as `http://localhost:8000/auth/callback`.
-Do not commit client credentials.
+| Database | Example URL |
+| --- | --- |
+| PostgreSQL (default) | `postgres://postgres@127.0.0.1/laravel` |
+| MySQL | `mysql://cms@127.0.0.1/halo_cms` |
+| SQLite | `sqlite:storage/database.sqlite` |
+
+Create the PostgreSQL or MySQL database first. For SQLite, keep the database
+file in a writable, durable directory. Run `go run . migrate` before setup.
+
+Open `/setup` and enter `SETUP_TOKEN`. `AUTH_MODE` selects the initial option.
+The wizard saves the final choice in the database. After setup, changing
+`AUTH_MODE` does not change the installed mode.
+
+| Mode | Behavior |
+| --- | --- |
+| `on`, `default`, or unset | Use Laravel email and password login. Setup creates one admin. |
+| `oidc` | Use Accounts SSO. Only the identity verified during setup can sign in. |
+| `off` or `false` | Allow access without sign-in. Use only on a trusted network. |
+
+For Accounts, set `OIDC_CLIENTS_CLIENT_ID` and `OIDC_CLIENTS_CLIENT_SECRET`.
+Register the exact `OIDC_REDIRECT_URI`, for example
+`https://cms.example/auth/callback`. Use HTTPS outside local development.
+Remove `SETUP_TOKEN` from the server environment after setup. Setup cannot
+run again while the installation record exists.
+
+### Upgrade an existing install
+
+Back up the database, set a new `SETUP_TOKEN`, and run the forward migration
+before serving the new release. The CMS enters maintenance mode until an
+operator completes `/setup`. Existing users and content are not changed.
+For Laravel login, use an email not already in `users`. To keep Accounts,
+select OIDC and sign in with the intended admin identity. Legacy
+`AUTH_MODE=true` selects OIDC in the wizard; use `oidc` in new configuration.
+Previous sessions do not grant access to the upgraded CMS.
 
 ### Analytics
 
@@ -112,12 +140,12 @@ privacy settings and disclose this processing in the privacy notice.
 ## Usage
 
 Open `/` to check the welcome page. Visit `/account` to check access with
-your current `AUTH_MODE` setting.
+the auth mode you selected during setup.
 
 ### Run the browser smoke test
 
 Run `pnpm exec playwright install --only-shell chromium` once. Build and
-serve the app under test on a local HTTP port with `AUTH_MODE=off`. Run:
+serve the app under test on a local HTTP port. Complete setup with auth off. Run:
 
 ```sh
 node tests/browser-smoke.ts http://127.0.0.1:8000 /tmp/halo-cms-browser-smoke.zip
@@ -145,8 +173,7 @@ Run `vp run build:ssr` to build the browser and SSR assets. Run `vp run ssr`
 alongside Laravel on the same host. The SSR listener binds to loopback. Do not
 publish its port. Use the Laravel origin for the site and its assets.
 
-Set `APP_URL` to the public HTTPS URL, set `APP_DEBUG=false`, and use
-`AUTH_MODE=true` if the site requires sign-in. Set rate limits at the edge.
+Set `APP_URL` to the public HTTPS URL and set `APP_DEBUG=false`. Set rate limits at the edge.
 If you use a reverse proxy, pass the client IP and trust only the proxy
 addresses in `bootstrap/app.go`. If you run more than one instance, use a shared
 cache for the application rate limits. Enable HSTS with `includeSubDomains`
@@ -165,5 +192,4 @@ Git hooks check staged files for commits and committed files for pushes to
 
 ## License
 
-[GNU Affero General Public License v3.0 or later](LICENSE)
-(`AGPL-3.0-or-later`).
+[MIT License](LICENSE).

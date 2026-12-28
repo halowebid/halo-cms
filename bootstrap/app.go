@@ -5,18 +5,22 @@ import (
 	"maps"
 	"strings"
 
-	"github.com/yopem/halo-cms/commands"
-	"github.com/yopem/halo-cms/database/migrations"
-	"github.com/yopem/halo-cms/database/schema"
-	"github.com/yopem/halo-cms/database/seeders"
-	"github.com/yopem/halo-cms/handlers/accounts"
-	"github.com/yopem/halo-cms/handlers/analytics"
-	"github.com/yopem/halo-cms/resources"
-	"github.com/yopem/halo-cms/routes"
+	"github.com/halowebid/halo-cms/commands"
+	"github.com/halowebid/halo-cms/database/migrations"
+	"github.com/halowebid/halo-cms/database/schema"
+	"github.com/halowebid/halo-cms/database/seeders"
+	"github.com/halowebid/halo-cms/handlers/accounts"
+	"github.com/halowebid/halo-cms/handlers/analytics"
+	"github.com/halowebid/halo-cms/models"
+	"github.com/halowebid/halo-cms/resources"
+	"github.com/halowebid/halo-cms/routes"
 	laravel "go.laravel.com"
+	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/db"
+	"go.laravel.com/db/mysql"
 	"go.laravel.com/db/postgres"
+	"go.laravel.com/db/sqlite"
 	"go.laravel.com/inertia"
 	"go.laravel.com/middleware"
 	"go.laravel.com/vite"
@@ -41,14 +45,15 @@ func Options() laravel.Options {
 		Middleware: func(m *laravel.Middleware, _ *config.Config) {
 			m.Remove(middleware.HandleCORS{})
 			m.Global.Prepend(web.MiddlewareFunc(protectResponse))
-			m.Web.Append(inertia.Middleware{
+			m.Web.Append(web.MiddlewareFunc(accounts.LoadInstallation), auth.Session[models.User]{}, inertia.Middleware{
 				Share:          share,
 				ErrorPage:      "error",
 				EncryptHistory: true,
 			})
 		},
 		Views:      resources.Views,
-		Drivers:    []db.Driver{postgres.Driver},
+		Drivers:    []db.Driver{postgres.Driver, mysql.Driver, sqlite.Driver},
+		Errors:     web.Errors{DontFlash: []string{"setup_token"}},
 		Migrations: migrations.All,
 		Schema:     schema.Dumps,
 		Seeders:    seeders.All,
@@ -69,7 +74,7 @@ func protectResponse(r *web.Request, next web.Next) *web.Response {
 	res.WithHeader("X-Frame-Options", "DENY").
 		WithHeader("Referrer-Policy", "strict-origin-when-cross-origin").
 		WithHeader("Permissions-Policy", "camera=(), geolocation=(), microphone=(), payment=(), usb=()")
-	if strings.HasPrefix(r.URL.Path, "/auth/") {
+	if strings.HasPrefix(r.URL.Path, "/auth/") || r.URL.Path == "/setup" {
 		res.WithHeader("Cache-Control", "no-store").WithHeader("Referrer-Policy", "no-referrer")
 	}
 	if config.From(r).App.Env != "local" {

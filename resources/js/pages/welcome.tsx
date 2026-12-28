@@ -63,7 +63,7 @@ export function Welcome({
             <Text tone="muted">Let&apos;s get started.</Text>
             {signInEnabled && (
               <a href="/auth/login" {...stylex.props(styles.link)}>
-                Sign in with Accounts
+                Sign in
               </a>
             )}
             <Box

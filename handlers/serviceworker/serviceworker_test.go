@@ -1,7 +1,7 @@
 package serviceworker_test
 
 import (
-	"github.com/yopem/halo-cms/handlers/serviceworker"
+	"github.com/halowebid/halo-cms/handlers/serviceworker"
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/laraveltest"

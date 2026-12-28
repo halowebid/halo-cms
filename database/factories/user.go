@@ -3,7 +3,7 @@ package factories
 import (
 	"go.laravel.com/factory"
 
-	"github.com/yopem/halo-cms/models"
+	"github.com/halowebid/halo-cms/models"
 )
 
 var User = factory.New(func(fake *factory.Faker) models.User {

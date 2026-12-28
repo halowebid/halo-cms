@@ -1,7 +1,7 @@
 package readiness_test
 
 import (
-	"github.com/yopem/halo-cms/handlers/readiness"
+	"github.com/halowebid/halo-cms/handlers/readiness"
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/laraveltest"
