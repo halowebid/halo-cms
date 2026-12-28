@@ -6,6 +6,7 @@ import {
   InstallationField,
   InstallationLayout,
 } from "@/components/installation-layout"
+import { SiteLocaleFields } from "@/components/site-locale-fields"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Heading } from "@/components/ui/heading"
@@ -128,7 +129,7 @@ export function SiteStep({
 }: ConfigurationProps) {
   return (
     <InstallationLayout
-      description="The database is ready. Set the name, language, and time zone for your site."
+      description="Choose a name, content language and time zone. The dashboard language stays the same."
       step="site"
       title="Set up your site"
     >
@@ -159,32 +160,14 @@ export function SiteStep({
                 value={appURL}
               />
               <Text size="small" tone="muted">
-                Change APP_URL on the server to change this address.
+                Your server sets this address through APP_URL.
               </Text>
-              <InstallationField
-                label="Site language"
-                name="site_language"
-                required
-                maxLength={35}
-                pattern="[a-z]{2,3}(-[A-Za-z0-9]{2,8})*"
-                error={errors.site_language}
-                defaultValue={siteLanguage}
+              <SiteLocaleFields
+                language={siteLanguage}
+                languageError={errors.site_language}
+                timezone={siteTimezone}
+                timezoneError={errors.site_timezone}
               />
-              <Text size="small" tone="muted">
-                Use a language code, such as en or id. This does not translate
-                the dashboard.
-              </Text>
-              <InstallationField
-                label="Site time zone"
-                name="site_timezone"
-                required
-                maxLength={64}
-                error={errors.site_timezone}
-                defaultValue={siteTimezone}
-              />
-              <Text size="small" tone="muted">
-                Use UTC or an IANA time zone, such as Asia/Jakarta.
-              </Text>
               <HStack>
                 <Button disabled={processing} type="submit">
                   Continue to authentication

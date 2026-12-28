@@ -174,9 +174,7 @@ export function InstallationField({
 
 export function focusInvalidInstallationField() {
   requestAnimationFrame(() => {
-    document
-      .querySelector<HTMLInputElement>('form [aria-invalid="true"]')
-      ?.focus()
+    document.querySelector<HTMLElement>('form [aria-invalid="true"]')?.focus()
   })
 }
 
