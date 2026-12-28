@@ -1,6 +1,7 @@
 import type { ChangeEvent } from "react"
 
 import { Form, Link } from "@inertiajs/react"
+import { nanoid } from "nanoid"
 import { useState } from "react"
 
 import type { Field, FieldKind, PostType } from "@/types/content"
@@ -59,7 +60,7 @@ export function PostTypeDesigner({ postType }: { postType?: PostType }) {
     setFields([
       ...fields,
       {
-        localId: crypto.randomUUID(),
+        localId: nanoid(),
         field: { id: "", key: "", label: "", kind: "text", required: false },
       },
     ])

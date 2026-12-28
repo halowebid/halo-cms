@@ -1,4 +1,5 @@
 import { Form, Link } from "@inertiajs/react"
+import { nanoid } from "nanoid"
 import { useState } from "react"
 
 import type { Entry, Field, FieldValue, PostType } from "@/types/content"
@@ -28,7 +29,7 @@ export function EntryEditor({
       ),
   )
 
-  const [operationId] = useState(() => crypto.randomUUID())
+  const [operationId] = useState(() => nanoid())
   const base = `/dashboard/content/${postType.id}`
   const { changes, clear } = entryChanges(postType.fields, values, entry)
 
@@ -136,7 +137,7 @@ export function EntryAction({
   label: string
   disabled: boolean
 }) {
-  const [operationId] = useState(() => crypto.randomUUID())
+  const [operationId] = useState(() => nanoid())
 
   return (
     <Form action={`${base}/${entry.id}/${action}`} method="post">
