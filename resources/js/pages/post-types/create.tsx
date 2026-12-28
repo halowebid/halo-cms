@@ -10,6 +10,7 @@ import { Heading } from "@/components/ui/heading"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { useEventCallback } from "@/hooks/use-event-callback"
+import { fieldKindLabel } from "@/lib/field-kinds"
 
 import { PostTypeDesigner } from "./designer"
 
@@ -99,13 +100,8 @@ export function CreatePostType({ starters }: { starters: Starter[] }) {
               <Box render={<ul />}>
                 {preview.definition.fields.map((field) => (
                   <Box key={field.key} render={<li />}>
-                    {field.label} —{" "}
-                    {field.kind === "textarea"
-                      ? "Long text"
-                      : field.kind === "text"
-                        ? "Short text"
-                        : field.kind}{" "}
-                    ({field.required ? "Required" : "Optional"})
+                    {field.label} — {fieldKindLabel(field.kind)} (
+                    {field.required ? "Required" : "Optional"})
                   </Box>
                 ))}
               </Box>

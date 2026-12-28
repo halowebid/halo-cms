@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 
 	"github.com/halowebid/halo-cms/actions/posttypes"
@@ -255,6 +254,13 @@ func Write(ctx context.Context, actor, typeID, id, operation string, input Input
 			if pt.Kind == "singleton" && operation == "duplicate" {
 				return invalid("Singleton entries cannot be duplicated.")
 			}
+			if operation == "duplicate" {
+				for _, field := range pt.Fields {
+					if field.IsUnique() {
+						delete(values, field.ID)
+					}
+				}
+			}
 			newID, err := nanoid.New()
 			if err != nil {
 				return err
@@ -303,9 +309,21 @@ func Write(ctx context.Context, actor, typeID, id, operation string, input Input
 			if count != 1 {
 				return invalid("Entry status has changed.")
 			}
+			if operation == "trash" {
+				if _, err := db.Table("field_unique_claims").WhereEq("document_id", id).WhereEq("locale", "").Delete(ctx); err != nil {
+					return err
+				}
+			} else {
+				if err := syncUniqueClaims(ctx, typeID, id, "", pt.Fields, values); err != nil {
+					return err
+				}
+			}
 		} else {
 			if row.Status != "draft" {
 				return invalid("Restore this entry before editing.")
+			}
+			if err := syncUniqueClaims(ctx, typeID, row.ID, "", pt.Fields, values); err != nil {
+				return err
 			}
 			revisionID, err := nanoid.New()
 			if err != nil {
@@ -348,17 +366,57 @@ func Write(ctx context.Context, actor, typeID, id, operation string, input Input
 	return result, err
 }
 
+func syncUniqueClaims(ctx context.Context, typeID, documentID, locale string, fields []models.Field, values map[string]json.RawMessage) error {
+	if _, err := db.Table("field_unique_claims").WhereEq("document_id", documentID).WhereEq("locale", locale).Delete(ctx); err != nil {
+		return err
+	}
+	for _, field := range fields {
+		if !field.IsUnique() {
+			continue
+		}
+		normalized, ok := normalizedUniqueValue(field, values[field.ID])
+		if !ok {
+			continue
+		}
+		if len(normalized) > 255 {
+			normalized = digest([]byte(normalized))
+		}
+		claimID, err := nanoid.New()
+		if err != nil {
+			return err
+		}
+		err = db.Table("field_unique_claims").Insert(ctx, db.Values{
+			"id":               claimID,
+			"type_id":          typeID,
+			"field_id":         field.ID,
+			"locale":           locale,
+			"normalized_value": normalized,
+			"document_id":      documentID,
+		})
+		if db.IsUniqueViolation(err) {
+			return &models.ValidationError{
+				Message: "Fix the highlighted fields and try again.",
+				Fields:  models.FieldErrors{field.Key: {fmt.Sprintf("%s is already in use.", field.Label)}},
+			}
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func titleFor(fields []models.Field, values map[string]json.RawMessage) string {
 	var fallback string
 	for _, field := range fields {
-		if field.Kind != "text" {
+		if field.Kind != "text" && field.Kind != "slug" && field.Kind != "email" {
 			continue
 		}
 		var title string
 		if json.Unmarshal(values[field.ID], &title) != nil || strings.TrimSpace(title) == "" {
 			continue
 		}
-		if field.Key == "title" {
+		if field.Key == "title" || field.Key == "name" {
 			return title
 		}
 		if fallback == "" {
@@ -419,28 +477,16 @@ func applyChanges(fields []models.Field, values map[string]json.RawMessage, inpu
 		if !ok || string(value) == "null" {
 			return nil, invalid("Invalid field value.")
 		}
-		switch field.Kind {
-		case "text", "textarea":
-			var s string
-			if json.Unmarshal(value, &s) != nil || len(s) > 65536 {
-				fieldErrs.Add(field.Key, "Enter valid text up to 65,536 bytes.")
-				continue
-			}
-		case "boolean":
-			var b bool
-			if json.Unmarshal(value, &b) != nil {
-				fieldErrs.Add(field.Key, "Choose yes or no.")
-				continue
-			}
-		case "integer":
-			if _, err := strconv.ParseInt(string(value), 10, 64); err != nil {
-				fieldErrs.Add(field.Key, "Enter a whole number.")
-				continue
-			}
-		default:
-			return nil, invalid("Unsupported field kind.")
+		validated, msg := validateFieldValue(field, value)
+		if msg != "" {
+			fieldErrs.Add(field.Key, msg)
+			continue
 		}
-		values[key] = value
+		if isEmptyFieldValue(field, validated) && !field.Required && field.Kind != "text" && field.Kind != "textarea" {
+			delete(values, key)
+			continue
+		}
+		values[key] = validated
 	}
 	seen := map[string]bool{}
 	for _, key := range clear {
@@ -462,15 +508,8 @@ func applyChanges(fields []models.Field, values map[string]json.RawMessage, inpu
 			continue
 		}
 		raw, ok := values[field.ID]
-		if !ok {
+		if !ok || isEmptyFieldValue(field, raw) {
 			fieldErrs.Add(field.Key, fmt.Sprintf("%s is required.", field.Label))
-			continue
-		}
-		if field.Kind == "text" || field.Kind == "textarea" {
-			var s string
-			if json.Unmarshal(raw, &s) != nil || strings.TrimSpace(s) == "" {
-				fieldErrs.Add(field.Key, fmt.Sprintf("%s is required.", field.Label))
-			}
 		}
 	}
 	if len(fieldErrs) > 0 {

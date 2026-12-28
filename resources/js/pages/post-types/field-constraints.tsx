@@ -1,0 +1,419 @@
+import type { ChangeEvent } from "react"
+
+import * as stylex from "@stylexjs/stylex"
+
+import type { Field, FieldConstraints } from "@/types/content"
+
+import { Box } from "@/components/ui/box"
+import { Checkbox } from "@/components/ui/checkbox"
+import { HStack } from "@/components/ui/hstack"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Stack } from "@/components/ui/stack"
+import { Text } from "@/components/ui/text"
+import { useEventCallback } from "@/hooks/use-event-callback"
+import { supportsUnique } from "@/lib/field-kinds"
+import { tokens } from "@/styles/tokens.stylex"
+
+function cleanConstraints(
+  next: FieldConstraints,
+): FieldConstraints | undefined {
+  const result: FieldConstraints = {}
+
+  if (next.minLength !== undefined) result.minLength = next.minLength
+
+  if (next.maxLength !== undefined) result.maxLength = next.maxLength
+
+  if (next.pattern) result.pattern = next.pattern
+
+  if (next.min !== undefined) result.min = next.min
+
+  if (next.max !== undefined) result.max = next.max
+
+  if (next.step !== undefined) result.step = next.step
+
+  if (next.minDecimal) result.minDecimal = next.minDecimal
+
+  if (next.maxDecimal) result.maxDecimal = next.maxDecimal
+
+  if (next.scale !== undefined) result.scale = next.scale
+
+  if (next.currencies && next.currencies.length > 0)
+    result.currencies = next.currencies
+
+  if (next.allowedSchemes && next.allowedSchemes.length > 0)
+    result.allowedSchemes = next.allowedSchemes
+
+  if (next.sourceKey) result.sourceKey = next.sourceKey
+
+  return Object.keys(result).length > 0 ? result : undefined
+}
+
+function parseOptionalInt(value: string): number | undefined {
+  if (value.trim() === "") return undefined
+  const parsed = Number.parseInt(value, 10)
+
+  return Number.isNaN(parsed) ? undefined : parsed
+}
+
+const emptyConstraints: FieldConstraints = {}
+
+interface ConstraintEditorProps {
+  localId: string
+  field: Field
+  constraints: FieldConstraints
+  onPatch: (patch: Partial<FieldConstraints>) => void
+}
+
+export function FieldConstraintSettings({
+  localId,
+  field,
+  allFields,
+  uniqueLocked,
+  onUpdate,
+}: {
+  localId: string
+  field: Field
+  allFields: { field: Field }[]
+  uniqueLocked: boolean
+  onUpdate: (change: Partial<Field>) => void
+}) {
+  const constraints = field.constraints ?? emptyConstraints
+
+  const patchConstraints = useEventCallback(
+    (patch: Partial<FieldConstraints>) => {
+      onUpdate({ constraints: cleanConstraints({ ...constraints, ...patch }) })
+    },
+  )
+
+  const changeHelp = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onUpdate({ help: event.target.value || undefined })
+    },
+  )
+
+  const changeUnique = useEventCallback((unique: boolean) => {
+    onUpdate({ unique: unique || undefined })
+  })
+
+  return (
+    <Stack>
+      <Stack>
+        <Label htmlFor={`field-help-${localId}`}>Help text</Label>
+        <Input
+          id={`field-help-${localId}`}
+          value={field.help ?? ""}
+          placeholder="Optional instructions shown to editors"
+          onChange={changeHelp}
+        />
+      </Stack>
+      {supportsUnique(field.kind) && field.kind !== "slug" && (
+        <HStack>
+          <Checkbox
+            id={`unique-${localId}`}
+            checked={Boolean(field.unique)}
+            disabled={uniqueLocked}
+            onCheckedChange={changeUnique}
+          />
+          <Label htmlFor={`unique-${localId}`}>Unique value</Label>
+        </HStack>
+      )}
+      {field.kind === "slug" && (
+        <SlugConstraints
+          localId={localId}
+          field={field}
+          constraints={constraints}
+          allFields={allFields}
+          onPatch={patchConstraints}
+        />
+      )}
+      {(field.kind === "text" || field.kind === "textarea") && (
+        <TextConstraints
+          localId={localId}
+          field={field}
+          constraints={constraints}
+          onPatch={patchConstraints}
+        />
+      )}
+      {field.kind === "integer" && (
+        <IntegerConstraints
+          localId={localId}
+          field={field}
+          constraints={constraints}
+          onPatch={patchConstraints}
+        />
+      )}
+      {(field.kind === "decimal" || field.kind === "money") && (
+        <DecimalConstraints
+          localId={localId}
+          field={field}
+          constraints={constraints}
+          onPatch={patchConstraints}
+        />
+      )}
+    </Stack>
+  )
+}
+
+export function SlugConstraints({
+  localId,
+  field,
+  constraints,
+  allFields,
+  onPatch,
+}: ConstraintEditorProps & { allFields: { field: Field }[] }) {
+  const changeSourceKey = useEventCallback((value: string | null) => {
+    onPatch({
+      sourceKey: value === null || value === "" ? undefined : value,
+    })
+  })
+
+  const slugSources = allFields
+    .map((entry) => entry.field)
+    .filter(
+      (item) => item.kind === "text" && item.key && item.key !== field.key,
+    )
+
+  return (
+    <Stack>
+      <Text tone="muted" size="small">
+        Slugs are always unique within this post type.
+      </Text>
+      {slugSources.length > 0 && (
+        <Stack>
+          <Label htmlFor={`field-source-${localId}`}>Generate slug from</Label>
+          <Select
+            value={constraints.sourceKey ?? ""}
+            onValueChange={changeSourceKey}
+          >
+            <SelectTrigger id={`field-source-${localId}`}>
+              <SelectValue>
+                {slugSources.find((item) => item.key === constraints.sourceKey)
+                  ?.label ?? "Manual only"}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="">Manual only</SelectItem>
+              {slugSources.map((item) => (
+                <SelectItem key={item.key} value={item.key}>
+                  {item.label || item.key}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        </Stack>
+      )}
+    </Stack>
+  )
+}
+
+export function TextConstraints({
+  localId,
+  constraints,
+  onPatch,
+}: ConstraintEditorProps) {
+  const changeMinLength = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onPatch({ minLength: parseOptionalInt(event.target.value) })
+    },
+  )
+
+  const changeMaxLength = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onPatch({ maxLength: parseOptionalInt(event.target.value) })
+    },
+  )
+
+  const changePattern = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onPatch({ pattern: event.target.value || undefined })
+    },
+  )
+
+  return (
+    <Box render={<div {...stylex.props(styles.grid)} />}>
+      <Stack>
+        <Label htmlFor={`field-minlen-${localId}`}>Min characters</Label>
+        <Input
+          id={`field-minlen-${localId}`}
+          type="number"
+          min={0}
+          value={constraints.minLength ?? ""}
+          onChange={changeMinLength}
+        />
+      </Stack>
+      <Stack>
+        <Label htmlFor={`field-maxlen-${localId}`}>Max characters</Label>
+        <Input
+          id={`field-maxlen-${localId}`}
+          type="number"
+          min={1}
+          value={constraints.maxLength ?? ""}
+          onChange={changeMaxLength}
+        />
+      </Stack>
+      <Stack>
+        <Label htmlFor={`field-pattern-${localId}`}>Pattern (regex)</Label>
+        <Input
+          id={`field-pattern-${localId}`}
+          value={constraints.pattern ?? ""}
+          placeholder="Optional regular expression"
+          onChange={changePattern}
+        />
+      </Stack>
+    </Box>
+  )
+}
+
+export function IntegerConstraints({
+  localId,
+  constraints,
+  onPatch,
+}: ConstraintEditorProps) {
+  const changeMin = useEventCallback((event: ChangeEvent<HTMLInputElement>) => {
+    onPatch({ min: parseOptionalInt(event.target.value) })
+  })
+
+  const changeMax = useEventCallback((event: ChangeEvent<HTMLInputElement>) => {
+    onPatch({ max: parseOptionalInt(event.target.value) })
+  })
+
+  const changeStep = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onPatch({ step: parseOptionalInt(event.target.value) })
+    },
+  )
+
+  return (
+    <Box render={<div {...stylex.props(styles.grid)} />}>
+      <Stack>
+        <Label htmlFor={`field-min-${localId}`}>Minimum</Label>
+        <Input
+          id={`field-min-${localId}`}
+          type="number"
+          value={constraints.min ?? ""}
+          onChange={changeMin}
+        />
+      </Stack>
+      <Stack>
+        <Label htmlFor={`field-max-${localId}`}>Maximum</Label>
+        <Input
+          id={`field-max-${localId}`}
+          type="number"
+          value={constraints.max ?? ""}
+          onChange={changeMax}
+        />
+      </Stack>
+      <Stack>
+        <Label htmlFor={`field-step-${localId}`}>Step</Label>
+        <Input
+          id={`field-step-${localId}`}
+          type="number"
+          min={1}
+          value={constraints.step ?? ""}
+          onChange={changeStep}
+        />
+      </Stack>
+    </Box>
+  )
+}
+
+export function DecimalConstraints({
+  localId,
+  field,
+  constraints,
+  onPatch,
+}: ConstraintEditorProps) {
+  const changeMinDecimal = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onPatch({ minDecimal: event.target.value.trim() || undefined })
+    },
+  )
+
+  const changeMaxDecimal = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onPatch({ maxDecimal: event.target.value.trim() || undefined })
+    },
+  )
+
+  const changeScale = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onPatch({ scale: parseOptionalInt(event.target.value) })
+    },
+  )
+
+  const changeCurrencies = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const codes = event.target.value
+        .split(",")
+        .map((code) => code.trim().toUpperCase())
+        .filter(Boolean)
+
+      onPatch({ currencies: codes.length > 0 ? codes : undefined })
+    },
+  )
+
+  return (
+    <Box render={<div {...stylex.props(styles.grid)} />}>
+      <Stack>
+        <Label htmlFor={`field-mindec-${localId}`}>Minimum amount</Label>
+        <Input
+          id={`field-mindec-${localId}`}
+          type="text"
+          inputMode="decimal"
+          value={constraints.minDecimal ?? ""}
+          onChange={changeMinDecimal}
+        />
+      </Stack>
+      <Stack>
+        <Label htmlFor={`field-maxdec-${localId}`}>Maximum amount</Label>
+        <Input
+          id={`field-maxdec-${localId}`}
+          type="text"
+          inputMode="decimal"
+          value={constraints.maxDecimal ?? ""}
+          onChange={changeMaxDecimal}
+        />
+      </Stack>
+      <Stack>
+        <Label htmlFor={`field-scale-${localId}`}>Max decimal places</Label>
+        <Input
+          id={`field-scale-${localId}`}
+          type="number"
+          min={0}
+          max={field.kind === "money" ? 6 : 18}
+          value={constraints.scale ?? ""}
+          onChange={changeScale}
+        />
+      </Stack>
+      {field.kind === "money" && (
+        <Stack>
+          <Label htmlFor={`field-currencies-${localId}`}>
+            Allowed currencies
+          </Label>
+          <Input
+            id={`field-currencies-${localId}`}
+            value={constraints.currencies?.join(", ") ?? ""}
+            placeholder="USD, EUR, IDR (blank for any)"
+            onChange={changeCurrencies}
+          />
+        </Stack>
+      )}
+    </Box>
+  )
+}
+
+const styles = stylex.create({
+  grid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 10rem), 1fr))",
+    gap: `calc(${tokens["--spacing"]} * 3)`,
+  },
+})

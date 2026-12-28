@@ -13,6 +13,7 @@ import (
 	gonanoid "github.com/matoous/go-nanoid/v2"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/numeric"
 )
 
 type typeRow struct {
@@ -29,7 +30,10 @@ type revisionRow struct {
 	Definition string `db:"definition"`
 }
 
-var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+var (
+	keyPattern      = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+	currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
+)
 
 func invalid(message string) error { return fmt.Errorf("%w: %s", models.ErrInvalid, message) }
 
@@ -134,6 +138,7 @@ func validate(value models.PostType) error {
 		return invalid("Too many fields.")
 	}
 	ids, keys := map[string]bool{}, map[string]bool{}
+	fieldsByKey := make(map[string]models.Field, len(value.Fields))
 	for _, field := range value.Fields {
 		if field.ID == "" || ids[field.ID] || !keyPattern.MatchString(field.Key) || keys[field.Key] {
 			return invalid("Field IDs and keys must be unique and valid.")
@@ -141,12 +146,143 @@ func validate(value models.PostType) error {
 		if strings.TrimSpace(field.Label) == "" || len(field.Label) > 255 {
 			return invalid("Field label is required and must be at most 255 bytes.")
 		}
+		if len(field.Help) > 500 {
+			return invalid("Field help text must be at most 500 bytes.")
+		}
 		switch field.Kind {
-		case "text", "textarea", "boolean", "integer":
+		case "text", "textarea", "slug", "email", "url", "boolean", "integer", "decimal", "money":
 		default:
 			return invalid("Unsupported field kind.")
 		}
+		if field.Unique {
+			switch field.Kind {
+			case "text", "slug", "email", "url", "integer", "decimal":
+			default:
+				return invalid("Unique values are not supported for this field type.")
+			}
+		}
+		if err := validateConstraints(field); err != nil {
+			return err
+		}
 		ids[field.ID], keys[field.Key] = true, true
+		fieldsByKey[field.Key] = field
+	}
+	for _, field := range value.Fields {
+		if field.Constraints != nil && field.Constraints.SourceKey != "" {
+			if field.Kind != "slug" {
+				return invalid("Source field is only supported for slug fields.")
+			}
+			source, ok := fieldsByKey[field.Constraints.SourceKey]
+			if !ok || source.Kind != "text" || source.Key == field.Key {
+				return invalid("Slug source field must reference another short text field.")
+			}
+		}
+	}
+	return nil
+}
+
+func validateConstraints(field models.Field) error {
+	c := field.Constraints
+	if c == nil {
+		return nil
+	}
+	if c.MinLength != nil || c.MaxLength != nil || c.Pattern != "" {
+		if field.Kind != "text" && field.Kind != "textarea" && field.Kind != "slug" {
+			return invalid("Text constraints are only valid on text or slug fields.")
+		}
+		if c.MinLength != nil && (*c.MinLength < 0 || *c.MinLength > 65536) {
+			return invalid("Minimum length must be between 0 and 65,536.")
+		}
+		if c.MaxLength != nil && (*c.MaxLength < 1 || *c.MaxLength > 65536) {
+			return invalid("Maximum length must be between 1 and 65,536.")
+		}
+		if c.MinLength != nil && c.MaxLength != nil && *c.MinLength > *c.MaxLength {
+			return invalid("Minimum length cannot exceed maximum length.")
+		}
+		if c.Pattern != "" {
+			if len(c.Pattern) > 256 {
+				return invalid("Pattern must be at most 256 bytes.")
+			}
+			if _, err := regexp.Compile(c.Pattern); err != nil {
+				return invalid("Field pattern is not a valid regular expression.")
+			}
+		}
+	}
+	if c.Min != nil || c.Max != nil || c.Step != nil {
+		if field.Kind != "integer" {
+			return invalid("Integer bounds are only valid on whole number fields.")
+		}
+		if c.Min != nil && c.Max != nil && *c.Min > *c.Max {
+			return invalid("Minimum value cannot exceed maximum value.")
+		}
+		if c.Step != nil && *c.Step <= 0 {
+			return invalid("Step must be greater than zero.")
+		}
+	}
+	if c.MinDecimal != "" || c.MaxDecimal != "" || c.Scale != nil {
+		if field.Kind != "decimal" && field.Kind != "money" {
+			return invalid("Decimal bounds are only valid on decimal or money fields.")
+		}
+		var minVal, maxVal numeric.Decimal
+		var hasMin, hasMax bool
+		if c.MinDecimal != "" {
+			parsed, err := numeric.Parse(c.MinDecimal)
+			if err != nil {
+				return invalid("Minimum decimal value is invalid.")
+			}
+			minVal, hasMin = parsed, true
+		}
+		if c.MaxDecimal != "" {
+			parsed, err := numeric.Parse(c.MaxDecimal)
+			if err != nil {
+				return invalid("Maximum decimal value is invalid.")
+			}
+			maxVal, hasMax = parsed, true
+		}
+		if hasMin && hasMax && minVal.Cmp(maxVal) > 0 {
+			return invalid("Minimum decimal value cannot exceed maximum decimal value.")
+		}
+		if c.Scale != nil {
+			maxScale := 18
+			if field.Kind == "money" {
+				maxScale = 6
+			}
+			if *c.Scale < 0 || *c.Scale > maxScale {
+				return invalid(fmt.Sprintf("Decimal scale must be between 0 and %d.", maxScale))
+			}
+		}
+	}
+	if len(c.Currencies) > 0 {
+		if field.Kind != "money" {
+			return invalid("Currencies are only valid on money fields.")
+		}
+		if len(c.Currencies) > 50 {
+			return invalid("Too many allowed currencies.")
+		}
+		seen := map[string]bool{}
+		for _, code := range c.Currencies {
+			if !currencyPattern.MatchString(code) || seen[code] {
+				return invalid("Currencies must be unique 3-letter uppercase ISO codes.")
+			}
+			seen[code] = true
+		}
+	}
+	if len(c.AllowedSchemes) > 0 {
+		if field.Kind != "url" {
+			return invalid("Allowed schemes are only valid on URL fields.")
+		}
+		seen := map[string]bool{}
+		for _, scheme := range c.AllowedSchemes {
+			switch scheme {
+			case "http", "https", "mailto", "tel":
+			default:
+				return invalid("Unsupported URL scheme.")
+			}
+			if seen[scheme] {
+				return invalid("Duplicate allowed URL scheme.")
+			}
+			seen[scheme] = true
+		}
 	}
 	return nil
 }
@@ -163,8 +299,8 @@ func compatible(base, next models.PostType) error {
 	for _, field := range base.Fields {
 		old[field.ID] = true
 		updated, ok := fields[field.ID]
-		if !ok || updated.Key != field.Key || updated.Kind != field.Kind || (!field.Required && updated.Required) {
-			return invalid("Existing fields cannot be removed, renamed, changed, or made required.")
+		if !ok || updated.Key != field.Key || updated.Kind != field.Kind || (!field.Required && updated.Required) || (!field.IsUnique() && updated.IsUnique()) {
+			return invalid("Existing fields cannot be removed, renamed, changed, or made required or unique.")
 		}
 	}
 	for _, field := range next.Fields {

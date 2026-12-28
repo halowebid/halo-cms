@@ -29,14 +29,10 @@ import { Text } from "@/components/ui/text"
 import { UnsavedChanges } from "@/components/unsaved-changes"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { Workspace } from "@/layouts/workspace"
+import { fieldKindLabel, fieldKinds } from "@/lib/field-kinds"
 import { tokens } from "@/styles/tokens.stylex"
 
-const kinds: { value: FieldKind; label: string }[] = [
-  { value: "text", label: "Short text" },
-  { value: "textarea", label: "Long text" },
-  { value: "boolean", label: "Yes or no" },
-  { value: "integer", label: "Whole number" },
-]
+import { FieldConstraintSettings } from "./field-constraints"
 
 function suggestKey(label: string) {
   return label
@@ -290,6 +286,7 @@ export function PostTypeDesigner({
                       item={item}
                       index={index}
                       count={fields.length}
+                      allFields={fields}
                       activeField={activeFields.get(item.field.id)}
                       hasActiveType={hasActiveType}
                       onUpdate={updateField}
@@ -395,6 +392,7 @@ export function DesignerFieldRow({
   item,
   index,
   count,
+  allFields,
   activeField,
   hasActiveType,
   onUpdate,
@@ -404,6 +402,7 @@ export function DesignerFieldRow({
   item: DesignerField
   index: number
   count: number
+  allFields: DesignerField[]
   activeField?: Field
   hasActiveType: boolean
   onUpdate: (id: string, change: Partial<Field>) => void
@@ -417,6 +416,12 @@ export function DesignerFieldRow({
   const requiredLocked = locked
     ? !activeField?.required
     : hasActiveType && !field.required
+
+  const uniqueLocked = locked && !activeField?.unique && field.kind !== "slug"
+
+  const patchField = useEventCallback((change: Partial<Field>) => {
+    onUpdate(localId, change)
+  })
 
   const changeLabel = useEventCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
@@ -433,7 +438,12 @@ export function DesignerFieldRow({
   })
 
   const changeKind = useEventCallback((value: FieldKind | null) => {
-    if (value !== null) onUpdate(localId, { kind: value })
+    if (value !== null)
+      onUpdate(localId, {
+        kind: value,
+        constraints: undefined,
+        unique: undefined,
+      })
   })
 
   const changeRequired = useEventCallback((required: boolean) => {
@@ -494,12 +504,10 @@ export function DesignerFieldRow({
             onValueChange={changeKind}
           >
             <SelectTrigger id={`field-kind-${localId}`}>
-              <SelectValue>
-                {kinds.find((kind) => kind.value === field.kind)?.label}
-              </SelectValue>
+              <SelectValue>{fieldKindLabel(field.kind)}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
-              {kinds.map((kind) => (
+              {fieldKinds.map((kind) => (
                 <SelectItem key={kind.value} value={kind.value}>
                   {kind.label}
                 </SelectItem>
@@ -516,6 +524,13 @@ export function DesignerFieldRow({
           />
           <Label htmlFor={`required-${localId}`}>Required</Label>
         </HStack>
+        <FieldConstraintSettings
+          localId={localId}
+          field={field}
+          allFields={allFields}
+          uniqueLocked={uniqueLocked}
+          onUpdate={patchField}
+        />
         {locked && (
           <Text tone="muted" size="small">
             Active field. Key and type cannot change after activation.

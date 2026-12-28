@@ -20,4 +20,5 @@ var All = []db.Migration{
 	{Name: "2026_12_05_000003_create_document_variants", Run: createDocumentVariants},
 	{Name: "2026_12_05_000004_create_content_revisions", Run: createContentRevisions},
 	{Name: "2026_12_05_000005_create_entry_operations", Run: createEntryOperations},
+	{Name: "2026_12_06_000000_create_field_unique_claims", Run: createFieldUniqueClaims},
 }

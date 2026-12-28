@@ -32,10 +32,32 @@ type PostType struct {
 	Fields      []Field `json:"fields"`
 }
 
+type Constraints struct {
+	MinLength      *int     `json:"minLength,omitempty"`
+	MaxLength      *int     `json:"maxLength,omitempty"`
+	Pattern        string   `json:"pattern,omitempty"`
+	Min            *int64   `json:"min,omitempty"`
+	Max            *int64   `json:"max,omitempty"`
+	Step           *int64   `json:"step,omitempty"`
+	MinDecimal     string   `json:"minDecimal,omitempty"`
+	MaxDecimal     string   `json:"maxDecimal,omitempty"`
+	Scale          *int     `json:"scale,omitempty"`
+	Currencies     []string `json:"currencies,omitempty"`
+	AllowedSchemes []string `json:"allowedSchemes,omitempty"`
+	SourceKey      string   `json:"sourceKey,omitempty"`
+}
+
 type Field struct {
-	ID       string `json:"id"`
-	Key      string `json:"key"`
-	Label    string `json:"label"`
-	Kind     string `json:"kind"`
-	Required bool   `json:"required"`
+	ID          string       `json:"id"`
+	Key         string       `json:"key"`
+	Label       string       `json:"label"`
+	Kind        string       `json:"kind"`
+	Required    bool         `json:"required"`
+	Unique      bool         `json:"unique,omitempty"`
+	Help        string       `json:"help,omitempty"`
+	Constraints *Constraints `json:"constraints,omitempty"`
+}
+
+func (f Field) IsUnique() bool {
+	return f.Unique || f.Kind == "slug"
 }

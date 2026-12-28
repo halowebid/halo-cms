@@ -93,15 +93,35 @@ export function EntryEditor({
                 name="clearJson"
                 value={JSON.stringify(clear)}
               />
-              {postType.fields.map((field) => (
-                <EntryField
-                  key={field.id}
-                  field={field}
-                  value={values[field.id]}
-                  error={errors[field.key]}
-                  onChange={changeValue}
-                />
-              ))}
+              {postType.fields.map((field) => {
+                const sourceField =
+                  field.kind === "slug" && field.constraints?.sourceKey
+                    ? postType.fields.find(
+                        (candidate) =>
+                          candidate.key === field.constraints?.sourceKey,
+                      )
+                    : undefined
+
+                const sourceRaw = sourceField
+                  ? values[sourceField.id]
+                  : undefined
+
+                const sourceValue =
+                  sourceRaw != null && !(sourceRaw instanceof Object)
+                    ? `${sourceRaw}`
+                    : undefined
+
+                return (
+                  <EntryField
+                    key={field.id}
+                    field={field}
+                    value={values[field.id]}
+                    error={errors[field.key]}
+                    sourceValue={sourceValue}
+                    onChange={changeValue}
+                  />
+                )
+              })}
               <Button
                 type="submit"
                 render={<button {...stylex.props(styles.button)} />}
@@ -186,11 +206,13 @@ export function EntryField({
   field,
   value,
   error,
+  sourceValue,
   onChange,
 }: {
   field: Field
   value: FieldValue | undefined
   error?: string
+  sourceValue?: string
   onChange: (id: string, value: FieldValue) => void
 }) {
   const change = useEventCallback((value: FieldValue) => {
@@ -205,6 +227,7 @@ export function EntryField({
         field={field}
         value={value}
         error={error}
+        sourceValue={sourceValue}
         onChange={change}
       />
       {!field.required && value != null && (
@@ -229,7 +252,11 @@ function entryChanges(
   const clear: string[] = []
 
   for (const field of fields) {
-    if (!(field.id in values) || values[field.id] === entry?.values[field.id])
+    if (
+      !(field.id in values) ||
+      JSON.stringify(values[field.id]) ===
+        JSON.stringify(entry?.values[field.id])
+    )
       continue
 
     if (values[field.id] === null) clear.push(field.id)

@@ -1,14 +1,27 @@
 import type { ChangeEvent } from "react"
 
-import type { Field, FieldValue } from "@/types/content"
+import * as stylex from "@stylexjs/stylex"
 
+import type { Field, FieldValue, MoneyValue } from "@/types/content"
+
+import { Box } from "@/components/ui/box"
+import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { Textarea } from "@/components/ui/textarea"
 import { useEventCallback } from "@/hooks/use-event-callback"
+import { commonCurrencies, slugify } from "@/lib/field-kinds"
+import { tokens } from "@/styles/tokens.stylex"
 
 interface Props {
   field: Field
@@ -17,6 +30,17 @@ interface Props {
   preview?: boolean
   controlId?: string
   error?: string
+  sourceValue?: string
+}
+
+function isMoneyValue(value: FieldValue | undefined): value is MoneyValue {
+  return value instanceof Object && "amount" in value && "currency" in value
+}
+
+function textValue(value: FieldValue | undefined): string {
+  if (value == null || value instanceof Object) return ""
+
+  return `${value}`
 }
 
 export function FieldControl({
@@ -26,9 +50,13 @@ export function FieldControl({
   preview = false,
   controlId,
   error,
+  sourceValue,
 }: Props) {
   const id = controlId ?? `field-${field.id}`
+  const helpId = field.help ? `${id}-help` : undefined
   const errorId = error ? `${id}-error` : undefined
+
+  const describedBy = [helpId, errorId].filter(Boolean).join(" ") || undefined
 
   return (
     <Stack>
@@ -36,6 +64,11 @@ export function FieldControl({
         {field.label || "Untitled field"}
         {field.required ? " (required)" : ""}
       </Label>
+      {field.help && (
+        <Text id={helpId} tone="muted" size="small">
+          {field.help}
+        </Text>
+      )}
       <FieldInput
         field={field}
         value={value}
@@ -43,6 +76,8 @@ export function FieldControl({
         preview={preview}
         controlId={id}
         error={error}
+        describedBy={describedBy}
+        sourceValue={sourceValue}
       />
       {error && (
         <Text id={errorId} role="alert" tone="destructive">
@@ -53,19 +88,243 @@ export function FieldControl({
   )
 }
 
-export function FieldInput({
+interface InputProps extends Props {
+  describedBy?: string
+}
+
+export function FieldInput(props: InputProps) {
+  const { field } = props
+
+  if (field.kind === "boolean") return <BooleanInput {...props} />
+
+  if (field.kind === "textarea") return <TextareaInput {...props} />
+
+  if (field.kind === "money") return <MoneyInput {...props} />
+
+  if (field.kind === "slug") return <SlugInput {...props} />
+
+  return <ScalarTextInput {...props} />
+}
+
+export function BooleanInput({
+  value,
+  onChange,
+  preview,
+  controlId,
+  error,
+  describedBy,
+}: InputProps) {
+  const changeBoolean = useEventCallback((checked: boolean) => {
+    onChange?.(checked)
+  })
+
+  return (
+    <Checkbox
+      id={controlId}
+      checked={value === true}
+      disabled={preview}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={describedBy}
+      onCheckedChange={changeBoolean}
+    />
+  )
+}
+
+export function TextareaInput({
   field,
   value,
   onChange,
   preview,
   controlId,
   error,
-}: Props) {
-  const errorId = error ? `${controlId}-error` : undefined
+  describedBy,
+}: InputProps) {
+  const changeText = useEventCallback(
+    (event: ChangeEvent<HTMLTextAreaElement>) => {
+      onChange?.(event.target.value)
+    },
+  )
+
+  return (
+    <Textarea
+      id={controlId}
+      value={textValue(value)}
+      minLength={field.constraints?.minLength}
+      maxLength={field.constraints?.maxLength}
+      disabled={preview}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={describedBy}
+      onChange={changeText}
+    />
+  )
+}
+
+export function MoneyInput({
+  field,
+  value,
+  onChange,
+  preview,
+  controlId,
+  error,
+  describedBy,
+}: InputProps) {
   const invalid = error ? true : undefined
 
-  const changeText = useEventCallback(
-    (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+  const money = isMoneyValue(value)
+    ? value
+    : {
+        amount: "",
+        currency: field.constraints?.currencies?.[0] ?? "USD",
+      }
+
+  const changeAmount = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onChange?.({ amount: event.target.value, currency: money.currency })
+    },
+  )
+
+  const changeCurrency = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onChange?.({
+        amount: money.amount,
+        currency: event.target.value.toUpperCase().slice(0, 3),
+      })
+    },
+  )
+
+  const selectCurrency = useEventCallback((next: string | null) => {
+    if (next !== null) onChange?.({ amount: money.amount, currency: next })
+  })
+
+  const currencies = field.constraints?.currencies
+  const hasRestricted = Boolean(currencies && currencies.length > 0)
+
+  return (
+    <Box render={<div {...stylex.props(styles.pair)} />}>
+      <Input
+        id={controlId}
+        type="text"
+        inputMode="decimal"
+        placeholder="0.00"
+        aria-label={`${field.label || "Money"} amount`}
+        value={money.amount}
+        disabled={preview}
+        aria-invalid={invalid}
+        aria-describedby={describedBy}
+        onChange={changeAmount}
+      />
+      {hasRestricted && currencies ? (
+        <Select
+          value={money.currency}
+          disabled={preview}
+          onValueChange={selectCurrency}
+        >
+          <SelectTrigger
+            id={`${controlId}-currency`}
+            aria-label={`${field.label || "Money"} currency`}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup>
+            {currencies.map((code) => (
+              <SelectItem key={code} value={code}>
+                {code}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      ) : (
+        <Box render={<div {...stylex.props(styles.currencyBox)} />}>
+          <Input
+            id={`${controlId}-currency`}
+            type="text"
+            maxLength={3}
+            list={`${controlId}-currencies`}
+            placeholder="USD"
+            aria-label={`${field.label || "Money"} currency`}
+            value={money.currency}
+            disabled={preview}
+            aria-invalid={invalid}
+            aria-describedby={describedBy}
+            onChange={changeCurrency}
+          />
+          <datalist id={`${controlId}-currencies`}>
+            {commonCurrencies.map((code) => (
+              <option key={code} value={code}>
+                {code}
+              </option>
+            ))}
+          </datalist>
+        </Box>
+      )}
+    </Box>
+  )
+}
+
+export function SlugInput({
+  field,
+  value,
+  onChange,
+  preview,
+  controlId,
+  error,
+  describedBy,
+  sourceValue,
+}: InputProps) {
+  const changeSlug = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onChange?.(event.target.value)
+    },
+  )
+
+  const generateSlug = useEventCallback(() => {
+    if (sourceValue) onChange?.(slugify(sourceValue))
+  })
+
+  return (
+    <Box render={<div {...stylex.props(styles.pair)} />}>
+      <Input
+        id={controlId}
+        type="text"
+        placeholder="my-entry-slug"
+        value={textValue(value)}
+        minLength={field.constraints?.minLength}
+        maxLength={field.constraints?.maxLength}
+        disabled={preview}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        onChange={changeSlug}
+      />
+      {!preview && sourceValue && (
+        <Button variant="outline" onClick={generateSlug}>
+          Generate
+        </Button>
+      )}
+    </Box>
+  )
+}
+
+function inputTypeFor(kind: Field["kind"]) {
+  if (kind === "integer") return "number"
+
+  if (kind === "email") return "email"
+
+  if (kind === "url") return "url"
+
+  return "text"
+}
+
+export function ScalarTextInput({
+  field,
+  value,
+  onChange,
+  preview,
+  controlId,
+  error,
+  describedBy,
+}: InputProps) {
+  const changeValue = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
       if (field.kind === "integer") {
         onChange?.(
           event.target.value === "" ? null : Number(event.target.value),
@@ -76,44 +335,36 @@ export function FieldInput({
     },
   )
 
-  const changeBoolean = useEventCallback((checked: boolean) => {
-    onChange?.(checked)
-  })
-
-  if (field.kind === "boolean")
-    return (
-      <Checkbox
-        id={controlId}
-        checked={value === true}
-        disabled={preview}
-        aria-invalid={invalid}
-        aria-describedby={errorId}
-        onCheckedChange={changeBoolean}
-      />
-    )
-
-  if (field.kind === "textarea")
-    return (
-      <Textarea
-        id={controlId}
-        value={value == null ? "" : String(value)}
-        disabled={preview}
-        aria-invalid={invalid}
-        aria-describedby={errorId}
-        onChange={changeText}
-      />
-    )
+  const isInt = field.kind === "integer"
+  const isText = field.kind === "text"
 
   return (
     <Input
       id={controlId}
-      type={field.kind === "integer" ? "number" : "text"}
-      step={field.kind === "integer" ? 1 : undefined}
-      value={value == null ? "" : String(value)}
+      type={inputTypeFor(field.kind)}
+      inputMode={field.kind === "decimal" ? "decimal" : undefined}
+      step={isInt ? (field.constraints?.step ?? 1) : undefined}
+      min={isInt ? field.constraints?.min : undefined}
+      max={isInt ? field.constraints?.max : undefined}
+      minLength={isText ? field.constraints?.minLength : undefined}
+      maxLength={isText ? field.constraints?.maxLength : undefined}
+      value={textValue(value)}
       disabled={preview}
-      aria-invalid={invalid}
-      aria-describedby={errorId}
-      onChange={changeText}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={describedBy}
+      onChange={changeValue}
     />
   )
 }
+
+const styles = stylex.create({
+  pair: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr) auto",
+    gap: `calc(${tokens["--spacing"]} * 2)`,
+    alignItems: "center",
+  },
+  currencyBox: {
+    inlineSize: "6rem",
+  },
+})

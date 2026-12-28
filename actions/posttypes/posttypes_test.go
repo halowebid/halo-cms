@@ -20,6 +20,7 @@ func TestActivationCompatibility(t *testing.T) {
 		{"changed field kind", models.PostType{Key: "properties", Kind: "collection", Fields: []models.Field{{ID: "field1", Key: "title", Kind: "integer"}}}, false},
 		{"required addition", models.PostType{Key: "properties", Kind: "collection", Fields: []models.Field{{ID: "field1", Key: "title", Kind: "text"}, {ID: "field2", Key: "area", Kind: "integer", Required: true}}}, false},
 		{"new requirement", models.PostType{Key: "properties", Kind: "collection", Fields: []models.Field{{ID: "field1", Key: "title", Kind: "text", Required: true}}}, false},
+		{"new uniqueness", models.PostType{Key: "properties", Kind: "collection", Fields: []models.Field{{ID: "field1", Key: "title", Kind: "text", Unique: true}}}, false},
 		{"changed type kind", models.PostType{Key: "properties", Kind: "singleton", Fields: base.Fields}, false},
 	}
 	for _, tt := range tests {
@@ -28,5 +29,46 @@ func TestActivationCompatibility(t *testing.T) {
 				t.Fatalf("compatible() error = %v, want valid %v", err, tt.valid)
 			}
 		})
+	}
+}
+
+func TestValidateScalarConstraints(t *testing.T) {
+	intPtr := func(v int) *int { return &v }
+	int64Ptr := func(v int64) *int64 { return &v }
+	base := func(fields ...models.Field) models.PostType {
+		return models.PostType{Label: "Item", Plural: "Items", Key: "items", Kind: "collection", Fields: fields}
+	}
+	valid := []models.PostType{
+		base(
+			models.Field{ID: "f1", Key: "title", Label: "Title", Kind: "text", Constraints: &models.Constraints{MinLength: intPtr(2), MaxLength: intPtr(100), Pattern: `^[A-Za-z0-9 ]+$`}},
+			models.Field{ID: "f2", Key: "slug", Label: "Slug", Kind: "slug", Constraints: &models.Constraints{SourceKey: "title"}},
+			models.Field{ID: "f3", Key: "rating", Label: "Rating", Kind: "integer", Constraints: &models.Constraints{Min: int64Ptr(1), Max: int64Ptr(5), Step: int64Ptr(1)}},
+			models.Field{ID: "f4", Key: "price", Label: "Price", Kind: "money", Constraints: &models.Constraints{MinDecimal: "0", MaxDecimal: "999999.99", Scale: intPtr(2), Currencies: []string{"USD", "EUR"}}},
+			models.Field{ID: "f5", Key: "weight", Label: "Weight", Kind: "decimal", Constraints: &models.Constraints{MinDecimal: "0.001", Scale: intPtr(3)}},
+			models.Field{ID: "f6", Key: "contact", Label: "Contact", Kind: "email", Unique: true},
+			models.Field{ID: "f7", Key: "website", Label: "Website", Kind: "url", Constraints: &models.Constraints{AllowedSchemes: []string{"https"}}},
+		),
+	}
+	for i, pt := range valid {
+		if err := validate(pt); err != nil {
+			t.Fatalf("valid case %d failed: %v", i, err)
+		}
+	}
+	invalid := []models.PostType{
+		base(models.Field{ID: "f1", Key: "title", Label: "Title", Kind: "text", Constraints: &models.Constraints{Pattern: `[invalid`}}),
+		base(models.Field{ID: "f1", Key: "title", Label: "Title", Kind: "text", Constraints: &models.Constraints{MinLength: intPtr(10), MaxLength: intPtr(5)}}),
+		base(models.Field{ID: "f1", Key: "rating", Label: "Rating", Kind: "integer", Constraints: &models.Constraints{Min: int64Ptr(5), Max: int64Ptr(1)}}),
+		base(models.Field{ID: "f1", Key: "rating", Label: "Rating", Kind: "integer", Constraints: &models.Constraints{Step: int64Ptr(0)}}),
+		base(models.Field{ID: "f1", Key: "price", Label: "Price", Kind: "money", Constraints: &models.Constraints{MinDecimal: "bad"}}),
+		base(models.Field{ID: "f1", Key: "price", Label: "Price", Kind: "money", Constraints: &models.Constraints{Currencies: []string{"usd"}}}),
+		base(models.Field{ID: "f1", Key: "price", Label: "Price", Kind: "money", Constraints: &models.Constraints{Scale: intPtr(7)}}),
+		base(models.Field{ID: "f1", Key: "website", Label: "Website", Kind: "url", Constraints: &models.Constraints{AllowedSchemes: []string{"javascript"}}}),
+		base(models.Field{ID: "f1", Key: "slug", Label: "Slug", Kind: "slug", Constraints: &models.Constraints{SourceKey: "missing"}}),
+		base(models.Field{ID: "f1", Key: "active", Label: "Active", Kind: "boolean", Unique: true}),
+	}
+	for i, pt := range invalid {
+		if err := validate(pt); err == nil {
+			t.Errorf("invalid case %d unexpectedly passed", i)
+		}
 	}
 }
