@@ -61,6 +61,26 @@ func TestSetupRequiresBackupConfirmationBeforeUpgrading(t *testing.T) {
 	client.AssertDatabaseHas("users", db.Values{"id": "legacy", "password": "unchanged"})
 }
 
+func TestSetupUpgradesAnInstalledDatabaseWithoutChangingItsRecords(t *testing.T) {
+	client := freshSetupDatabase(t, setupToken)
+	ctx := client.Context()
+	migrator := db.Migrator{DB: db.From(ctx), Migrations: migrations.All[:4]}
+	if _, err := migrator.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Table("cms_installation").Insert(ctx, db.Values{"id": "cms", "auth_mode": "off"}); err != nil {
+		t.Fatal(err)
+	}
+	operator := client.WithHeader("Origin", setupOrigin)
+	form := url.Values{"setup_token": {setupToken}}
+	client.Get("/setup/database").AssertOK().AssertInertia("setup").AssertProp("upgrade", true)
+	operator.Post("/setup/database", form).AssertStatus(422)
+	form.Set("backup_confirmed", "on")
+	operator.Post("/setup/database", form).AssertRedirect("/setup")
+	client.AssertDatabaseHas("cms_installation", db.Values{"id": "cms", "auth_mode": "off"})
+	client.Get("/setup/database").AssertStatus(404)
+}
+
 func TestSetupRefusesAnUnrecognizedDatabase(t *testing.T) {
 	client := freshSetupDatabase(t, setupToken)
 	if _, err := db.From(client.Context()).ExecContext(client.Context(), "CREATE TABLE unrelated (id integer)"); err != nil {

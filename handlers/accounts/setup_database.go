@@ -84,6 +84,7 @@ func inspectSetupDatabase(ctx context.Context) (setupDatabasePage, *web.Response
 		return page, setupDatabaseUnavailable()
 	}
 	conn = conn.Writer()
+	installed := false
 	ready, err := conn.Schema().HasTable(ctx, "cms_installation")
 	if err != nil {
 		return page, setupDatabaseUnavailable()
@@ -92,7 +93,7 @@ func inspectSetupDatabase(ctx context.Context) (setupDatabasePage, *web.Response
 		_, err = models.InstalledCMS(ctx)
 		switch {
 		case err == nil:
-			return page, web.Abort(http.StatusNotFound)
+			installed = true
 		case db.IsNotFound(err):
 			siteReady, checkErr := conn.Schema().HasColumn(ctx, "cms_installation", "site_settings")
 			if checkErr != nil {
@@ -115,8 +116,13 @@ func inspectSetupDatabase(ctx context.Context) (setupDatabasePage, *web.Response
 		if err != nil {
 			return page, setupDatabaseUnavailable()
 		}
+		pending := false
 		for _, status := range statuses {
 			page.Upgrade = page.Upgrade || status.Registered && status.Batch > 0
+			pending = pending || status.Registered && status.Batch == 0
+		}
+		if installed && !pending {
+			return page, web.Abort(http.StatusNotFound)
 		}
 		if !page.Upgrade && (len(tables) != 1 || tables[0].Name != "migrations") {
 			return page, setupDatabaseFailure("This is not a recognized Halo CMS database. Set DATABASE_URL to an empty database or an existing Halo CMS database.", http.StatusConflict)
