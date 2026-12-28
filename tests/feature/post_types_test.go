@@ -157,3 +157,99 @@ func TestPostTypePrivateDraft(t *testing.T) {
 	reopened.Get(path+"/edit").AssertOK().AssertProp("entry.id", entry.ID).
 		AssertProp("entry.values."+featured, false).AssertProp("entry.values."+title, "Garden House")
 }
+
+func TestSingletonWorkspaceAndRequiredFieldErrors(t *testing.T) {
+	client := tests.New(t)
+	definition := url.Values{
+		"label":      {"Homepage"},
+		"plural":     {"Homepage"},
+		"key":        {"homepage"},
+		"kind":       {"singleton"},
+		"fieldsJson": {`[{"id":"","key":"headline","kind":"text","label":"Headline","required":true},{"id":"","key":"note","kind":"textarea","label":"Note","required":false}]`},
+	}
+	client.Post(postTypesPath, definition).AssertValid().AssertInertia("post-types/edit")
+	var singleton models.PostType
+	client.Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { singleton = value; return value.ID != "" }).Etc()
+	})
+	workspace := "/dashboard/content/" + singleton.ID
+	client.Post(postTypesPath+"/"+singleton.ID+"/activations", url.Values{"candidateId": {singleton.CandidateID}, "activeId": {""}}).AssertValid().AssertRedirect(workspace)
+
+	// Opening a singleton directly renders the create form when no entry exists yet.
+	client.Get(workspace).AssertOK().AssertInertia("entries/create")
+
+	// Missing required headline returns both form and field-level error.
+	headlineID := singleton.Fields[0].ID
+	missing := url.Values{"schemaRevision": {singleton.CandidateID}, "operationId": {"singletonMissing00001"}, "changesJson": {`{}`}, "clearJson": {"[]"}}
+	client.From(workspace).Post(workspace, missing).AssertInvalid("form", "headline")
+	client.AssertDatabaseCount("documents", 0)
+
+	// Creating the singleton entry succeeds and opening workspace renders edit directly.
+	create := url.Values{"schemaRevision": {singleton.CandidateID}, "operationId": {"singletonCreate000001"}, "changesJson": {`{"` + headlineID + `":"Welcome"}`}, "clearJson": {"[]"}}
+	client.Post(workspace, create).AssertValid().AssertInertia("entries/edit").AssertProp("entry.values."+headlineID, "Welcome")
+
+	var entry models.Entry
+	client.Get(workspace).AssertOK().AssertInertia("entries/edit").AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entry", func(value models.Entry) bool { entry = value; return value.ID != "" }).Etc()
+	})
+	client.Get(workspace + "/create").AssertRedirect(workspace + "/" + entry.ID + "/edit")
+
+	// Clearing a required field on update is rejected at that field.
+	clearRequired := url.Values{"schemaRevision": {singleton.CandidateID}, "expectedDraft": {entry.DraftID}, "operationId": {"singletonClear0000001"}, "changesJson": {`{}`}, "clearJson": {`["` + headlineID + `"]`}}
+	client.From(workspace+"/"+entry.ID+"/edit").Patch(workspace+"/"+entry.ID, clearRequired).AssertInvalid("form", "headline")
+
+	// Duplicating a singleton is rejected.
+	dup := url.Values{"schemaRevision": {singleton.CandidateID}, "expectedDraft": {entry.DraftID}, "operationId": {"singletonDup000000001"}}
+	client.From(workspace+"/"+entry.ID+"/edit").Post(workspace+"/"+entry.ID+"/duplicates", dup).AssertInvalid("form")
+}
+
+func TestEntriesStatusFilter(t *testing.T) {
+	client := tests.New(t)
+	definition := url.Values{
+		"label":      {"Note"},
+		"plural":     {"Notes"},
+		"key":        {"notes"},
+		"kind":       {"collection"},
+		"fieldsJson": {`[{"id":"","key":"title","kind":"text","label":"Title","required":true}]`},
+	}
+	client.Post(postTypesPath, definition).AssertValid()
+	var pt models.PostType
+	client.Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { pt = value; return value.ID != "" }).Etc()
+	})
+	workspace := "/dashboard/content/" + pt.ID
+	client.Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{"candidateId": {pt.CandidateID}, "activeId": {""}}).AssertValid()
+
+	titleID := pt.Fields[0].ID
+	for i, name := range []string{"Keep", "Remove"} {
+		client.Post(workspace, url.Values{
+			"schemaRevision": {pt.CandidateID},
+			"operationId":    {"createNote000000000" + string(rune('1'+i))},
+			"changesJson":    {`{"` + titleID + `":"` + name + `"}`},
+			"clearJson":      {"[]"},
+		}).AssertValid()
+	}
+	var listed []models.Entry
+	client.Get(workspace).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entries", func(value []models.Entry) bool { listed = value; return len(value) == 2 }).Etc()
+	})
+	var toTrash models.Entry
+	for _, item := range listed {
+		if item.Title == "Remove" {
+			toTrash = item
+		}
+	}
+	client.Post(workspace+"/"+toTrash.ID+"/trash", url.Values{
+		"schemaRevision": {pt.CandidateID},
+		"expectedDraft":  {toTrash.DraftID},
+		"operationId":    {"trashNote00000000001"},
+	}).AssertValid().AssertRedirect(workspace)
+
+	client.Get(workspace + "?status=draft").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Count("entries", 1).Where("entries.0.title", func(v string) bool { return v == "Keep" }).Etc()
+	})
+	client.Get(workspace + "?status=in_trash").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Count("entries", 1).Where("entries.0.title", func(v string) bool { return v == "Remove" }).Etc()
+	})
+	client.Get(workspace+"?status=published").AssertOK().AssertProp("status", "")
+}

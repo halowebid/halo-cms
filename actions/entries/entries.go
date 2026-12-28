@@ -50,7 +50,7 @@ type typeState struct {
 
 func invalid(message string) error { return fmt.Errorf("%w: %s", models.ErrInvalid, message) }
 
-func List(ctx context.Context, typeID, search string, page int) ([]models.Entry, bool, error) {
+func List(ctx context.Context, typeID, search, status string, page int) ([]models.Entry, bool, error) {
 	if _, err := posttypes.Get(ctx, typeID, true); err != nil {
 		return nil, false, err
 	}
@@ -61,6 +61,9 @@ func List(ctx context.Context, typeID, search string, page int) ([]models.Entry,
 		return nil, false, invalid("Page is too large.")
 	}
 	query := db.Table("documents").WhereEq("type_id", typeID)
+	if status == "draft" || status == "in_trash" {
+		query = query.WhereEq("status", status)
+	}
 	if search != "" {
 		query = query.Where("title", "like", "%"+search+"%")
 	}
@@ -107,7 +110,29 @@ func Get(ctx context.Context, typeID, id string) (models.Entry, error) {
 	if err != nil {
 		return models.Entry{}, err
 	}
-	v, err := findVariant(ctx, id)
+	return hydrateEntry(ctx, row)
+}
+
+func FindSingleton(ctx context.Context, typeID string) (models.Entry, bool, error) {
+	if _, err := posttypes.Get(ctx, typeID, true); err != nil {
+		return models.Entry{}, false, err
+	}
+	row, err := db.Table("documents").WhereEq("type_id", typeID).WhereEq("slot", "singleton").First[document](ctx)
+	if db.IsNotFound(err) {
+		return models.Entry{}, false, nil
+	}
+	if err != nil {
+		return models.Entry{}, false, err
+	}
+	entry, err := hydrateEntry(ctx, row)
+	if err != nil {
+		return models.Entry{}, false, err
+	}
+	return entry, true, nil
+}
+
+func hydrateEntry(ctx context.Context, row document) (models.Entry, error) {
+	v, err := findVariant(ctx, row.ID)
 	if err != nil {
 		return models.Entry{}, err
 	}
@@ -388,6 +413,7 @@ func applyChanges(fields []models.Field, values map[string]json.RawMessage, inpu
 	for _, field := range fields {
 		byID[field.ID] = field
 	}
+	fieldErrs := models.FieldErrors{}
 	for key, value := range changes {
 		field, ok := byID[key]
 		if !ok || string(value) == "null" {
@@ -397,16 +423,19 @@ func applyChanges(fields []models.Field, values map[string]json.RawMessage, inpu
 		case "text", "textarea":
 			var s string
 			if json.Unmarshal(value, &s) != nil || len(s) > 65536 {
-				return nil, invalid("Invalid text value.")
+				fieldErrs.Add(field.Key, "Enter valid text up to 65,536 bytes.")
+				continue
 			}
 		case "boolean":
 			var b bool
 			if json.Unmarshal(value, &b) != nil {
-				return nil, invalid("Invalid boolean value.")
+				fieldErrs.Add(field.Key, "Choose yes or no.")
+				continue
 			}
 		case "integer":
 			if _, err := strconv.ParseInt(string(value), 10, 64); err != nil {
-				return nil, invalid("Invalid integer value.")
+				fieldErrs.Add(field.Key, "Enter a whole number.")
+				continue
 			}
 		default:
 			return nil, invalid("Unsupported field kind.")
@@ -415,7 +444,8 @@ func applyChanges(fields []models.Field, values map[string]json.RawMessage, inpu
 	}
 	seen := map[string]bool{}
 	for _, key := range clear {
-		if _, ok := byID[key]; !ok || seen[key] {
+		field, ok := byID[key]
+		if !ok || seen[key] {
 			return nil, invalid("Invalid field clear.")
 		}
 		if _, ok := changes[key]; ok {
@@ -423,6 +453,28 @@ func applyChanges(fields []models.Field, values map[string]json.RawMessage, inpu
 		}
 		seen[key] = true
 		delete(values, key)
+		if field.Required {
+			fieldErrs.Add(field.Key, fmt.Sprintf("%s is required.", field.Label))
+		}
+	}
+	for _, field := range fields {
+		if !field.Required || len(fieldErrs[field.Key]) > 0 {
+			continue
+		}
+		raw, ok := values[field.ID]
+		if !ok {
+			fieldErrs.Add(field.Key, fmt.Sprintf("%s is required.", field.Label))
+			continue
+		}
+		if field.Kind == "text" || field.Kind == "textarea" {
+			var s string
+			if json.Unmarshal(raw, &s) != nil || strings.TrimSpace(s) == "" {
+				fieldErrs.Add(field.Key, fmt.Sprintf("%s is required.", field.Label))
+			}
+		}
+	}
+	if len(fieldErrs) > 0 {
+		return nil, &models.ValidationError{Message: "Fix the highlighted fields and try again.", Fields: fieldErrs}
 	}
 	return values, nil
 }

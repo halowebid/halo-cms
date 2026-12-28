@@ -7,6 +7,7 @@ import type { Entry, Field, FieldValue, PostType } from "@/types/content"
 
 import { FormErrors } from "@/components/content-page"
 import { FieldControl } from "@/components/fields/field-control"
+import { focusInvalidInstallationField } from "@/components/installation-layout"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Stack } from "@/components/ui/stack"
@@ -42,16 +43,23 @@ export function EntryEditor({
     setValues((current) => ({ ...current, [id]: value }))
   })
 
+  const isSingleton = postType.kind === "singleton"
+
   return (
     <UnsavedChanges dirty={dirty}>
       <Workspace
         title={entry ? `Edit ${postType.label}` : `New ${postType.label}`}
       >
         <Button
-          render={<Link href={base} {...stylex.props(styles.button)} />}
+          render={
+            <Link
+              href={isSingleton ? "/dashboard/post-types" : base}
+              {...stylex.props(styles.button)}
+            />
+          }
           variant="outline"
         >
-          Back to {postType.plural}
+          {isSingleton ? "Post types" : `Back to ${postType.plural}`}
         </Button>
         <Text tone="muted">
           Changes are private drafts. Saving does not publish content.
@@ -59,10 +67,11 @@ export function EntryEditor({
         <Form
           action={entry ? `${base}/${entry.id}` : base}
           method={entry ? "patch" : "post"}
+          onError={focusInvalidInstallationField}
         >
           {({ errors, processing }) => (
             <Box render={<div {...stylex.props(styles.form)} />}>
-              <FormErrors errors={errors} />
+              <FormErrors errors={errors} excludeFields={postType.fields} />
               <input
                 type="hidden"
                 name="schemaRevision"
@@ -89,6 +98,7 @@ export function EntryEditor({
                   key={field.id}
                   field={field}
                   value={values[field.id]}
+                  error={errors[field.key]}
                   onChange={changeValue}
                 />
               ))}
@@ -104,7 +114,7 @@ export function EntryEditor({
         </Form>
         {entry && (
           <Box render={<div {...stylex.props(styles.actions)} />}>
-            {entry.status === "draft" && (
+            {!isSingleton && entry.status === "draft" && (
               <EntryAction
                 base={base}
                 postType={postType}
@@ -175,10 +185,12 @@ export function EntryAction({
 export function EntryField({
   field,
   value,
+  error,
   onChange,
 }: {
   field: Field
   value: FieldValue | undefined
+  error?: string
   onChange: (id: string, value: FieldValue) => void
 }) {
   const change = useEventCallback((value: FieldValue) => {
@@ -189,7 +201,12 @@ export function EntryField({
 
   return (
     <Stack>
-      <FieldControl field={field} value={value} onChange={change} />
+      <FieldControl
+        field={field}
+        value={value}
+        error={error}
+        onChange={change}
+      />
       {!field.required && value != null && (
         <Button
           onClick={clearField}

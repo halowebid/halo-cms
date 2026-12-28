@@ -2,8 +2,18 @@ import { Box } from "@/components/ui/box"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 
-export function FormErrors({ errors }: { errors: Record<string, string> }) {
-  const messages = Object.entries(errors)
+export function FormErrors({
+  errors,
+  excludeFields,
+}: {
+  errors: Record<string, string>
+  excludeFields?: { key: string }[]
+}) {
+  const hidden = excludeFields
+    ? new Set(excludeFields.map((field) => field.key))
+    : undefined
+
+  const messages = Object.entries(errors).filter(([key]) => !hidden?.has(key))
 
   if (messages.length === 0) return null
 

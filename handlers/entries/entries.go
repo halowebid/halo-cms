@@ -17,11 +17,16 @@ import (
 
 type filters struct {
 	Search string `json:"search"`
+	Status string `json:"status"`
 	Page   int    `json:"page"`
 }
 
 func (f *filters) Rules() validation.Rules {
-	return validation.For(f, rule.Field(&f.Search, rule.Max(255)), rule.Field(&f.Page, rule.Min(1)))
+	return validation.For(f,
+		rule.Field(&f.Search, rule.Max(255)),
+		rule.Field(&f.Status, rule.In("draft", "in_trash")),
+		rule.Field(&f.Page, rule.Min(1)),
+	)
 }
 
 type input struct {
@@ -55,20 +60,40 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	items, hasMore, err := entries.List(r, id, query.Search, query.Page)
+	if postType.Kind == "singleton" {
+		entry, exists, err := entries.FindSingleton(r, id)
+		if err != nil {
+			return failure(err)
+		}
+		if exists {
+			return inertia.Render("entries/edit", inertia.Props{"postType": postType, "entry": entry})
+		}
+		return inertia.Render("entries/create", inertia.Props{"postType": postType})
+	}
+	items, hasMore, err := entries.List(r, id, query.Search, query.Status, query.Page)
 	if err != nil {
 		return failure(err)
 	}
 	if items == nil {
 		items = []models.Entry{}
 	}
-	return inertia.Render("entries/index", inertia.Props{"postType": postType, "entries": items, "search": query.Search, "page": query.Page, "hasMore": hasMore})
+	return inertia.Render("entries/index", inertia.Props{"postType": postType, "entries": items, "search": query.Search, "status": query.Status, "page": query.Page, "hasMore": hasMore})
 }
 
 func Create(r *web.Request) *web.Response {
-	postType, err := posttypes.Get(r, r.PathValue("type"), true)
+	id := r.PathValue("type")
+	postType, err := posttypes.Get(r, id, true)
 	if err != nil {
 		return failure(err)
+	}
+	if postType.Kind == "singleton" {
+		entry, exists, err := entries.FindSingleton(r, id)
+		if err != nil {
+			return failure(err)
+		}
+		if exists {
+			return web.Redirect("/dashboard/content/" + id + "/" + entry.ID + "/edit").WithStatus(http.StatusSeeOther)
+		}
 	}
 	return inertia.Render("entries/create", inertia.Props{"postType": postType})
 }
@@ -118,6 +143,17 @@ func write(r *web.Request, operation string) *web.Response {
 func failure(err error) *web.Response {
 	if errors.Is(err, models.ErrNotFound) {
 		return web.Abort(http.StatusNotFound)
+	}
+	var ve *models.ValidationError
+	if errors.As(err, &ve) {
+		var invalid validation.Errors
+		invalid.Add("form", ve.Message)
+		for field, messages := range ve.Fields {
+			for _, message := range messages {
+				invalid.Add(field, message)
+			}
+		}
+		return web.InvalidErrors(invalid)
 	}
 	if errors.Is(err, models.ErrInvalid) {
 		return web.Invalid("form", err.Error())

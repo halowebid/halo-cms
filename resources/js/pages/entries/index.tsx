@@ -11,23 +11,44 @@ import { Text } from "@/components/ui/text"
 import { Workspace } from "@/layouts/workspace"
 import { tokens } from "@/styles/tokens.stylex"
 
+const statusFilters = [
+  { value: "", label: "All" },
+  { value: "draft", label: "Drafts" },
+  { value: "in_trash", label: "Trash" },
+]
+
 export function EntriesIndex({
   postType,
   entries,
   search,
+  status = "",
   page,
   hasMore,
 }: {
   postType: PostType
   entries: Entry[]
   search: string
+  status?: string
   page: number
   hasMore: boolean
 }) {
   const base = `/dashboard/content/${postType.id}`
 
-  function pageURL(number: number) {
-    return `${base}?${new URLSearchParams({ search, page: String(number) })}`
+  function listURL(next: { search?: string; status?: string; page?: number }) {
+    const params = new URLSearchParams()
+    const nextSearch = next.search ?? search
+    const nextStatus = next.status ?? status
+    const nextPage = next.page ?? 1
+
+    if (nextSearch) params.set("search", nextSearch)
+
+    if (nextStatus) params.set("status", nextStatus)
+
+    if (nextPage > 1) params.set("page", String(nextPage))
+
+    const query = params.toString()
+
+    return query ? `${base}?${query}` : base
   }
 
   return (
@@ -52,9 +73,31 @@ export function EntriesIndex({
           New {postType.label}
         </Button>
       </Box>
+      <Box
+        render={
+          <nav aria-label="Status filter" {...stylex.props(styles.actions)} />
+        }
+      >
+        {statusFilters.map((item) => (
+          <Button
+            key={item.value || "all"}
+            variant={status === item.value ? "secondary" : "outline"}
+            render={
+              <Link
+                href={listURL({ status: item.value, page: 1 })}
+                aria-current={status === item.value ? "page" : undefined}
+                {...stylex.props(styles.button)}
+              />
+            }
+          >
+            {item.label}
+          </Button>
+        ))}
+      </Box>
       <Form action={base} method="get">
         {({ processing }) => (
           <Box render={<div {...stylex.props(styles.search)} />}>
+            {status && <input type="hidden" name="status" value={status} />}
             <InstallationField
               name="search"
               label="Search"
@@ -96,13 +139,19 @@ export function EntriesIndex({
       )}
       <Box render={<div {...stylex.props(styles.actions)} />}>
         {page > 1 && (
-          <Button render={<Link href={pageURL(page - 1)} />} variant="outline">
+          <Button
+            render={<Link href={listURL({ page: page - 1 })} />}
+            variant="outline"
+          >
             Previous
           </Button>
         )}
         <Text>Page {page}</Text>
         {hasMore && (
-          <Button render={<Link href={pageURL(page + 1)} />} variant="outline">
+          <Button
+            render={<Link href={listURL({ page: page + 1 })} />}
+            variant="outline"
+          >
             Next
           </Button>
         )}

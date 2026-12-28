@@ -56,11 +56,20 @@ func Create(*web.Request) *web.Response {
 }
 
 func Edit(r *web.Request) *web.Response {
-	postType, err := posttypes.Get(r, r.PathValue("type"), false)
+	id := r.PathValue("type")
+	postType, err := posttypes.Get(r, id, false)
 	if err != nil {
 		return failure(err)
 	}
-	return inertia.Render("post-types/edit", inertia.Props{"postType": postType})
+	props := inertia.Props{"postType": postType}
+	if postType.ActiveID != "" {
+		active, err := posttypes.Get(r, id, true)
+		if err != nil {
+			return failure(err)
+		}
+		props["activePostType"] = active
+	}
+	return inertia.Render("post-types/edit", props)
 }
 
 func Store(r *web.Request) *web.Response  { return save(r, "") }

@@ -7,6 +7,20 @@ var (
 	ErrInvalid  = errors.New("invalid content")
 )
 
+type FieldErrors map[string][]string
+
+func (e FieldErrors) Add(field, message string) {
+	e[field] = append(e[field], message)
+}
+
+type ValidationError struct {
+	Message string
+	Fields  FieldErrors
+}
+
+func (e *ValidationError) Error() string { return e.Message }
+func (e *ValidationError) Unwrap() error { return ErrInvalid }
+
 type PostType struct {
 	ID          string  `json:"id"`
 	Label       string  `json:"label"`

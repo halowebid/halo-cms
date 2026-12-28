@@ -64,16 +64,24 @@ interface DesignerField {
 
 export function PostTypeDesigner({
   postType,
+  activePostType,
   startingPoint,
   chooser,
   onDirtyChange,
 }: {
   postType?: PostType
+  activePostType?: PostType
   startingPoint?: PostType
   chooser?: ReactNode
   onDirtyChange?: (dirty: boolean) => void
 }) {
   const initial = postType ?? startingPoint
+
+  const activeFields = new Map(
+    (activePostType?.fields ?? []).map((field) => [field.id, field]),
+  )
+
+  const hasActiveType = Boolean(activePostType)
 
   const [fields, setFields] = useState<DesignerField[]>(() =>
     (
@@ -282,6 +290,8 @@ export function PostTypeDesigner({
                       item={item}
                       index={index}
                       count={fields.length}
+                      activeField={activeFields.get(item.field.id)}
+                      hasActiveType={hasActiveType}
                       onUpdate={updateField}
                       onMove={moveField}
                       onRemove={removeField}
@@ -385,6 +395,8 @@ export function DesignerFieldRow({
   item,
   index,
   count,
+  activeField,
+  hasActiveType,
   onUpdate,
   onMove,
   onRemove,
@@ -392,12 +404,19 @@ export function DesignerFieldRow({
   item: DesignerField
   index: number
   count: number
+  activeField?: Field
+  hasActiveType: boolean
   onUpdate: (id: string, change: Partial<Field>) => void
   onMove: (id: string, direction: number) => void
   onRemove: (id: string) => void
 }) {
   const { field, localId } = item
   const [keyEdited, setKeyEdited] = useState(Boolean(field.id))
+  const locked = Boolean(activeField)
+
+  const requiredLocked = locked
+    ? !activeField?.required
+    : hasActiveType && !field.required
 
   const changeLabel = useEventCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
@@ -463,12 +482,17 @@ export function DesignerFieldRow({
           <Input
             id={`field-key-${localId}`}
             value={field.key}
+            disabled={locked}
             onChange={changeKey}
           />
         </Stack>
         <Stack>
           <Label htmlFor={`field-kind-${localId}`}>Field type</Label>
-          <Select value={field.kind} onValueChange={changeKind}>
+          <Select
+            value={field.kind}
+            disabled={locked}
+            onValueChange={changeKind}
+          >
             <SelectTrigger id={`field-kind-${localId}`}>
               <SelectValue>
                 {kinds.find((kind) => kind.value === field.kind)?.label}
@@ -487,10 +511,21 @@ export function DesignerFieldRow({
           <Checkbox
             id={`required-${localId}`}
             checked={field.required}
+            disabled={requiredLocked}
             onCheckedChange={changeRequired}
           />
           <Label htmlFor={`required-${localId}`}>Required</Label>
         </HStack>
+        {locked && (
+          <Text tone="muted" size="small">
+            Active field. Key and type cannot change after activation.
+          </Text>
+        )}
+        {!locked && hasActiveType && (
+          <Text tone="muted" size="small">
+            New fields on an active post type start optional.
+          </Text>
+        )}
         <Box render={<div {...stylex.props(styles.fieldActions)} />}>
           <Button
             id={`move-${localId}--1`}
@@ -508,7 +543,11 @@ export function DesignerFieldRow({
           >
             Move down
           </Button>
-          <Button onClick={remove} variant="destructive-outline">
+          <Button
+            disabled={locked}
+            onClick={remove}
+            variant="destructive-outline"
+          >
             Remove
           </Button>
         </Box>
