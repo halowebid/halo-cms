@@ -177,7 +177,7 @@ export function MediaFoldersBar({
                     type="submit"
                     size="sm"
                     variant="ghost"
-                    aria-label={`Delete folder ${folder.name}`}
+                    aria-label={`Remove folder ${folder.name}`}
                     disabled={processing}
                   >
                     Remove
@@ -354,7 +354,7 @@ export function MediaAssetCard({
             variant="ghost"
             render={
               <a
-                aria-label={`Open ${asset.name}`}
+                aria-label={`Open file ${asset.name}`}
                 href={asset.url}
                 rel="noreferrer"
                 target="_blank"

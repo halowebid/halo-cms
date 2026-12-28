@@ -87,6 +87,11 @@ function cleanConstraints(
 
   if (next.cardinality) result.cardinality = next.cardinality
 
+  if (next.mediaKinds && next.mediaKinds.length > 0)
+    result.mediaKinds = next.mediaKinds
+
+  if (next.editorPreset) result.editorPreset = next.editorPreset
+
   if (next.allowAlpha) result.allowAlpha = true
 
   if (next.palette && next.palette.length > 0) result.palette = next.palette

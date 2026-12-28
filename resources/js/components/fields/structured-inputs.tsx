@@ -349,6 +349,7 @@ export function RadioGroupInput({
               <input
                 id={itemId}
                 type="radio"
+                form=""
                 name={controlId}
                 value={opt.key}
                 checked={current === opt.key}

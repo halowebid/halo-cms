@@ -448,23 +448,27 @@ export function DesignerIdentityPanel({
           Collection: many entries. Singleton: one entry. The key and type
           cannot change after the first save.
         </Text>
-        <InstallationField
-          label="Enabled locales (optional)"
-          name="localesInput"
-          value={localesInput}
-          placeholder="en, fr (leave blank for single-language)"
-          disabled={hasActiveType && !activeHasLocales}
-          onChange={onChangeLocales}
-        />
-        {hasLocales && (
-          <InstallationField
-            label="Default locale"
-            name="defaultLocaleInput"
-            value={defaultLocale}
-            placeholder={firstLocale}
-            disabled={hasActiveType}
-            onChange={onChangeDefaultLocale}
+        <Stack>
+          <Label htmlFor="type-locales">Enabled locales (optional)</Label>
+          <Input
+            id="type-locales"
+            value={localesInput}
+            placeholder="en, fr (leave blank for single-language)"
+            disabled={hasActiveType && !activeHasLocales}
+            onChange={onChangeLocales}
           />
+        </Stack>
+        {hasLocales && (
+          <Stack>
+            <Label htmlFor="type-default-locale">Default locale</Label>
+            <Input
+              id="type-default-locale"
+              value={defaultLocale}
+              placeholder={firstLocale}
+              disabled={hasActiveType}
+              onChange={onChangeDefaultLocale}
+            />
+          </Stack>
         )}
       </Stack>
     </Box>
