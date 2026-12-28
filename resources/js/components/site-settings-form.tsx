@@ -4,6 +4,7 @@ import {
   focusInvalidInstallationField,
   InstallationField,
 } from "@/components/installation-layout"
+import { SiteLocaleFields } from "@/components/site-locale-fields"
 import { Button } from "@/components/ui/button"
 import { HStack } from "@/components/ui/hstack"
 import { Stack } from "@/components/ui/stack"
@@ -52,28 +53,12 @@ export function SiteSettingsForm({
           <Text size="small" tone="muted">
             Change APP_URL on the server to change this address.
           </Text>
-          <InstallationField
-            defaultValue={site.language}
-            error={errors.site_language}
-            label="Site language"
-            maxLength={35}
-            name="site_language"
-            required
+          <SiteLocaleFields
+            language={site.language}
+            languageError={errors.site_language}
+            timezone={site.timezone}
+            timezoneError={errors.site_timezone}
           />
-          <Text size="small" tone="muted">
-            Use a language code, such as en or id.
-          </Text>
-          <InstallationField
-            defaultValue={site.timezone}
-            error={errors.site_timezone}
-            label="Site time zone"
-            maxLength={64}
-            name="site_timezone"
-            required
-          />
-          <Text size="small" tone="muted">
-            Use UTC or an IANA time zone, such as Asia/Jakarta.
-          </Text>
           <HStack>
             <Button disabled={processing} type="submit">
               Save settings
