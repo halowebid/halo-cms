@@ -175,12 +175,14 @@ export function BlockTypeSelect({ blockType }: { blockType: BlockType }) {
 
     if (next === "ul") {
       editor.dispatchCommand(INSERT_UNORDERED_LIST_COMMAND, undefined)
+      editor.focus()
 
       return
     }
 
     if (next === "ol") {
       editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined)
+      editor.focus()
 
       return
     }
@@ -202,6 +204,7 @@ export function BlockTypeSelect({ blockType }: { blockType: BlockType }) {
         $setBlocksType(selection, () => $createParagraphNode())
       }
     })
+    editor.focus()
   })
 
   return (
@@ -337,12 +340,14 @@ export function LinkPopoverControl({ isLink }: { isLink: boolean }) {
     )
     setOpen(false)
     setUrl("")
+    editor.focus()
   })
 
   const removeLink = useEventCallback(() => {
     editor.dispatchCommand(TOGGLE_LINK_COMMAND, null)
     setOpen(false)
     setUrl("")
+    editor.focus()
   })
 
   return (
@@ -501,6 +506,7 @@ export function ImagePopoverControl({
       $insertNodes([node])
     })
     setOpen(false)
+    editor.focus()
   })
 
   return (

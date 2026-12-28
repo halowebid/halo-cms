@@ -265,6 +265,7 @@ export function EntryEditor({
           <EntryFooterPanels
             base={base}
             dirty={dirty}
+            draftId={autosave.draftId}
             entry={entry}
             inverseReferences={inverseReferences}
             postType={postType}
@@ -280,6 +281,7 @@ export function EntryFooterPanels({
   base,
   postType,
   entry,
+  draftId,
   dirty,
   inverseReferences,
   revisions,
@@ -287,6 +289,7 @@ export function EntryFooterPanels({
   base: string
   postType: PostType
   entry: Entry
+  draftId: string
   dirty: boolean
   inverseReferences?: InverseReference[]
   revisions?: EntryRevision[]
@@ -297,6 +300,7 @@ export function EntryFooterPanels({
         base={base}
         postType={postType}
         entry={entry}
+        draftId={draftId}
         dirty={dirty}
       />
       {inverseReferences && inverseReferences.length > 0 && (
@@ -309,6 +313,7 @@ export function EntryFooterPanels({
         <RevisionsPanel
           base={base}
           dirty={dirty}
+          draftId={draftId}
           entry={entry}
           postType={postType}
           revisions={revisions}
@@ -417,11 +422,13 @@ export function EntryActionsBar({
   base,
   postType,
   entry,
+  draftId,
   dirty,
 }: {
   base: string
   postType: PostType
   entry: Entry
+  draftId: string
   dirty: boolean
 }) {
   const isSingleton = postType.kind === "singleton"
@@ -434,6 +441,7 @@ export function EntryActionsBar({
           base={base}
           postType={postType}
           entry={entry}
+          draftId={draftId}
           action="duplicates"
           label="Duplicate"
           disabled={dirty}
@@ -443,6 +451,7 @@ export function EntryActionsBar({
         base={base}
         postType={postType}
         entry={entry}
+        draftId={draftId}
         action={isTrashed ? "restore" : "trash"}
         label={isTrashed ? "Restore" : "Move to trash"}
         disabled={dirty}
@@ -600,6 +609,7 @@ export function EntryAction({
   base,
   postType,
   entry,
+  draftId,
   action,
   label,
   disabled,
@@ -607,6 +617,7 @@ export function EntryAction({
   base: string
   postType: PostType
   entry: Entry
+  draftId: string
   action: string
   label: string
   disabled: boolean
@@ -618,7 +629,7 @@ export function EntryAction({
       {({ errors, processing }) => (
         <Stack>
           <FormErrors errors={errors} />
-          <input type="hidden" name="expectedDraft" value={entry.draftId} />
+          <input type="hidden" name="expectedDraft" value={draftId} />
           <input
             type="hidden"
             name="schemaRevision"

@@ -47,12 +47,14 @@ export function RevisionsPanel({
   base,
   postType,
   entry,
+  draftId,
   revisions,
   dirty,
 }: {
   base: string
   postType: PostType
   entry: Entry
+  draftId: string
   revisions: EntryRevision[]
   dirty: boolean
 }) {
@@ -70,6 +72,7 @@ export function RevisionsPanel({
               key={revision.id}
               base={base}
               dirty={dirty}
+              draftId={draftId}
               entry={entry}
               fields={postType.fields}
               postType={postType}
@@ -86,6 +89,7 @@ export function RevisionItem({
   base,
   postType,
   entry,
+  draftId,
   fields,
   revision,
   dirty,
@@ -93,6 +97,7 @@ export function RevisionItem({
   base: string
   postType: PostType
   entry: Entry
+  draftId: string
   fields: Field[]
   revision: EntryRevision
   dirty: boolean
@@ -142,11 +147,7 @@ export function RevisionItem({
                   name="schemaRevision"
                   value={postType.activeId}
                 />
-                <input
-                  type="hidden"
-                  name="expectedDraft"
-                  value={entry.draftId}
-                />
+                <input type="hidden" name="expectedDraft" value={draftId} />
                 <input type="hidden" name="operationId" value={operationId} />
                 <input
                   type="hidden"
