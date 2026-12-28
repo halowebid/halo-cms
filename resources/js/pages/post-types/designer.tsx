@@ -1,4 +1,4 @@
-import type { ChangeEvent } from "react"
+import type { ChangeEvent, ReactNode } from "react"
 
 import { Form, Link } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
@@ -62,26 +62,47 @@ interface DesignerField {
   field: Field
 }
 
-export function PostTypeDesigner({ postType }: { postType?: PostType }) {
+export function PostTypeDesigner({
+  postType,
+  startingPoint,
+  chooser,
+  onDirtyChange,
+}: {
+  postType?: PostType
+  startingPoint?: PostType
+  chooser?: ReactNode
+  onDirtyChange?: (dirty: boolean) => void
+}) {
+  const initial = postType ?? startingPoint
+
   const [fields, setFields] = useState<DesignerField[]>(() =>
     (
-      postType?.fields ?? [
+      initial?.fields ?? [
         { id: "", key: "title", label: "Title", kind: "text", required: false },
       ]
-    ).map((field) => ({ localId: field.id || "initial-title", field })),
+    ).map((field, index) => ({
+      localId: field.id || `initial-${index}`,
+      field,
+    })),
   )
 
-  const [label, setLabel] = useState(postType?.label ?? "")
-  const [plural, setPlural] = useState(postType?.plural ?? "")
-  const [key, setKey] = useState(postType?.key ?? "")
-  const pluralEdited = useRef(Boolean(postType))
-  const keyEdited = useRef(Boolean(postType))
+  const [label, setLabel] = useState(initial?.label ?? "")
+  const [plural, setPlural] = useState(initial?.plural ?? "")
+  const [key, setKey] = useState(initial?.key ?? "")
+  const pluralEdited = useRef(Boolean(initial))
+  const keyEdited = useRef(Boolean(initial))
 
   const [kind, setKind] = useState<PostType["kind"]>(
-    postType?.kind ?? "collection",
+    initial?.kind ?? "collection",
   )
 
-  const [dirty, setDirty] = useState(false)
+  const [dirty, setDirtyState] = useState(false)
+
+  const setDirty = useEventCallback((value: boolean) => {
+    setDirtyState(value)
+    onDirtyChange?.(value)
+  })
+
   const markDirty = useEventCallback(() => setDirty(true))
   const saved = useEventCallback(() => setDirty(false))
   const [announcement, setAnnouncement] = useState("")
@@ -169,6 +190,7 @@ export function PostTypeDesigner({ postType }: { postType?: PostType }) {
         <Button render={<Link href={base} />} variant="outline">
           All post types
         </Button>
+        {chooser}
         <Form
           onChange={markDirty}
           onSuccess={saved}
@@ -304,38 +326,7 @@ export function PostTypeDesigner({ postType }: { postType?: PostType }) {
           )}
         </Form>
         {postType?.candidateId && (
-          <Form action={`${base}/${postType.id}/activations`} method="post">
-            {({ errors, processing }) => (
-              <Stack>
-                <FormErrors errors={errors} />
-                <input
-                  type="hidden"
-                  name="candidateId"
-                  value={postType.candidateId}
-                />
-                <input
-                  type="hidden"
-                  name="activeId"
-                  value={postType.activeId}
-                />
-                <Heading render={<h2>Activate saved definition</h2>} />
-                <Text>
-                  Activation changes the form used for draft edits. It does not
-                  publish content. Save your changes before activating.
-                </Text>
-                <Button
-                  type="submit"
-                  disabled={
-                    processing ||
-                    dirty ||
-                    postType.candidateId === postType.activeId
-                  }
-                >
-                  Activate definition
-                </Button>
-              </Stack>
-            )}
-          </Form>
+          <ActivationForm postType={postType} dirty={dirty} />
         )}
         {postType?.activeId && (
           <Button
@@ -347,6 +338,46 @@ export function PostTypeDesigner({ postType }: { postType?: PostType }) {
         )}
       </Workspace>
     </UnsavedChanges>
+  )
+}
+
+export function ActivationForm({
+  postType,
+  dirty,
+}: {
+  postType: PostType
+  dirty: boolean
+}) {
+  return (
+    <Form
+      action={`/dashboard/post-types/${postType.id}/activations`}
+      method="post"
+    >
+      {({ errors, processing }) => (
+        <Stack>
+          <FormErrors errors={errors} />
+          <input
+            type="hidden"
+            name="candidateId"
+            value={postType.candidateId}
+          />
+          <input type="hidden" name="activeId" value={postType.activeId} />
+          <Heading render={<h2>Activate saved definition</h2>} />
+          <Text>
+            Activation changes the form used for draft edits. It does not
+            publish content. Save your changes before activating.
+          </Text>
+          <Button
+            type="submit"
+            disabled={
+              processing || dirty || postType.candidateId === postType.activeId
+            }
+          >
+            Activate definition
+          </Button>
+        </Stack>
+      )}
+    </Form>
   )
 }
 
@@ -460,7 +491,7 @@ export function DesignerFieldRow({
           />
           <Label htmlFor={`required-${localId}`}>Required</Label>
         </HStack>
-        <HStack>
+        <Box render={<div {...stylex.props(styles.fieldActions)} />}>
           <Button
             id={`move-${localId}--1`}
             disabled={index === 0}
@@ -480,7 +511,7 @@ export function DesignerFieldRow({
           <Button onClick={remove} variant="destructive-outline">
             Remove
           </Button>
-        </HStack>
+        </Box>
       </Stack>
     </Box>
   )
@@ -492,13 +523,20 @@ const styles = stylex.create({
     borderStyle: "solid",
     borderWidth: 1,
     borderRadius: tokens["--radius"],
-    padding: "1.5rem",
+    padding: { default: "0.75rem", "@media (min-width: 640px)": "1.5rem" },
+    minInlineSize: 0,
+  },
+  fieldActions: {
+    display: "flex",
+    gap: "1rem",
+    flexWrap: "wrap",
   },
   field: {
     borderColor: tokens["--border"],
     borderStyle: "solid",
     borderWidth: 1,
     borderRadius: tokens["--radius"],
-    padding: "1rem",
+    padding: { default: "0.75rem", "@media (min-width: 640px)": "1rem" },
+    minInlineSize: 0,
   },
 })
