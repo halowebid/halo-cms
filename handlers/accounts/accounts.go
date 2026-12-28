@@ -55,7 +55,16 @@ func Enabled(r *web.Request) bool {
 func Share(r *web.Request) inertia.Props {
 	enabled := Enabled(r)
 	subject, identity, signedIn := currentIdentity(r)
-	props := inertia.Props{"menuAuthEnabled": enabled, "menuSignedIn": signedIn, "menuManageCMS": !enabled || signedIn && isInstallationAdmin(installation(r), subject)}
+	admin := !enabled || signedIn && isInstallationAdmin(installation(r), subject)
+	scope, _ := AccessScope(r)
+	props := inertia.Props{
+		"menuAuthEnabled":   enabled,
+		"menuSignedIn":      signedIn,
+		"menuManageCMS":     admin,
+		"menuDesignTypes":   scope.CanDesignTypes,
+		"menuActivateTypes": scope.CanActivateTypes,
+		"menuManageContent": scope.CanManageContent,
+	}
 	if site := installation(r).Settings(); site.Name != "" {
 		props["name"] = site.Name
 	}

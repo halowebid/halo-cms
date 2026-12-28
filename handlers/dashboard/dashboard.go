@@ -18,15 +18,38 @@ type recentEntry struct {
 }
 
 func Show(r *web.Request) *web.Response {
-	if !accounts.CanManageContent(r) {
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !scope.CanManageContent {
 		return inertia.Render("dashboard", inertia.Props{"section": "overview"}).WithHeader("Cache-Control", "no-store")
 	}
-	types := db.Table("post_types").Join("type_revisions", "type_revisions.id", "=", "post_types.active_id").WhereColumn("type_revisions.type_id", "=", "post_types.id").WhereEq("post_types.status", "active")
+	allowedKeys := make([]any, 0, len(scope.AllowedTypes))
+	for key := range scope.AllowedTypes {
+		allowedKeys = append(allowedKeys, key)
+	}
+	types := db.Table("post_types").Join("type_revisions", "type_revisions.id", "=", "post_types.active_id").
+		WhereColumn("type_revisions.type_id", "=", "post_types.id").WhereEq("post_types.status", "active")
+	if scope.AllowedTypes != nil {
+		if len(allowedKeys) == 0 {
+			return inertia.Render("dashboard", inertia.Props{"section": "overview", "overview": inertia.Props{"activeTypes": 0, "drafts": 0, "trashed": 0, "recent": []recentEntry{}}}).WithHeader("Cache-Control", "no-store")
+		}
+		types = types.WhereIn("post_types.type_key", allowedKeys)
+	}
 	activeTypes, err := types.Count(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	documents := db.Table("documents").Join("post_types", "post_types.id", "=", "documents.type_id").Join("type_revisions", "type_revisions.id", "=", "post_types.active_id").WhereColumn("type_revisions.type_id", "=", "post_types.id").WhereEq("post_types.status", "active")
+	documents := db.Table("documents").Join("post_types", "post_types.id", "=", "documents.type_id").
+		Join("type_revisions", "type_revisions.id", "=", "post_types.active_id").
+		WhereColumn("type_revisions.type_id", "=", "post_types.id").WhereEq("post_types.status", "active")
+	if scope.AllowedTypes != nil {
+		documents = documents.WhereIn("post_types.type_key", allowedKeys)
+	}
+	if scope.OwnContentOnly {
+		documents = documents.WhereEq("documents.creator", scope.Actor)
+	}
 	drafts, err := documents.WhereEq("documents.status", "draft").Count(r)
 	if err != nil {
 		return web.Fail(err)

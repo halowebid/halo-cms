@@ -72,16 +72,35 @@ type NavigationItem struct {
 }
 
 func Navigation(ctx context.Context) ([]NavigationItem, error) {
+	return NavigationForScope(ctx, models.FullAccess(""))
+}
+
+func NavigationForScope(ctx context.Context, scope models.AccessScope) ([]NavigationItem, error) {
+	if !scope.CanManageContent {
+		return []NavigationItem{}, nil
+	}
 	rows, err := db.Table("post_types").Join("type_revisions", "type_revisions.id", "=", "post_types.active_id").
 		WhereColumn("type_revisions.type_id", "=", "post_types.id").WhereEq("post_types.status", "active").
-		Select("type_revisions.definition").OrderBy("post_types.type_key").Limit(12).Get[revisionRow](ctx)
+		Select("type_revisions.definition").OrderBy("post_types.type_key").Limit(50).Get[revisionRow](ctx)
 	if err != nil {
 		return nil, err
 	}
-	links := make([]NavigationItem, len(rows))
-	for i, row := range rows {
-		if err := json.Unmarshal([]byte(row.Definition), &links[i]); err != nil {
+	links := make([]NavigationItem, 0, len(rows))
+	for _, row := range rows {
+		var parsed struct {
+			ID     string `json:"id"`
+			Key    string `json:"key"`
+			Plural string `json:"plural"`
+		}
+		if err := json.Unmarshal([]byte(row.Definition), &parsed); err != nil {
 			return nil, err
+		}
+		if !scope.CanAccessType(parsed.Key) {
+			continue
+		}
+		links = append(links, NavigationItem{ID: parsed.ID, Plural: parsed.Plural})
+		if len(links) >= 12 {
+			break
 		}
 	}
 	return links, nil
