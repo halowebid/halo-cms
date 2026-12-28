@@ -24,4 +24,6 @@ var All = []db.Migration{
 	{Name: "2026_12_07_000000_create_revision_references", Run: createRevisionReferences},
 	{Name: "2026_12_08_000000_create_cms_roles", Run: createCMSRoles},
 	{Name: "2026_12_08_000001_create_cms_role_assignments", Run: createCMSRoleAssignments},
+	{Name: "2026_12_09_000000_create_media_folders", Run: createMediaFolders},
+	{Name: "2026_12_09_000001_create_media_assets", Run: createMediaAssets},
 }

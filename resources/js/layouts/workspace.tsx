@@ -6,6 +6,7 @@ import {
   ArrowUpRightIcon,
   ChevronRightIcon,
   FileTextIcon,
+  ImageIcon,
   LayoutDashboardIcon,
   LayersIcon,
   PanelLeftCloseIcon,
@@ -224,6 +225,15 @@ export function WorkspaceNavigation({
                 title="Post types"
                 icon={LayersIcon}
                 active={path.startsWith("/dashboard/post-types")}
+                onNavigate={onNavigate}
+              />
+            )}
+            {canManageContent && (
+              <WorkspaceLink
+                href="/dashboard/media"
+                title="Media library"
+                icon={ImageIcon}
+                active={path.startsWith("/dashboard/media")}
                 onNavigate={onNavigate}
               />
             )}

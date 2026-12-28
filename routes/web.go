@@ -9,6 +9,7 @@ import (
 	"github.com/halowebid/halo-cms/handlers/analytics"
 	"github.com/halowebid/halo-cms/handlers/dashboard"
 	"github.com/halowebid/halo-cms/handlers/entries"
+	"github.com/halowebid/halo-cms/handlers/media"
 	"github.com/halowebid/halo-cms/handlers/posttypeexports"
 	"github.com/halowebid/halo-cms/handlers/posttypes"
 	"github.com/halowebid/halo-cms/handlers/readiness"
@@ -49,6 +50,14 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Post("/dashboard/content/{type}/{document}/trash", entries.Trash).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/restore", entries.Restore).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/revisions/{revision}/restore", entries.RestoreRevision).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Get("/dashboard/media", media.Index).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/media/folders", media.StoreFolder).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Delete("/dashboard/media/folders/{folder}", media.DestroyFolder).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/media/assets", media.StoreAsset).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Patch("/dashboard/media/assets/{asset}", media.UpdateAsset).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/media/assets/{asset}/replace", media.ReplaceAsset).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Delete("/dashboard/media/assets/{asset}", media.DestroyAsset).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Get("/dashboard/media/assets/{asset}/file", media.File).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/roles", roles.Store).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/roles/assignments", roles.Assign).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Delete("/dashboard/roles/assignments/{assignment}", roles.Revoke).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))

@@ -1,0 +1,413 @@
+package media
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	"path/filepath"
+	"strings"
+
+	"github.com/halowebid/halo-cms/models"
+	nanoid "github.com/matoous/go-nanoid/v2"
+	"go.laravel.com/date"
+	"go.laravel.com/db"
+	"go.laravel.com/storage"
+	"go.laravel.com/web"
+)
+
+const (
+	MaxUploadBytes = 16 << 20 // 16 MiB
+	maxImageEdge   = 16000
+	maxImagePixels = 64_000_000
+)
+
+var allowedMimeExtensions = map[string]string{
+	"image/png":        "png",
+	"image/jpeg":       "jpg",
+	"image/gif":        "gif",
+	"image/webp":       "webp",
+	"application/pdf":  "pdf",
+	"text/plain":       "txt",
+	"text/csv":         "csv",
+	"application/json": "json",
+	"application/zip":  "zip",
+}
+
+func invalid(message string) error { return fmt.Errorf("%w: %s", models.ErrInvalid, message) }
+
+func IsImageMime(mimeType string) bool {
+	return mimeType == "image/png" || mimeType == "image/jpeg" || mimeType == "image/gif" || mimeType == "image/webp"
+}
+
+func hydrateAsset(asset models.MediaAsset) models.MediaAsset {
+	asset.URL = "/dashboard/media/assets/" + asset.ID + "/file"
+	asset.IsImage = IsImageMime(asset.MimeType)
+	return asset
+}
+
+func ListFolders(ctx context.Context) ([]models.MediaFolder, error) {
+	folders, err := db.Table("media_folders").
+		Select("id", "name", "parent_id").
+		OrderBy("name").OrderBy("id").
+		Get[models.MediaFolder](ctx)
+	if err != nil {
+		return nil, err
+	}
+	if folders == nil {
+		return []models.MediaFolder{}, nil
+	}
+	return folders, nil
+}
+
+func CreateFolder(ctx context.Context, name, parentID string) (models.MediaFolder, error) {
+	name = strings.TrimSpace(name)
+	parentID = strings.TrimSpace(parentID)
+	if name == "" || len(name) > 120 {
+		return models.MediaFolder{}, invalid("Folder name is required and must be at most 120 characters.")
+	}
+	if parentID != "" {
+		exists, err := db.Table("media_folders").WhereEq("id", parentID).Exists(ctx)
+		if err != nil {
+			return models.MediaFolder{}, err
+		}
+		if !exists {
+			return models.MediaFolder{}, invalid("Parent folder was not found.")
+		}
+	}
+	id, err := nanoid.New()
+	if err != nil {
+		return models.MediaFolder{}, err
+	}
+	now := date.Now(ctx).UTC()
+	if err := db.Table("media_folders").Insert(ctx, db.Values{
+		"id":         id,
+		"name":       name,
+		"parent_id":  parentID,
+		"created_at": now,
+		"updated_at": now,
+	}); err != nil {
+		return models.MediaFolder{}, err
+	}
+	return models.MediaFolder{ID: id, Name: name, ParentID: parentID}, nil
+}
+
+func DeleteFolder(ctx context.Context, folderID string) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		exists, err := db.Table("media_folders").WhereEq("id", folderID).Exists(ctx)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return models.ErrNotFound
+		}
+		now := date.Now(ctx).UTC()
+		if _, err := db.Table("media_assets").WhereEq("folder_id", folderID).Update(ctx, db.Values{"folder_id": "", "updated_at": now}); err != nil {
+			return err
+		}
+		if _, err := db.Table("media_folders").WhereEq("parent_id", folderID).Update(ctx, db.Values{"parent_id": "", "updated_at": now}); err != nil {
+			return err
+		}
+		_, err = db.Table("media_folders").WhereEq("id", folderID).Delete(ctx)
+		return err
+	})
+}
+
+func ListAssets(ctx context.Context, folderID, search, kind string) ([]models.MediaAsset, error) {
+	query := db.Table("media_assets").Select(
+		"id", "folder_id", "name", "filename", "storage_path", "mime_type",
+		"size_bytes", "sha256", "width", "height", "alt_text", "caption", "creator",
+	)
+	if folderID != "" {
+		query = query.WhereEq("folder_id", folderID)
+	}
+	if search != "" {
+		query = query.Where("name", "like", "%"+search+"%")
+	}
+	if kind == "image" {
+		query = query.Where("mime_type", "like", "image/%")
+	} else if kind == "file" {
+		query = query.Where("mime_type", "not like", "image/%")
+	}
+	rows, err := query.OrderByDesc("created_at").OrderByDesc("id").Limit(100).Get[models.MediaAsset](ctx)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]models.MediaAsset, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, hydrateAsset(row))
+	}
+	return result, nil
+}
+
+func GetAsset(ctx context.Context, assetID string) (models.MediaAsset, error) {
+	row, err := db.Table("media_assets").
+		Select("id", "folder_id", "name", "filename", "storage_path", "mime_type", "size_bytes", "sha256", "width", "height", "alt_text", "caption", "creator").
+		WhereEq("id", assetID).
+		First[models.MediaAsset](ctx)
+	if db.IsNotFound(err) {
+		return models.MediaAsset{}, models.ErrNotFound
+	}
+	if err != nil {
+		return models.MediaAsset{}, err
+	}
+	return hydrateAsset(row), nil
+}
+
+type inspectedUpload struct {
+	data     []byte
+	mimeType string
+	ext      string
+	sha256   string
+	width    int
+	height   int
+}
+
+func inspectUpload(upload *web.Upload) (inspectedUpload, error) {
+	if upload == nil {
+		return inspectedUpload{}, invalid("Choose a file to upload.")
+	}
+	if upload.Size <= 0 {
+		return inspectedUpload{}, invalid("Uploaded file is empty.")
+	}
+	if upload.Size > MaxUploadBytes {
+		return inspectedUpload{}, invalid("Uploaded file exceeds the 16 MiB limit.")
+	}
+	mimeType := normalizeDetectedMime(upload.ContentType())
+	ext, allowed := allowedMimeExtensions[mimeType]
+	if !allowed {
+		return inspectedUpload{}, invalid("Unsupported file type: " + mimeType + ".")
+	}
+	f, err := upload.Open()
+	if err != nil {
+		return inspectedUpload{}, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, MaxUploadBytes+1))
+	if err != nil {
+		return inspectedUpload{}, err
+	}
+	if len(data) == 0 || int64(len(data)) > MaxUploadBytes {
+		return inspectedUpload{}, invalid("Uploaded file size is invalid.")
+	}
+	sum := sha256.Sum256(data)
+	result := inspectedUpload{
+		data:     data,
+		mimeType: mimeType,
+		ext:      ext,
+		sha256:   hex.EncodeToString(sum[:]),
+	}
+	if IsImageMime(mimeType) && mimeType != "image/webp" {
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+		if err != nil {
+			return inspectedUpload{}, invalid("Image file could not be decoded.")
+		}
+		if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxImageEdge || cfg.Height > maxImageEdge || int64(cfg.Width)*int64(cfg.Height) > maxImagePixels {
+			return inspectedUpload{}, invalid("Image dimensions exceed allowed limits.")
+		}
+		result.width = cfg.Width
+		result.height = cfg.Height
+	}
+	return result, nil
+}
+
+func normalizeDetectedMime(raw string) string {
+	mimeType, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(raw)), ";")
+	return strings.TrimSpace(mimeType)
+}
+
+func defaultDisplayName(filename string) string {
+	base := filepath.Base(strings.TrimSpace(filename))
+	ext := filepath.Ext(base)
+	stem := strings.TrimSpace(strings.TrimSuffix(base, ext))
+	if stem == "" {
+		return "Untitled asset"
+	}
+	if len(stem) > 255 {
+		return stem[:255]
+	}
+	return stem
+}
+
+type UploadInput struct {
+	File     *web.Upload
+	Name     string
+	AltText  string
+	Caption  string
+	FolderID string
+	Actor    string
+}
+
+func UploadAsset(ctx context.Context, input UploadInput) (models.MediaAsset, error) {
+	inspected, err := inspectUpload(input.File)
+	if err != nil {
+		return models.MediaAsset{}, err
+	}
+	folderID := strings.TrimSpace(input.FolderID)
+	if folderID != "" {
+		exists, err := db.Table("media_folders").WhereEq("id", folderID).Exists(ctx)
+		if err != nil {
+			return models.MediaAsset{}, err
+		}
+		if !exists {
+			return models.MediaAsset{}, invalid("Selected folder was not found.")
+		}
+	}
+	id, err := nanoid.New()
+	if err != nil {
+		return models.MediaAsset{}, err
+	}
+	objectKey, err := nanoid.New()
+	if err != nil {
+		return models.MediaAsset{}, err
+	}
+	storagePath := "media/" + objectKey + "." + inspected.ext
+	disk := storage.From(ctx)
+	if err := disk.Put(ctx, storagePath, inspected.data); err != nil {
+		return models.MediaAsset{}, err
+	}
+	name := strings.TrimSpace(input.Name)
+	if name == "" {
+		name = defaultDisplayName(input.File.Name)
+	}
+	if len(name) > 255 {
+		name = name[:255]
+	}
+	filename := filepath.Base(strings.TrimSpace(input.File.Name))
+	if filename == "" || filename == "." {
+		filename = objectKey + "." + inspected.ext
+	}
+	if len(filename) > 255 {
+		filename = filename[:255]
+	}
+	now := date.Now(ctx).UTC()
+	err = db.Table("media_assets").Insert(ctx, db.Values{
+		"id":           id,
+		"folder_id":    folderID,
+		"name":         name,
+		"filename":     filename,
+		"storage_path": storagePath,
+		"mime_type":    inspected.mimeType,
+		"size_bytes":   int64(len(inspected.data)),
+		"sha256":       inspected.sha256,
+		"width":        inspected.width,
+		"height":       inspected.height,
+		"alt_text":     strings.TrimSpace(input.AltText),
+		"caption":      strings.TrimSpace(input.Caption),
+		"creator":      input.Actor,
+		"created_at":   now,
+		"updated_at":   now,
+	})
+	if err != nil {
+		_ = disk.Delete(ctx, storagePath)
+		return models.MediaAsset{}, err
+	}
+	return GetAsset(ctx, id)
+}
+
+type UpdateMetadataInput struct {
+	Name     string
+	AltText  string
+	Caption  string
+	FolderID string
+}
+
+func UpdateMetadata(ctx context.Context, assetID string, input UpdateMetadataInput) (models.MediaAsset, error) {
+	if _, err := GetAsset(ctx, assetID); err != nil {
+		return models.MediaAsset{}, err
+	}
+	name := strings.TrimSpace(input.Name)
+	if name == "" || len(name) > 255 {
+		return models.MediaAsset{}, invalid("Asset name is required and must be at most 255 characters.")
+	}
+	folderID := strings.TrimSpace(input.FolderID)
+	if folderID != "" {
+		exists, err := db.Table("media_folders").WhereEq("id", folderID).Exists(ctx)
+		if err != nil {
+			return models.MediaAsset{}, err
+		}
+		if !exists {
+			return models.MediaAsset{}, invalid("Selected folder was not found.")
+		}
+	}
+	_, err := db.Table("media_assets").WhereEq("id", assetID).Update(ctx, db.Values{
+		"name":       name,
+		"alt_text":   strings.TrimSpace(input.AltText),
+		"caption":    strings.TrimSpace(input.Caption),
+		"folder_id":  folderID,
+		"updated_at": date.Now(ctx).UTC(),
+	})
+	if err != nil {
+		return models.MediaAsset{}, err
+	}
+	return GetAsset(ctx, assetID)
+}
+
+func ReplaceFile(ctx context.Context, assetID string, file *web.Upload) (models.MediaAsset, error) {
+	existing, err := GetAsset(ctx, assetID)
+	if err != nil {
+		return models.MediaAsset{}, err
+	}
+	inspected, err := inspectUpload(file)
+	if err != nil {
+		return models.MediaAsset{}, err
+	}
+	objectKey, err := nanoid.New()
+	if err != nil {
+		return models.MediaAsset{}, err
+	}
+	newPath := "media/" + objectKey + "." + inspected.ext
+	disk := storage.From(ctx)
+	if err := disk.Put(ctx, newPath, inspected.data); err != nil {
+		return models.MediaAsset{}, err
+	}
+	filename := filepath.Base(strings.TrimSpace(file.Name))
+	if filename == "" || filename == "." {
+		filename = objectKey + "." + inspected.ext
+	}
+	if len(filename) > 255 {
+		filename = filename[:255]
+	}
+	_, err = db.Table("media_assets").WhereEq("id", assetID).Update(ctx, db.Values{
+		"filename":     filename,
+		"storage_path": newPath,
+		"mime_type":    inspected.mimeType,
+		"size_bytes":   int64(len(inspected.data)),
+		"sha256":       inspected.sha256,
+		"width":        inspected.width,
+		"height":       inspected.height,
+		"updated_at":   date.Now(ctx).UTC(),
+	})
+	if err != nil {
+		_ = disk.Delete(ctx, newPath)
+		return models.MediaAsset{}, err
+	}
+	if existing.StoragePath != "" && existing.StoragePath != newPath {
+		_ = disk.Delete(ctx, existing.StoragePath)
+	}
+	return GetAsset(ctx, assetID)
+}
+
+func DeleteAsset(ctx context.Context, assetID string) error {
+	existing, err := GetAsset(ctx, assetID)
+	if err != nil {
+		return err
+	}
+	count, err := db.Table("media_assets").WhereEq("id", assetID).Delete(ctx)
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return models.ErrNotFound
+	}
+	if existing.StoragePath != "" {
+		_ = storage.From(ctx).Delete(ctx, existing.StoragePath)
+	}
+	return nil
+}

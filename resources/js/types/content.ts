@@ -191,3 +191,26 @@ export interface RoleSummary {
   allowedTypes: string[]
   deniedFields: string[]
 }
+
+export interface MediaFolder {
+  id: string
+  name: string
+  parentId: string
+}
+
+export interface MediaAsset {
+  id: string
+  folderId: string
+  name: string
+  filename: string
+  mimeType: string
+  sizeBytes: number
+  sha256: string
+  width: number
+  height: number
+  altText: string
+  caption: string
+  creator: string
+  url: string
+  isImage: boolean
+}
