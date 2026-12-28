@@ -45,7 +45,8 @@ func Options() laravel.Options {
 		Middleware: func(m *laravel.Middleware, _ *config.Config) {
 			m.Remove(middleware.HandleCORS{})
 			m.Global.Prepend(web.MiddlewareFunc(protectResponse))
-			m.Web.Append(web.MiddlewareFunc(accounts.LoadInstallation), auth.Session[models.User]{}, inertia.Middleware{
+			m.Web.Prepend(web.MiddlewareFunc(accounts.LoadInstallation))
+			m.Web.Append(auth.Session[models.User]{}, inertia.Middleware{
 				Share:          share,
 				ErrorPage:      "error",
 				EncryptHistory: true,
@@ -74,7 +75,7 @@ func protectResponse(r *web.Request, next web.Next) *web.Response {
 	res.WithHeader("X-Frame-Options", "DENY").
 		WithHeader("Referrer-Policy", "strict-origin-when-cross-origin").
 		WithHeader("Permissions-Policy", "camera=(), geolocation=(), microphone=(), payment=(), usb=()")
-	if strings.HasPrefix(r.URL.Path, "/auth/") || r.URL.Path == "/setup" {
+	if strings.HasPrefix(r.URL.Path, "/auth/") || r.URL.Path == "/setup" || strings.HasPrefix(r.URL.Path, "/setup/") {
 		res.WithHeader("Cache-Control", "no-store").WithHeader("Referrer-Policy", "no-referrer")
 	}
 	if config.From(r).App.Env != "local" {

@@ -27,9 +27,14 @@ func installation(r *web.Request) models.Installation {
 }
 
 func LoadInstallation(r *web.Request, next web.Next) *web.Response {
-	installed, err := models.InstalledCMS(r)
+	ctx, cancel := context.WithTimeout(r, setupDatabaseCheckTimeout)
+	installed, err := models.InstalledCMS(ctx)
+	cancel()
 	if err != nil && !db.IsNotFound(err) {
-		return private(web.Abort(http.StatusServiceUnavailable))
+		if r.Header.Get("X-Inertia") != "" {
+			return private(inertia.Location("/setup/database"))
+		}
+		return private(web.Redirect("/setup/database").WithStatus(http.StatusSeeOther))
 	}
 	if db.IsNotFound(err) {
 		switch r.URL.Path {
@@ -74,16 +79,19 @@ func Setup(r *web.Request) *web.Response {
 		return private(web.Abort(http.StatusNotFound))
 	}
 	settings := laravel.ServicesOf[*Settings](r)
-	if settings.setupProof() == "" {
-		return private(web.View("setup", nil).WithStatus(http.StatusServiceUnavailable))
-	}
 	_, oidcAvailable := settings.oauthConfig()
-	return private(web.View("setup", map[string]bool{
-		"Laravel":       settings.defaultMode == models.AuthLaravel || settings.defaultMode == models.AuthOIDC && !oidcAvailable,
-		"OIDC":          settings.defaultMode == models.AuthOIDC && oidcAvailable,
-		"Off":           settings.defaultMode == models.AuthOff,
-		"OIDCAvailable": oidcAvailable,
+	mode := settings.defaultMode
+	if mode == models.AuthOIDC && !oidcAvailable {
+		mode = models.AuthLaravel
+	}
+	locked := settings.setupProof() == ""
+	res := private(inertia.Render("setup", inertia.Props{
+		"step": "authentication", "defaultMode": mode, "oidcAvailable": oidcAvailable, "locked": locked,
 	}))
+	if locked {
+		return res.WithStatus(http.StatusServiceUnavailable)
+	}
+	return res
 }
 
 func Install(r *web.Request) *web.Response {
@@ -96,11 +104,9 @@ func Install(r *web.Request) *web.Response {
 	}
 	input, err := r.Validate[installForm]()
 	if err != nil {
-		return web.Fail(err)
+		return installationFormError(r, "/setup", err)
 	}
-	expected := sha256.Sum256([]byte(settings.setupToken))
-	provided := sha256.Sum256([]byte(input.Token))
-	if subtle.ConstantTimeCompare(expected[:], provided[:]) != 1 {
+	if !settings.matchesSetupToken(input.Token) {
 		return private(web.Abort(http.StatusForbidden))
 	}
 
@@ -115,6 +121,15 @@ func Install(r *web.Request) *web.Response {
 	default:
 		return private(web.Abort(http.StatusBadRequest))
 	}
+}
+
+func (s *Settings) matchesSetupToken(token string) bool {
+	if len(token) < 32 || len(token) > 256 {
+		return false
+	}
+	expected := sha256.Sum256([]byte(s.setupToken))
+	provided := sha256.Sum256([]byte(token))
+	return subtle.ConstantTimeCompare(expected[:], provided[:]) == 1
 }
 
 func (s *Settings) setupProof() string {
@@ -157,12 +172,20 @@ func installLaravel(r *web.Request, input installForm) *web.Response {
 		return (models.Installation{AuthMode: models.AuthLaravel, AdminUserID: &admin.ID}).Save(ctx)
 	})
 	if errors.Is(err, adminEmailExists) {
-		return web.Invalid("email", "Use an email address that does not belong to an existing account.")
+		return private(web.Redirect("/setup").WithStatus(http.StatusSeeOther).
+			WithError("email", "Use an email address that does not belong to an existing account."))
 	}
 	if err != nil {
 		return installationError(err)
 	}
 	return private(web.Redirect("/auth/login").WithStatus(http.StatusSeeOther))
+}
+
+func installationFormError(r *web.Request, formURL string, err error) *web.Response {
+	if invalid, ok := errors.AsType[*web.InputError](err); ok && !r.ExpectsJSON() {
+		return private(web.Redirect(formURL).WithStatus(http.StatusSeeOther).WithErrors(invalid))
+	}
+	return web.Fail(err)
 }
 
 func installationError(err error) *web.Response {

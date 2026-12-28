@@ -1,0 +1,91 @@
+package feature_test
+
+import (
+	"net/url"
+	"path/filepath"
+	"testing"
+
+	"github.com/halowebid/halo-cms/bootstrap"
+	"github.com/halowebid/halo-cms/database/migrations"
+	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
+)
+
+const setupOrigin = "http://localhost:8000"
+
+func TestSetupPreparesAnEmptyDatabase(t *testing.T) {
+	client := freshSetupDatabase(t, setupToken)
+	form := url.Values{"setup_token": {setupToken}}
+	client.Get("/").AssertRedirect("/setup/database")
+	client.Get("/setup/database").AssertOK().AssertInertia("setup").AssertProp("step", "database")
+	client.WithHeader("Sec-Fetch-Site", "none").Post("/setup/database", form).AssertStatus(403)
+	client.WithHeader("Origin", "https://other.example").Post("/setup/database", form).AssertStatus(403)
+	operator := client.WithHeader("Origin", setupOrigin)
+	operator.Post("/setup/database", url.Values{"setup_token": {"invalid"}}).AssertStatus(403)
+	assertSetupTable(t, client, false)
+
+	operator.Post("/setup/database", form).AssertRedirect("/setup")
+	assertSetupTable(t, client, true)
+	client.Get("/setup").AssertOK().AssertInertia("setup").AssertProp("step", "authentication")
+	client.Post("/setup", url.Values{"setup_token": {setupToken}, "mode": {"off"}}).AssertRedirect("/")
+	client.Get("/setup/database").AssertStatus(404)
+	operator.Post("/setup/database", form).AssertStatus(404)
+}
+
+func TestSetupDoesNotMigrateWithoutAnOperatorToken(t *testing.T) {
+	client := freshSetupDatabase(t, "")
+	client.Get("/setup/database").AssertStatus(503).AssertSee("SETUP_TOKEN")
+	client.WithHeader("Origin", setupOrigin).Post("/setup/database", url.Values{"setup_token": {setupToken}}).AssertStatus(503)
+	assertSetupTable(t, client, false)
+}
+
+func TestSetupRequiresBackupConfirmationBeforeUpgrading(t *testing.T) {
+	client := freshSetupDatabase(t, setupToken)
+	ctx := client.Context()
+	migrator := db.Migrator{DB: db.From(ctx), Migrations: migrations.All[:len(migrations.All)-1]}
+	if _, err := migrator.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Table("users").Insert(ctx, db.Values{"id": "legacy", "name": "Legacy", "email": "legacy@example.test", "password": "unchanged"}); err != nil {
+		t.Fatal(err)
+	}
+	operator := client.WithHeader("Origin", setupOrigin)
+	form := url.Values{"setup_token": {setupToken}}
+	client.Get("/setup/database").AssertOK().AssertInertia("setup").AssertProp("upgrade", true)
+	operator.Post("/setup/database", form).AssertStatus(422).AssertSee("Confirm the backup")
+	assertSetupTable(t, client, false)
+
+	form.Set("backup_confirmed", "on")
+	operator.Post("/setup/database", form).AssertRedirect("/setup")
+	assertSetupTable(t, client, true)
+	client.AssertDatabaseHas("users", db.Values{"id": "legacy", "password": "unchanged"})
+}
+
+func TestSetupRefusesAnUnrecognizedDatabase(t *testing.T) {
+	client := freshSetupDatabase(t, setupToken)
+	if _, err := db.From(client.Context()).ExecContext(client.Context(), "CREATE TABLE unrelated (id integer)"); err != nil {
+		t.Fatal(err)
+	}
+	client.Get("/setup/database").AssertStatus(409).AssertSee("not a recognized Halo CMS database")
+	client.WithHeader("Origin", setupOrigin).Post("/setup/database", url.Values{"setup_token": {setupToken}}).AssertStatus(409)
+	assertSetupTable(t, client, false)
+}
+
+func freshSetupDatabase(t *testing.T, token string) *laraveltest.Client {
+	t.Helper()
+	return laraveltest.New(t, bootstrap.Options(), laraveltest.Env(map[string]string{
+		"APP_ENV": "testing", "APP_URL": setupOrigin, "APP_DEBUG": "false",
+		"DATABASE_URL": "sqlite:" + filepath.Join(t.TempDir(), "cms.sqlite"),
+		"SETUP_TOKEN":  token, "SESSION_DRIVER": "database", "CACHE_STORE": "database",
+		"OTEL_SDK_DISABLED": "true",
+	}))
+}
+
+func assertSetupTable(t *testing.T, client *laraveltest.Client, want bool) {
+	t.Helper()
+	ctx := client.Context()
+	got, err := db.From(ctx).Schema().HasTable(ctx, "cms_installation")
+	if err != nil || got != want {
+		t.Fatalf("cms_installation exists = %t, want %t; error: %v", got, want, err)
+	}
+}

@@ -24,9 +24,48 @@ async function scan(page: Page, state: string) {
   console.info(`${state}: no axe violations`)
 }
 
-const [url, trace] = process.argv.slice(2)
+async function install(page: Page, url: string, token: string) {
+  await page.goto(`${url}/setup`)
+  const prepare = page.getByRole("heading", { name: "Prepare the database" })
+  await prepare.waitFor()
+  await scan(page, "Database setup")
 
-assert.ok(url && trace, "Usage: node tests/accessibility.ts <url> <trace.zip>")
+  const setupToken = page.getByLabel("Setup token", { exact: true })
+  await setupToken.fill("wrong")
+  await page.getByRole("button", { name: "Prepare database" }).click()
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "The setup token is not valid" })
+    .waitFor()
+
+  await setupToken.fill(token)
+  await page.getByRole("button", { name: "Prepare database" }).click()
+  await page.getByRole("heading", { name: "Choose authentication" }).waitFor()
+  assert.equal(new URL(page.url()).pathname, "/setup")
+  await scan(page, "Authentication setup")
+
+  const mode = page.getByRole("combobox", { name: "Authentication method" })
+  await mode.click()
+  await page.getByRole("option", { name: "Laravel email and password" }).click()
+  const adminEmail = page.getByLabel("New admin email")
+  await adminEmail.waitFor()
+  await mode.click()
+  await page.getByRole("option", { name: "No authentication" }).click()
+  await adminEmail.waitFor({ state: "hidden" })
+
+  await setupToken.fill(token)
+  await page.getByRole("button", { name: "Finish setup" }).click()
+  await page.waitForURL(`${url}/`)
+  assert.equal((await page.request.get(`${url}/setup`)).status(), 404)
+  console.info("Fresh database installed from the browser")
+}
+
+const [url, trace, setupToken] = process.argv.slice(2)
+
+assert.ok(
+  url && trace,
+  "Usage: node tests/accessibility.ts <url> <trace.zip> [disposable-setup-token]",
+)
 
 const browser = await chromium.launch()
 
@@ -36,6 +75,9 @@ try {
 
   try {
     const page = await context.newPage()
+
+    if (setupToken) await install(page, url, setupToken)
+
     const response = await page.goto(url)
     assert.ok(response?.ok(), `Could not open ${url}`)
 

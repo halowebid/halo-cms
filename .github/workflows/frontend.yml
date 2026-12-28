@@ -52,7 +52,7 @@ jobs:
       - name: Install Chromium headless shell
         run: pnpm exec playwright install --with-deps --only-shell chromium
 
-      - name: Check guest page and menu accessibility
+      - name: Check installation and guest accessibility
         shell: bash
         timeout-minutes: 3
         env:
@@ -60,8 +60,8 @@ jobs:
           APP_ENV: local
           APP_URL: http://127.0.0.1:8000
           AUTH_MODE: "off"
-          SESSION_DRIVER: memory
-          CACHE_STORE: memory
+          SESSION_DRIVER: database
+          CACHE_STORE: database
           INERTIA_SSR: "true"
           PUBLIC_ANALYTICS_ENABLED: "false"
         run: |
@@ -70,18 +70,12 @@ jobs:
           app=(--network host -e APP_KEY -e APP_ENV -e APP_URL -e AUTH_MODE -e SETUP_TOKEN
             -e SESSION_DRIVER -e CACHE_STORE -e INERTIA_SSR
             -e PUBLIC_ANALYTICS_ENABLED -e DATABASE_URL)
-          docker run --rm "${app[@]}" app:ci migrate --force
           docker run -d --name accessibility "${app[@]}" app:ci \
             serve --host 127.0.0.1 --port 8000
           trap 'docker logs accessibility; docker rm -f accessibility' EXIT
           timeout 30 bash -c 'until (echo > /dev/tcp/127.0.0.1/8000) 2>/dev/null; do sleep 1; done'
-          cookies="$RUNNER_TEMP/setup-cookies"
-          csrf=$(curl -fsS -c "$cookies" "$APP_URL/setup" | grep -oP 'name="_token" value="\K[^"]+')
-          test "$(curl -fsS -o /dev/null -w '%{http_code}' -b "$cookies" \
-            --data-urlencode "_token=$csrf" --data-urlencode "setup_token=$SETUP_TOKEN" \
-            --data mode=off "$APP_URL/setup")" = 303
           printf '## Accessibility\n\n' >> "$GITHUB_STEP_SUMMARY"
-          node tests/accessibility.ts "$APP_URL" "$RUNNER_TEMP/accessibility.zip" \
+          node tests/accessibility.ts "$APP_URL" "$RUNNER_TEMP/accessibility.zip" "$SETUP_TOKEN" \
             2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Save accessibility trace on failure

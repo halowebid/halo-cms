@@ -111,7 +111,7 @@ func Login(r *web.Request) *web.Response {
 		return private(web.Redirect("/account"))
 	}
 	if installation(r).AuthMode == models.AuthLaravel {
-		return private(web.View("password-login", nil))
+		return private(inertia.Render("password-login"))
 	}
 	settings := laravel.ServicesOf[*Settings](r)
 	if _, ok := settings.oauthConfig(); !ok {
@@ -253,7 +253,11 @@ func begin(r *web.Request, settings *Settings, destination, setupProof string) *
 		options = append(options, oauth2.SetAuthURLParam("prompt", "none"))
 	}
 	r.Session().Put(pendingKey, pendingLogin{State: state, Nonce: nonce, Verifier: verifier, Return: destination, SetupProof: setupProof, ExpiresAt: time.Now().Add(loginLifetime)})
-	response := web.Redirect(config.AuthCodeURL(state, options...))
+	location := config.AuthCodeURL(state, options...)
+	if r.Header.Get("X-Inertia") != "" {
+		return private(inertia.Location(location))
+	}
+	response := web.Redirect(location)
 	if destination != "" || setupProof != "" {
 		response.WithStatus(http.StatusSeeOther)
 	}

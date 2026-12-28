@@ -17,7 +17,7 @@ func TestInstallationRequiresOperatorAndCanOnlyFinishOnce(t *testing.T) {
 	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken}))
 	client.Get("/").AssertRedirect("/setup")
 	client.Get("/account").AssertRedirect("/setup")
-	client.Get("/setup").AssertOK().AssertSee("Set up halo-cms").AssertHeader("Cache-Control", "no-store")
+	client.Get("/setup").AssertOK().AssertInertia("setup").AssertProp("step", "authentication").AssertHeader("Cache-Control", "no-store")
 	client.Post("/setup", url.Values{"setup_token": {"wrong"}, "mode": {"off"}}).AssertStatus(403)
 	client.AssertDatabaseMissing("cms_installation", db.Values{"id": "cms"})
 	client.Post("/setup", url.Values{"setup_token": {setupToken}, "mode": {"off"}}).AssertRedirect("/")
@@ -38,16 +38,19 @@ func TestInstallationUpgradePreservesUsersAndOnlyNewAdminCanSignIn(t *testing.T)
 		"setup_token": {setupToken}, "mode": {"on"}, "name": {"CMS Admin"},
 		"email": {"legacy@example.com"}, "password": {"sufficiently long password"},
 	}
-	client.From("/setup").Post("/setup", form).AssertRedirectBackWithErrors("email").AssertSessionMissingInput("setup_token")
+	client.Post("/setup", form).AssertRedirect("/setup").AssertInvalid("email").AssertSessionMissingInput("setup_token")
 	client.AssertDatabaseMissing("cms_installation", db.Values{"id": "cms"})
 	form.Set("email", "admin@example.com")
 	client.Post("/setup", form).AssertRedirect("/auth/login")
 	client.AssertDatabaseHas("users", db.Values{"email": "Legacy@example.com", "name": "Legacy"})
 	client.AssertDatabaseMissing("users", db.Values{"email": "admin@example.com", "password": "sufficiently long password"})
 	client.Get("/account").AssertRedirect("/auth/login")
-	client.From("/auth/login").Post("/auth/login", url.Values{
+	client.Post("/auth/login", url.Values{
 		"email": {"legacy@example.com"}, "password": {"legacy password"},
-	}).AssertRedirectBackWithErrors("email")
+	}).AssertRedirect("/auth/login").AssertInvalid("email")
+	client.Post("/auth/login", url.Values{
+		"email": {"admin@example.com"}, "password": {"incorrect password"},
+	}).AssertRedirect("/auth/login").AssertInvalid("email").AssertSessionMissingInput("password")
 	client.Post("/auth/login", url.Values{
 		"email": {"admin@example.com"}, "password": {"sufficiently long password"},
 	}).AssertRedirect("/account")
@@ -62,8 +65,8 @@ func TestOIDCSetupDoesNotInstallBeforeVerification(t *testing.T) {
 		"AUTH_MODE": "true", "OIDC_CLIENTS_CLIENT_ID": "cms-test-client",
 		"OIDC_CLIENTS_CLIENT_SECRET": "test-client-secret",
 	}))
-	response := client.Post("/setup", url.Values{"setup_token": {setupToken}, "mode": {"oidc"}}).AssertStatus(303)
-	redirect, err := url.Parse(response.Header.Get("Location"))
+	response := client.WithHeader("X-Inertia", "true").Post("/setup", url.Values{"setup_token": {setupToken}, "mode": {"oidc"}}).AssertStatus(409)
+	redirect, err := url.Parse(response.Header.Get("X-Inertia-Location"))
 	if err != nil || redirect.Host != "accounts.yopem.com" || redirect.Query().Get("state") == "" {
 		t.Fatalf("expected an Accounts authorization redirect: %v", err)
 	}

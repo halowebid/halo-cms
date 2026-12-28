@@ -35,7 +35,7 @@ export function Account({ account, profile }: Props) {
             </h1>
           }
         />
-        <Text>Signed in with Accounts.</Text>
+        <Text>You are signed in.</Text>
         <Text tone="muted">Account ID: {account.subject}</Text>
       </Box>
     </>

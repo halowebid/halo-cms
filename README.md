@@ -49,8 +49,7 @@ default database is PostgreSQL. The app also supports MySQL and SQLite.
    to the output of `openssl rand -hex 32`.
 2. Run `vp install --frozen-lockfile` and `pnpm exec lefthook install`.
 3. Run `go run . key:generate` to set a local app key.
-4. Run `go run . migrate` against the local database.
-5. Run `vp run dev`. Open <http://localhost:8000/setup>. To use a different
+4. Run `vp run dev`. Open <http://localhost:8000/setup>. To use a different
    port, set `APP_PORT` in `.env`.
 
 ### Docker Setup
@@ -62,7 +61,6 @@ for its own database. Check the project and database before migration.
 ```sh
 docker compose build app
 docker compose up -d --wait db
-docker compose run --rm --no-deps app migrate
 docker compose up -d --wait app
 ```
 
@@ -92,9 +90,14 @@ Set `DATABASE_URL` before you start Laravel:
 | SQLite | `sqlite:storage/database.sqlite` |
 
 Create the PostgreSQL or MySQL database first. For SQLite, keep the database
-file in a writable, durable directory. Run `go run . migrate` before setup.
+file in a writable, durable directory. Setup does not create a PostgreSQL or
+MySQL database or change its credentials. The database user must be able to
+create tables.
 
-Open `/setup` and enter `SETUP_TOKEN`. `AUTH_MODE` selects the initial option.
+Open `/setup` at the configured `APP_URL`. Enter `SETUP_TOKEN` to prepare
+the database. The wizard runs only pending migrations and will not prepare
+an unrecognized database with existing tables. Enter the token again, then
+choose authentication. `AUTH_MODE` selects the initial option.
 The wizard saves the final choice in the database. After setup, changing
 `AUTH_MODE` does not change the installed mode.
 
@@ -112,9 +115,11 @@ run again while the installation record exists.
 
 ### Upgrade an existing install
 
-Back up the database, set a new `SETUP_TOKEN`, and run the forward migration
-before serving the new release. The CMS enters maintenance mode until an
-operator completes `/setup`. Existing users and content are not changed.
+Back up the database and set a new `SETUP_TOKEN` before updating an older
+installation without an installation record. Open `/setup`, confirm the
+backup, and apply the pending migrations. The CMS stays locked until you
+complete setup. Existing users and content are not changed. Operators can
+also apply reviewed migrations with `go run . migrate`.
 For Laravel login, use an email not already in `users`. To keep Accounts,
 select OIDC and sign in with the intended admin identity. Legacy
 `AUTH_MODE=true` selects OIDC in the wizard; use `oidc` in new configuration.

@@ -31,17 +31,18 @@ func PasswordLogin(r *web.Request) *web.Response {
 	}
 	input, err := r.Validate[passwordForm]()
 	if err != nil {
-		return web.Fail(err)
+		return installationFormError(r, "/auth/login", err)
 	}
 	admin, err := model.Find[models.User](r, *installed.AdminUserID)
 	if err != nil {
 		return private(web.Abort(http.StatusServiceUnavailable))
 	}
 	if input.Email != admin.Email {
-		return web.Invalid("email", "The email or password is incorrect.")
+		return private(web.Redirect("/auth/login").WithStatus(http.StatusSeeOther).
+			WithError("email", "The email or password is incorrect."))
 	}
 	if err := auth.Attempt(r, input.Email, input.Password, false); err != nil {
-		return web.Fail(err)
+		return installationFormError(r, "/auth/login", err)
 	}
 	return private(web.Redirect("/account").WithStatus(http.StatusSeeOther))
 }

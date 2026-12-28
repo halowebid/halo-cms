@@ -10,6 +10,7 @@ import (
 	"github.com/halowebid/halo-cms/handlers/siteindex"
 	"github.com/halowebid/halo-cms/handlers/welcome"
 	"go.laravel.com/config"
+	"go.laravel.com/inertia"
 	"go.laravel.com/middleware"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
@@ -32,6 +33,9 @@ func Web(route *routing.Router, _ *config.Config) {
 }
 
 func Bare(route *routing.Router, _ *config.Config) {
+	databaseSetup := route.Middleware(inertia.Middleware{EncryptHistory: true})
+	databaseSetup.Get("/setup/database", accounts.ShowSetupDatabase)
+	databaseSetup.Post("/setup/database", accounts.PrepareSetupDatabase)
 	route.Get("/ready", readiness.Show)
 	route.Get("/sw.js", serviceworker.Show)
 	route.Get("/robots.txt", siteindex.Robots)

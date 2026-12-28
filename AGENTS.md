@@ -544,7 +544,9 @@ Page response:     Laravel handler → Inertia props → React page
 `AUTH_MODE` is application configuration. It selects the initial setup option.
 Save the installed mode and first admin in the database. Set `DATABASE_URL`
 before startup. Require a one-time setup token and block CMS access until
-setup is complete. Keep existing records during an upgrade.
+setup is complete. Apply only pending migrations to an empty or recognized
+Halo CMS database. Require backup confirmation before a browser upgrade.
+Keep existing records during an upgrade.
 
 | `AUTH_MODE` | Behavior |
 | --- | --- |
