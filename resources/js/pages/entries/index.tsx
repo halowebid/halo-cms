@@ -2,12 +2,12 @@ import { Form, Link } from "@inertiajs/react"
 
 import type { Entry, PostType } from "@/types/content"
 
-import { ContentPage } from "@/components/content-page"
 import { InstallationField } from "@/components/installation-layout"
 import { Button } from "@/components/ui/button"
 import { HStack } from "@/components/ui/hstack"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
+import { Workspace } from "@/layouts/workspace"
 
 export function EntriesIndex({
   postType,
@@ -29,7 +29,7 @@ export function EntriesIndex({
   }
 
   return (
-    <ContentPage title={postType.plural}>
+    <Workspace title={postType.plural}>
       <HStack>
         <Button
           render={<Link href="/dashboard/post-types" />}
@@ -85,7 +85,7 @@ export function EntriesIndex({
           </Button>
         )}
       </HStack>
-    </ContentPage>
+    </Workspace>
   )
 }
 

@@ -4,7 +4,7 @@ import { useState } from "react"
 
 import type { Entry, Field, FieldValue, PostType } from "@/types/content"
 
-import { ContentPage, FormErrors } from "@/components/content-page"
+import { FormErrors } from "@/components/content-page"
 import { FieldControl } from "@/components/fields/field-control"
 import { Button } from "@/components/ui/button"
 import { HStack } from "@/components/ui/hstack"
@@ -12,6 +12,7 @@ import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { UnsavedChanges } from "@/components/unsaved-changes"
 import { useEventCallback } from "@/hooks/use-event-callback"
+import { Workspace } from "@/layouts/workspace"
 
 export function EntryEditor({
   postType,
@@ -41,7 +42,7 @@ export function EntryEditor({
 
   return (
     <UnsavedChanges dirty={dirty}>
-      <ContentPage
+      <Workspace
         title={entry ? `Edit ${postType.label}` : `New ${postType.label}`}
       >
         <Button render={<Link href={base} />} variant="outline">
@@ -117,7 +118,7 @@ export function EntryEditor({
             />
           </HStack>
         )}
-      </ContentPage>
+      </Workspace>
     </UnsavedChanges>
   )
 }

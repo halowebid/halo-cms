@@ -2,14 +2,14 @@ import { Link } from "@inertiajs/react"
 
 import type { PostType } from "@/types/content"
 
-import { ContentPage } from "@/components/content-page"
 import { Button } from "@/components/ui/button"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
+import { Workspace } from "@/layouts/workspace"
 
 export function PostTypesIndex({ types }: { types: PostType[] }) {
   return (
-    <ContentPage title="Post types">
+    <Workspace title="Post types">
       <Button render={<Link href="/dashboard/post-types/create" />}>
         New post type
       </Button>
@@ -41,7 +41,7 @@ export function PostTypesIndex({ types }: { types: PostType[] }) {
           ))}
         </Stack>
       )}
-    </ContentPage>
+    </Workspace>
   )
 }
 
