@@ -1,0 +1,55 @@
+package accounts
+
+import (
+	"net/http"
+
+	"github.com/halowebid/halo-cms/models"
+	"go.laravel.com"
+	"go.laravel.com/config"
+	"go.laravel.com/inertia"
+	"go.laravel.com/web"
+)
+
+func RequireAdmin(r *web.Request, next web.Next) *web.Response {
+	if installation(r).AuthMode == models.AuthOff {
+		return private(web.Abort(http.StatusForbidden))
+	}
+	return Require(r, func(r *web.Request) *web.Response {
+		subject, _, _ := currentIdentity(r)
+		installed := installation(r)
+		if installed.AuthMode == models.AuthLaravel && installed.AdminUserID != nil && subject == *installed.AdminUserID ||
+			installed.AuthMode == models.AuthOIDC && installed.OIDCSubject != nil && subject == *installed.OIDCSubject {
+			return private(next(r))
+		}
+		return private(web.Abort(http.StatusForbidden))
+	})
+}
+
+func ShowSiteSettings(r *web.Request) *web.Response {
+	if installation(r).AuthMode == models.AuthOff {
+		return private(inertia.Render("dashboard", inertia.Props{"section": "settings"}))
+	}
+	return RequireAdmin(r, func(r *web.Request) *web.Response {
+		site := installation(r).Settings()
+		if site.Name == "" {
+			site = models.SiteSettings{Name: config.From(r).App.Name, Language: "en", Timezone: "UTC"}
+		}
+		status, _ := r.Session().Value[string]("site_settings_status")
+		return private(inertia.Render("dashboard", inertia.Props{
+			"section": "settings", "site": site, "appURL": laravel.ServicesOf[*Settings](r).appURL, "siteStatus": status,
+		}))
+	})
+}
+
+func UpdateSiteSettings(r *web.Request) *web.Response {
+	const path = "/dashboard/settings"
+	input, err := r.Validate[siteForm]()
+	if err != nil {
+		return installationFormError(r, path, err)
+	}
+	if err := (models.SiteSettings(input)).Update(r); err != nil {
+		return web.Fail(err)
+	}
+	r.Session().Flash("site_settings_status", "Site settings saved.")
+	return private(web.Redirect(path).WithStatus(http.StatusSeeOther))
+}

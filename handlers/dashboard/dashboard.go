@@ -8,8 +8,6 @@ import (
 func Show(r *web.Request) *web.Response {
 	section := "overview"
 	switch r.URL.Path {
-	case "/dashboard/settings":
-		section = "settings"
 	case "/dashboard/users":
 		section = "users"
 	}

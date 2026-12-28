@@ -1,6 +1,10 @@
 import { Head, Link } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 
+import {
+  SiteSettingsForm,
+  type SiteSettings,
+} from "@/components/site-settings-form"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Heading } from "@/components/ui/heading"
@@ -35,9 +39,19 @@ interface DashboardProps {
   section: Section
   name: string
   menuSignedIn: boolean
+  appURL?: string
+  site?: SiteSettings
+  siteStatus?: string
 }
 
-export function Dashboard({ section, name, menuSignedIn }: DashboardProps) {
+export function Dashboard({
+  section,
+  name,
+  menuSignedIn,
+  appURL,
+  site,
+  siteStatus,
+}: DashboardProps) {
   const active = sections[section]
 
   return (
@@ -92,7 +106,15 @@ export function Dashboard({ section, name, menuSignedIn }: DashboardProps) {
                   </h1>
                 }
               />
-              <Text tone="muted">{active.description}</Text>
+              {section === "settings" && site && appURL ? (
+                <SiteSettingsForm
+                  appURL={appURL}
+                  site={site}
+                  status={siteStatus}
+                />
+              ) : (
+                <Text tone="muted">{active.description}</Text>
+              )}
             </Stack>
           </Box>
         </Box>

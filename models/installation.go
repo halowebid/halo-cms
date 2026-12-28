@@ -73,6 +73,15 @@ func (i Installation) Settings() SiteSettings {
 	return site
 }
 
+func (site SiteSettings) Update(ctx context.Context) error {
+	encoded, err := json.Marshal(site)
+	if err != nil {
+		return err
+	}
+	_, err = db.Table("cms_installation").WhereEq("id", installationID).Update(ctx, db.Values{"site_settings": string(encoded)})
+	return err
+}
+
 func (i Installation) Save(ctx context.Context, site ...SiteSettings) error {
 	values := db.Values{
 		"id": installationID, "auth_mode": i.AuthMode,
