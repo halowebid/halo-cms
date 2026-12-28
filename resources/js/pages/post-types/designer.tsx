@@ -1,17 +1,19 @@
 import type { ChangeEvent } from "react"
 
 import { Form, Link } from "@inertiajs/react"
+import * as stylex from "@stylexjs/stylex"
 import { nanoid } from "nanoid"
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import type { Field, FieldKind, PostType } from "@/types/content"
 
-import { ContentPage, FormErrors } from "@/components/content-page"
+import { FormErrors } from "@/components/content-page"
 import { FieldControl } from "@/components/fields/field-control"
 import { InstallationField } from "@/components/installation-layout"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Heading } from "@/components/ui/heading"
 import { HStack } from "@/components/ui/hstack"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -26,8 +28,34 @@ import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { UnsavedChanges } from "@/components/unsaved-changes"
 import { useEventCallback } from "@/hooks/use-event-callback"
+import { Workspace } from "@/layouts/workspace"
+import { tokens } from "@/styles/tokens.stylex"
 
-const kinds: FieldKind[] = ["text", "textarea", "boolean", "integer"]
+const kinds: { value: FieldKind; label: string }[] = [
+  { value: "text", label: "Short text" },
+  { value: "textarea", label: "Long text" },
+  { value: "boolean", label: "Yes or no" },
+  { value: "integer", label: "Whole number" },
+]
+
+function suggestKey(label: string) {
+  return label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .replace(/^[^a-z]+/, "")
+    .slice(0, 64)
+}
+
+function suggestPlural(label: string) {
+  if (!label) return ""
+
+  if (/[^aeiou]y$/i.test(label)) return `${label.slice(0, -1)}ies`
+
+  if (/(s|x|z|ch|sh)$/i.test(label)) return `${label}es`
+
+  return `${label}s`
+}
 
 interface DesignerField {
   localId: string
@@ -36,8 +64,18 @@ interface DesignerField {
 
 export function PostTypeDesigner({ postType }: { postType?: PostType }) {
   const [fields, setFields] = useState<DesignerField[]>(() =>
-    (postType?.fields ?? []).map((field) => ({ localId: field.id, field })),
+    (
+      postType?.fields ?? [
+        { id: "", key: "title", label: "Title", kind: "text", required: false },
+      ]
+    ).map((field) => ({ localId: field.id || "initial-title", field })),
   )
+
+  const [label, setLabel] = useState(postType?.label ?? "")
+  const [plural, setPlural] = useState(postType?.plural ?? "")
+  const [key, setKey] = useState(postType?.key ?? "")
+  const pluralEdited = useRef(Boolean(postType))
+  const keyEdited = useRef(Boolean(postType))
 
   const [kind, setKind] = useState<PostType["kind"]>(
     postType?.kind ?? "collection",
@@ -48,6 +86,29 @@ export function PostTypeDesigner({ postType }: { postType?: PostType }) {
   const saved = useEventCallback(() => setDirty(false))
   const [announcement, setAnnouncement] = useState("")
   const base = "/dashboard/post-types"
+
+  const changeLabel = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const value = event.target.value
+      setLabel(value)
+
+      if (!pluralEdited.current) setPlural(suggestPlural(value))
+
+      if (!keyEdited.current) setKey(suggestKey(value))
+    },
+  )
+
+  const changePlural = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      pluralEdited.current = true
+      setPlural(event.target.value)
+    },
+  )
+
+  const changeKey = useEventCallback((event: ChangeEvent<HTMLInputElement>) => {
+    keyEdited.current = true
+    setKey(event.target.value)
+  })
 
   const changeKind = useEventCallback((value: PostType["kind"] | null) => {
     if (value !== null) {
@@ -104,9 +165,7 @@ export function PostTypeDesigner({ postType }: { postType?: PostType }) {
 
   return (
     <UnsavedChanges dirty={dirty}>
-      <ContentPage
-        title={postType ? `Edit ${postType.label}` : "New post type"}
-      >
+      <Workspace title={postType ? `Edit ${postType.label}` : "New post type"}>
         <Button render={<Link href={base} />} variant="outline">
           All post types
         </Button>
@@ -119,36 +178,58 @@ export function PostTypeDesigner({ postType }: { postType?: PostType }) {
           {({ errors, processing }) => (
             <Stack>
               <FormErrors errors={errors} />
-              <InstallationField
-                label="Label"
-                name="label"
-                defaultValue={postType?.label ?? ""}
-                required
-              />
-              <InstallationField
-                label="Plural label"
-                name="plural"
-                defaultValue={postType?.plural ?? ""}
-                required
-              />
-              <InstallationField
-                label="Key"
-                name="key"
-                defaultValue={postType?.key ?? ""}
-                required
-              />
-              <Stack>
-                <Label htmlFor="type-kind">Type</Label>
-                <Select value={kind} onValueChange={changeKind}>
-                  <SelectTrigger id="type-kind">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectPopup>
-                    <SelectItem value="collection">Collection</SelectItem>
-                    <SelectItem value="singleton">Singleton</SelectItem>
-                  </SelectPopup>
-                </Select>
-              </Stack>
+              <Box render={<section {...stylex.props(styles.panel)} />}>
+                <Stack>
+                  <Heading render={<h2>1. Name your post type</h2>} />
+                  <Text tone="muted">
+                    For example, use “Article” for a collection of articles. The
+                    key is used to identify this type.
+                  </Text>
+                  <InstallationField
+                    label="Singular name"
+                    name="label"
+                    value={label}
+                    onChange={changeLabel}
+                    required
+                  />
+                  <InstallationField
+                    label="Plural label"
+                    name="plural"
+                    value={plural}
+                    onChange={changePlural}
+                    required
+                  />
+                  <InstallationField
+                    label="Key"
+                    name="key"
+                    value={key}
+                    onChange={changeKey}
+                    disabled={Boolean(postType)}
+                    required
+                  />
+                  <Stack>
+                    <Label htmlFor="type-kind">Type</Label>
+                    <Select
+                      value={kind}
+                      onValueChange={changeKind}
+                      disabled={Boolean(postType)}
+                    >
+                      <SelectTrigger id="type-kind">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectPopup>
+                        <SelectItem value="collection">Collection</SelectItem>
+                        <SelectItem value="singleton">Singleton</SelectItem>
+                      </SelectPopup>
+                    </Select>
+                  </Stack>
+                  <Text tone="muted">
+                    Collection: many entries. Singleton: one entry. The key and
+                    type cannot change after the first save.
+                  </Text>
+                </Stack>
+              </Box>
+              {postType && <input type="hidden" name="key" value={key} />}
               <input type="hidden" name="kind" value={kind} />
               <input
                 type="hidden"
@@ -165,32 +246,57 @@ export function PostTypeDesigner({ postType }: { postType?: PostType }) {
                 name="fieldsJson"
                 value={JSON.stringify(fields.map((item) => item.field))}
               />
-              <Text variant="label">Fields</Text>
-              <Box aria-live="polite">{announcement}</Box>
-              {fields.map((item, index) => (
-                <DesignerFieldRow
-                  key={item.localId}
-                  item={item}
-                  index={index}
-                  count={fields.length}
-                  onUpdate={updateField}
-                  onMove={moveField}
-                  onRemove={removeField}
-                />
-              ))}
-              <Button variant="outline" onClick={addField}>
-                Add field
-              </Button>
-              <Text variant="label">Preview</Text>
-              {fields.map((item) => (
-                <FieldControl
-                  key={item.localId}
-                  field={item.field}
-                  controlId={`preview-${item.localId}`}
-                  value={undefined}
-                  preview
-                />
-              ))}
+              <Box render={<section {...stylex.props(styles.panel)} />}>
+                <Stack>
+                  <Heading render={<h2>2. Build your entry form</h2>} />
+                  <Text tone="muted">
+                    Add fields in the order editors should see them. Edit a
+                    field key to stop automatic suggestions.
+                  </Text>
+                  <Box aria-live="polite">{announcement}</Box>
+                  {fields.map((item, index) => (
+                    <DesignerFieldRow
+                      key={item.localId}
+                      item={item}
+                      index={index}
+                      count={fields.length}
+                      onUpdate={updateField}
+                      onMove={moveField}
+                      onRemove={removeField}
+                    />
+                  ))}
+                  <Button variant="outline" onClick={addField}>
+                    Add field
+                  </Button>
+                </Stack>
+              </Box>
+              <Box render={<section {...stylex.props(styles.panel)} />}>
+                <Stack>
+                  <Heading render={<h2>3. Preview the form</h2>} />
+                  <Text tone="muted">
+                    This is how your fields will appear to editors.
+                  </Text>
+                  {fields.length === 0 && (
+                    <Text tone="muted">
+                      Add a field above to see a preview.
+                    </Text>
+                  )}
+                  {fields.map((item) => (
+                    <FieldControl
+                      key={item.localId}
+                      field={item.field}
+                      controlId={`preview-${item.localId}`}
+                      value={undefined}
+                      preview
+                    />
+                  ))}
+                </Stack>
+              </Box>
+              <Text tone="muted">
+                Saving stores a definition. Activate the saved definition
+                separately to use it for draft edits. Neither step publishes
+                content.
+              </Text>
               <Button type="submit" disabled={processing}>
                 Save definition
               </Button>
@@ -212,9 +318,10 @@ export function PostTypeDesigner({ postType }: { postType?: PostType }) {
                   name="activeId"
                   value={postType.activeId}
                 />
+                <Heading render={<h2>Activate saved definition</h2>} />
                 <Text>
-                  Activation changes the form used for new draft edits. It does
-                  not publish content.
+                  Activation changes the form used for draft edits. It does not
+                  publish content. Save your changes before activating.
                 </Text>
                 <Button
                   type="submit"
@@ -238,7 +345,7 @@ export function PostTypeDesigner({ postType }: { postType?: PostType }) {
             Open workspace
           </Button>
         )}
-      </ContentPage>
+      </Workspace>
     </UnsavedChanges>
   )
 }
@@ -259,14 +366,19 @@ export function DesignerFieldRow({
   onRemove: (id: string) => void
 }) {
   const { field, localId } = item
+  const [keyEdited, setKeyEdited] = useState(Boolean(field.id))
 
   const changeLabel = useEventCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
-      onUpdate(localId, { label: event.target.value })
+      onUpdate(localId, {
+        label: event.target.value,
+        ...(!keyEdited && { key: suggestKey(event.target.value) }),
+      })
     },
   )
 
   const changeKey = useEventCallback((event: ChangeEvent<HTMLInputElement>) => {
+    setKeyEdited(true)
     onUpdate(localId, { key: event.target.value })
   })
 
@@ -291,68 +403,102 @@ export function DesignerFieldRow({
   })
 
   return (
-    <Stack>
-      <Text>Field {index + 1}</Text>
-      <Stack>
-        <Label htmlFor={`field-label-${localId}`}>Field label</Label>
-        <Input
-          id={`field-label-${localId}`}
-          value={field.label}
-          onChange={changeLabel}
+    <Box
+      render={
+        <section
+          {...stylex.props(styles.field)}
+          aria-label={`Field ${index + 1}: ${field.label || "Untitled"}`}
         />
-      </Stack>
+      }
+    >
       <Stack>
-        <Label htmlFor={`field-key-${localId}`}>Field key</Label>
-        <Input
-          id={`field-key-${localId}`}
-          value={field.key}
-          onChange={changeKey}
+        <Heading
+          render={
+            <h3>
+              {index + 1}. {field.label || "Untitled field"}
+            </h3>
+          }
         />
+        <Stack>
+          <Label htmlFor={`field-label-${localId}`}>Field label</Label>
+          <Input
+            id={`field-label-${localId}`}
+            value={field.label}
+            onChange={changeLabel}
+          />
+        </Stack>
+        <Stack>
+          <Label htmlFor={`field-key-${localId}`}>Field key</Label>
+          <Input
+            id={`field-key-${localId}`}
+            value={field.key}
+            onChange={changeKey}
+          />
+        </Stack>
+        <Stack>
+          <Label htmlFor={`field-kind-${localId}`}>Field type</Label>
+          <Select value={field.kind} onValueChange={changeKind}>
+            <SelectTrigger id={`field-kind-${localId}`}>
+              <SelectValue>
+                {kinds.find((kind) => kind.value === field.kind)?.label}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              {kinds.map((kind) => (
+                <SelectItem key={kind.value} value={kind.value}>
+                  {kind.label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        </Stack>
+        <HStack>
+          <Checkbox
+            id={`required-${localId}`}
+            checked={field.required}
+            onCheckedChange={changeRequired}
+          />
+          <Label htmlFor={`required-${localId}`}>Required</Label>
+        </HStack>
+        <HStack>
+          <Button
+            id={`move-${localId}--1`}
+            disabled={index === 0}
+            onClick={moveUp}
+            variant="outline"
+          >
+            Move up
+          </Button>
+          <Button
+            id={`move-${localId}-1`}
+            disabled={index === count - 1}
+            onClick={moveDown}
+            variant="outline"
+          >
+            Move down
+          </Button>
+          <Button onClick={remove} variant="destructive-outline">
+            Remove
+          </Button>
+        </HStack>
       </Stack>
-      <Stack>
-        <Label htmlFor={`field-kind-${localId}`}>Field type</Label>
-        <Select value={field.kind} onValueChange={changeKind}>
-          <SelectTrigger id={`field-kind-${localId}`}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            {kinds.map((kind) => (
-              <SelectItem key={kind} value={kind}>
-                {kind}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      </Stack>
-      <HStack>
-        <Checkbox
-          id={`required-${localId}`}
-          checked={field.required}
-          onCheckedChange={changeRequired}
-        />
-        <Label htmlFor={`required-${localId}`}>Required</Label>
-      </HStack>
-      <HStack>
-        <Button
-          id={`move-${localId}--1`}
-          disabled={index === 0}
-          onClick={moveUp}
-          variant="outline"
-        >
-          Move up
-        </Button>
-        <Button
-          id={`move-${localId}-1`}
-          disabled={index === count - 1}
-          onClick={moveDown}
-          variant="outline"
-        >
-          Move down
-        </Button>
-        <Button onClick={remove} variant="destructive-outline">
-          Remove
-        </Button>
-      </HStack>
-    </Stack>
+    </Box>
   )
 }
+
+const styles = stylex.create({
+  panel: {
+    borderColor: tokens["--border"],
+    borderStyle: "solid",
+    borderWidth: 1,
+    borderRadius: tokens["--radius"],
+    padding: "1.5rem",
+  },
+  field: {
+    borderColor: tokens["--border"],
+    borderStyle: "solid",
+    borderWidth: 1,
+    borderRadius: tokens["--radius"],
+    padding: "1rem",
+  },
+})
