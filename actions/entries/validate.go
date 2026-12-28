@@ -918,6 +918,8 @@ func validateFieldValue(field models.Field, raw json.RawMessage) (json.RawMessag
 			return nil, fmt.Sprintf("Select a valid %s.", singleLabel)
 		}
 		return raw, ""
+	case "richtext":
+		return validateRichTextValue(field, raw)
 	default:
 		return nil, "Unsupported field kind."
 	}
@@ -1144,6 +1146,8 @@ func isEmptyFieldValue(field models.Field, raw json.RawMessage) bool {
 		}
 		var id string
 		return json.Unmarshal(raw, &id) != nil || strings.TrimSpace(id) == ""
+	case "richtext":
+		return isRichTextEmpty(raw)
 	case "group":
 		var obj map[string]json.RawMessage
 		return json.Unmarshal(raw, &obj) != nil || len(obj) == 0

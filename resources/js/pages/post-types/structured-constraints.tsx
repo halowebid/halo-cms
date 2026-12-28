@@ -514,6 +514,44 @@ export function MediaConstraints({
   )
 }
 
+export function RichTextConstraints({ localId, constraints, onPatch }: Props) {
+  const preset = constraints.editorPreset ?? "article"
+
+  const changePreset = useEventCallback((value: string | null) => {
+    if (value === "compact" || value === "article" || value === "page") {
+      onPatch({ editorPreset: value })
+    }
+  })
+
+  return (
+    <Stack>
+      <Label htmlFor={`rt-preset-${localId}`}>Editor preset</Label>
+      <Select value={preset} onValueChange={changePreset}>
+        <SelectTrigger id={`rt-preset-${localId}`}>
+          <SelectValue>
+            {preset === "compact"
+              ? "Compact (paragraphs, inline marks, links)"
+              : preset === "page"
+                ? "Page (article + dividers and full structure)"
+                : "Article (headings, lists, quotes, code, tables, images)"}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectPopup>
+          <SelectItem value="compact">
+            Compact (paragraphs, inline marks, links)
+          </SelectItem>
+          <SelectItem value="article">
+            Article (headings, lists, quotes, code, tables, images)
+          </SelectItem>
+          <SelectItem value="page">
+            Page (article + dividers and full structure)
+          </SelectItem>
+        </SelectPopup>
+      </Select>
+    </Stack>
+  )
+}
+
 const styles = stylex.create({
   grid: {
     display: "grid",

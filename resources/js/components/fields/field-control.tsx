@@ -37,6 +37,7 @@ import {
   MapFieldInput,
   MeasurementFieldInput,
 } from "./extra-inputs"
+import { RichTextFieldInput } from "./lexical-editor"
 import { MediaFieldInput } from "./media-input"
 import {
   FlexibleFieldInput,
@@ -435,6 +436,7 @@ const inputByKind: Record<FieldKind, ComponentType<InputProps>> = {
   computed: ComputedFieldInput,
   relation: RelationFieldInput,
   media: MediaFieldInput,
+  richtext: RichTextFieldInput,
   group: GroupInputAdapter,
   repeater: RepeaterInputAdapter,
   flexible: FlexibleInputAdapter,

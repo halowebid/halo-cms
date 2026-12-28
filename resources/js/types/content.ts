@@ -22,6 +22,7 @@ export type FieldKind =
   | "computed"
   | "relation"
   | "media"
+  | "richtext"
   | "group"
   | "repeater"
   | "flexible"
@@ -75,6 +76,7 @@ export interface FieldConstraints {
   targetTypeKey?: string
   cardinality?: "one" | "many"
   mediaKinds?: ("image" | "file")[]
+  editorPreset?: "compact" | "article" | "page"
   allowAlpha?: boolean
   palette?: string[]
   units?: string[]

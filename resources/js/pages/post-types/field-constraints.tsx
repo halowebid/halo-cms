@@ -33,6 +33,7 @@ import {
   JsonConstraints,
   MediaConstraints,
   RelationConstraints,
+  RichTextConstraints,
 } from "./structured-constraints"
 
 function cleanConstraints(
@@ -367,6 +368,16 @@ export function StructuredConstraintSection({
         field={field}
         constraints={constraints}
         locked={Boolean(activeField)}
+        onPatch={onPatch}
+      />
+    )
+
+  if (field.kind === "richtext")
+    return (
+      <RichTextConstraints
+        localId={localId}
+        field={field}
+        constraints={constraints}
         onPatch={onPatch}
       />
     )

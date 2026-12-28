@@ -161,6 +161,26 @@ func collectReferencesScope(
 					AssetID:  asset.ID,
 				})
 			}
+		case "richtext":
+			for pos, assetID := range collectRichTextAssetIDs(raw) {
+				asset, err := mediaactions.GetAsset(ctx, assetID)
+				if err == models.ErrNotFound {
+					fieldErrs.Add(path, "Embedded image asset was not found.")
+					break
+				}
+				if err != nil {
+					return err
+				}
+				if !asset.IsImage {
+					fieldErrs.Add(path, fmt.Sprintf("Embedded asset %q is not an image.", asset.Name))
+					break
+				}
+				*mediaRefs = append(*mediaRefs, mediaReferenceRecord{
+					FieldID:  field.ID,
+					Position: pos,
+					AssetID:  asset.ID,
+				})
+			}
 		case "group":
 			var nested map[string]json.RawMessage
 			if json.Unmarshal(raw, &nested) == nil && nested != nil {
@@ -251,7 +271,7 @@ func writeRevisionReferences(ctx context.Context, revisionID, sourceDocumentID s
 
 func hasMediaField(fields []models.Field) bool {
 	for _, field := range fields {
-		if field.Kind == "media" {
+		if field.Kind == "media" || (field.Kind == "richtext" && presetFor(field.Constraints) != "compact") {
 			return true
 		}
 		if hasMediaField(field.Fields) {

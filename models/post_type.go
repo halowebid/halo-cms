@@ -77,6 +77,7 @@ type Constraints struct {
 	TargetTypeKey  string        `json:"targetTypeKey,omitempty"`
 	Cardinality    string        `json:"cardinality,omitempty"`
 	MediaKinds     []string      `json:"mediaKinds,omitempty"`
+	EditorPreset   string        `json:"editorPreset,omitempty"`
 	AllowAlpha     bool          `json:"allowAlpha,omitempty"`
 	Palette        []string      `json:"palette,omitempty"`
 	Units          []string      `json:"units,omitempty"`

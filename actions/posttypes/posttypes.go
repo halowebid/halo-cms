@@ -214,7 +214,7 @@ func validateFieldList(list []models.Field, ids map[string]bool, depth int, hasL
 		switch field.Kind {
 		case "text", "textarea", "slug", "email", "url", "boolean", "integer", "decimal", "money",
 			"date", "time", "datetime", "select", "multiselect", "radio", "checkbox_group", "json",
-			"color", "map", "measurement", "computed", "relation", "media", "group", "repeater", "flexible":
+			"color", "map", "measurement", "computed", "relation", "media", "richtext", "group", "repeater", "flexible":
 		default:
 			return invalid("Unsupported field kind.")
 		}
@@ -688,6 +688,16 @@ func validateConstraints(field models.Field) error {
 		case "", "one", "many":
 		default:
 			return invalid("Cardinality must be one or many.")
+		}
+	}
+	if c.EditorPreset != "" {
+		if field.Kind != "richtext" {
+			return invalid("Editor preset is only valid on rich text fields.")
+		}
+		switch c.EditorPreset {
+		case "compact", "article", "page":
+		default:
+			return invalid("Editor preset must be compact, article, or page.")
 		}
 	}
 	if c.AllowAlpha || len(c.Palette) > 0 {
