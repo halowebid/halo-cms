@@ -46,6 +46,13 @@ func TestPostTypePrivateDraft(t *testing.T) {
 	}).AssertRedirect("/setup/complete")
 
 	definition := url.Values{"label": {"Property"}, "plural": {"Properties"}, "key": {"properties"}, "kind": {"collection"}, "fieldsJson": {`[{"id":"","key":"title","kind":"text","label":"Title","required":true},{"id":"","key":"featured","kind":"boolean","label":"Featured","required":false}]`}}
+	definition.Set("author", "other")
+	client.From(postTypesPath+"/create").Post(postTypesPath, definition).AssertInvalid("form")
+	definition.Del("author")
+	definition.Add("label", "Another label")
+	client.From(postTypesPath+"/create").Post(postTypesPath, definition).AssertInvalid("form")
+	definition.Set("label", "Property")
+	client.AssertDatabaseCount("post_types", 0)
 	client.Post(postTypesPath, definition).AssertValid().AssertInertia("post-types/edit")
 	var id string
 	client.Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
@@ -70,10 +77,16 @@ func TestPostTypePrivateDraft(t *testing.T) {
 	if len(pt.Fields) != 2 || pt.Fields[0].ID == "" || pt.Fields[1].ID == "" {
 		t.Fatal("missing field identities")
 	}
+	client.PostJSON(designer+"/activations", map[string]string{"candidateId": pt.CandidateID, "publish": "yes"}).AssertStatus(422).AssertInvalid("form")
+	client.Get(workspace).AssertStatus(404)
 	activate(pt)
 	client.Get(workspace + "/create").AssertInertia("entries/create")
 	title, featured := pt.Fields[0].ID, pt.Fields[1].ID
 	save := url.Values{"schemaRevision": {pt.CandidateID}, "operationId": {"createGardenHouse0001"}, "changesJson": {`{"` + title + `":"Garden House","` + featured + `":false}`}, "clearJson": {"[]"}}
+	save.Set("status", "published")
+	client.From(workspace+"/create").Post(workspace, save).AssertInvalid("form")
+	client.AssertDatabaseCount("documents", 0)
+	save.Del("status")
 	client.Post(workspace, save).AssertValid().AssertInertia("entries/edit")
 	client.Post(workspace, save).AssertValid().AssertInertia("entries/edit")
 	client.AssertDatabaseCount("content_revisions", 1)

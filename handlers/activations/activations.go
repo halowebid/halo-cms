@@ -7,6 +7,7 @@ import (
 	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/handlers/accounts"
 	"github.com/halowebid/halo-cms/models"
+	"github.com/halowebid/halo-cms/rules"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -25,6 +26,9 @@ func Store(r *web.Request) *web.Response {
 	form, err := r.Validate[input]()
 	if err != nil {
 		return web.Fail(err)
+	}
+	if !rules.ContentFields(r, "activeId", "candidateId") {
+		return web.Invalid("form", "Submit only the listed fields, once each.")
 	}
 	id := r.PathValue("type")
 	if err := posttypes.Activate(r, accounts.Actor(r), id, form.CandidateID, form.ActiveID); err != nil {

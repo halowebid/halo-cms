@@ -1,15 +1,15 @@
 package posttypes
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
-	"io"
+
 	"net/http"
-	"strings"
 
 	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/handlers/accounts"
 	"github.com/halowebid/halo-cms/models"
+	"github.com/halowebid/halo-cms/rules"
 	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -67,16 +67,14 @@ func save(r *web.Request, id string) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	if !rules.ContentFields(r, "label", "plural", "key", "kind", "fieldsJson", "candidateId", "activeId") {
+		return web.Invalid("form", "Submit only the listed fields, once each.")
+	}
 	var fields []models.Field
-	decoder := json.NewDecoder(strings.NewReader(form.FieldsJSON))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&fields); err != nil || fields == nil {
+	if err := json.Unmarshal([]byte(form.FieldsJSON), &fields, json.RejectUnknownMembers(true)); err != nil || fields == nil {
 		return web.Invalid("form", "The field definitions are invalid.")
 	}
 	postType := models.PostType{Label: form.Label, Plural: form.Plural, Key: form.Key, Kind: form.Kind, Fields: fields, CandidateID: form.CandidateID, ActiveID: form.ActiveID}
-	if decoder.Decode(new(json.RawMessage)) != io.EOF {
-		return web.Invalid("form", "The field definitions are invalid.")
-	}
 	id, err = posttypes.Save(r, accounts.Actor(r), id, postType)
 	if err != nil {
 		return failure(err)

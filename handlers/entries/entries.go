@@ -8,6 +8,7 @@ import (
 	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/handlers/accounts"
 	"github.com/halowebid/halo-cms/models"
+	"github.com/halowebid/halo-cms/rules"
 	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -95,6 +96,9 @@ func write(r *web.Request, operation string) *web.Response {
 	form, err := r.Validate[input]()
 	if err != nil {
 		return web.Fail(err)
+	}
+	if !rules.ContentFields(r, "schemaRevision", "expectedDraft", "operationId", "changesJson", "clearJson") {
+		return web.Invalid("form", "Submit only the listed fields, once each.")
 	}
 	typeID := r.PathValue("type")
 	id, err := entries.Write(r, accounts.Actor(r), typeID, r.PathValue("document"), operation, entries.Input{
