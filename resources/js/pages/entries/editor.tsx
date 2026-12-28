@@ -1,4 +1,5 @@
 import { Form, Link } from "@inertiajs/react"
+import * as stylex from "@stylexjs/stylex"
 import { nanoid } from "nanoid"
 import { useState } from "react"
 
@@ -6,13 +7,14 @@ import type { Entry, Field, FieldValue, PostType } from "@/types/content"
 
 import { FormErrors } from "@/components/content-page"
 import { FieldControl } from "@/components/fields/field-control"
+import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
-import { HStack } from "@/components/ui/hstack"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { UnsavedChanges } from "@/components/unsaved-changes"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { Workspace } from "@/layouts/workspace"
+import { tokens } from "@/styles/tokens.stylex"
 
 export function EntryEditor({
   postType,
@@ -45,10 +47,13 @@ export function EntryEditor({
       <Workspace
         title={entry ? `Edit ${postType.label}` : `New ${postType.label}`}
       >
-        <Button render={<Link href={base} />} variant="outline">
+        <Button
+          render={<Link href={base} {...stylex.props(styles.button)} />}
+          variant="outline"
+        >
           Back to {postType.plural}
         </Button>
-        <Text>
+        <Text tone="muted">
           Changes are private drafts. Saving does not publish content.
         </Text>
         <Form
@@ -56,7 +61,7 @@ export function EntryEditor({
           method={entry ? "patch" : "post"}
         >
           {({ errors, processing }) => (
-            <Stack>
+            <Box render={<div {...stylex.props(styles.form)} />}>
               <FormErrors errors={errors} />
               <input
                 type="hidden"
@@ -89,15 +94,16 @@ export function EntryEditor({
               ))}
               <Button
                 type="submit"
+                render={<button {...stylex.props(styles.button)} />}
                 disabled={processing || entry?.status === "in_trash"}
               >
                 Save draft
               </Button>
-            </Stack>
+            </Box>
           )}
         </Form>
         {entry && (
-          <HStack>
+          <Box render={<div {...stylex.props(styles.actions)} />}>
             {entry.status === "draft" && (
               <EntryAction
                 base={base}
@@ -116,7 +122,7 @@ export function EntryEditor({
               label={entry.status === "in_trash" ? "Restore" : "Move to trash"}
               disabled={dirty}
             />
-          </HStack>
+          </Box>
         )}
       </Workspace>
     </UnsavedChanges>
@@ -156,6 +162,7 @@ export function EntryAction({
             type="submit"
             disabled={processing || disabled}
             variant="outline"
+            render={<button {...stylex.props(styles.button)} />}
           >
             {label}
           </Button>
@@ -184,7 +191,11 @@ export function EntryField({
     <Stack>
       <FieldControl field={field} value={value} onChange={change} />
       {!field.required && value != null && (
-        <Button onClick={clearField} variant="outline">
+        <Button
+          onClick={clearField}
+          variant="outline"
+          render={<button {...stylex.props(styles.button)} />}
+        >
           Clear {field.label}
         </Button>
       )}
@@ -210,3 +221,28 @@ function entryChanges(
 
   return { changes, clear }
 }
+
+const styles = stylex.create({
+  form: {
+    display: "flex",
+    flexDirection: "column",
+    gap: `calc(${tokens["--spacing"]} * 4)`,
+    maxInlineSize: "48rem",
+    minInlineSize: 0,
+  },
+  actions: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "flex-start",
+    gap: `calc(${tokens["--spacing"]} * 2)`,
+  },
+  button: {
+    alignSelf: "flex-start",
+    maxInlineSize: "100%",
+    blockSize: "auto",
+    minBlockSize: "2.5rem",
+    whiteSpace: "normal",
+    overflowWrap: "anywhere",
+    textAlign: "center",
+  },
+})
