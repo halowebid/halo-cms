@@ -85,6 +85,12 @@ function cleanConstraints(
 
   if (next.cardinality) result.cardinality = next.cardinality
 
+  if (next.allowAlpha) result.allowAlpha = true
+
+  if (next.palette && next.palette.length > 0) result.palette = next.palette
+
+  if (next.units && next.units.length > 0) result.units = next.units
+
   return Object.keys(result).length > 0 ? result : undefined
 }
 
@@ -247,9 +253,23 @@ export function ScalarConstraintSection({
       />
     )
 
-  if (field.kind === "decimal" || field.kind === "money")
+  if (
+    field.kind === "decimal" ||
+    field.kind === "money" ||
+    field.kind === "measurement"
+  )
     return (
       <DecimalConstraints
+        localId={localId}
+        field={field}
+        constraints={constraints}
+        onPatch={onPatch}
+      />
+    )
+
+  if (field.kind === "color")
+    return (
+      <ColorConstraints
         localId={localId}
         field={field}
         constraints={constraints}
@@ -540,6 +560,17 @@ export function DecimalConstraints({
     },
   )
 
+  const changeUnits = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const units = event.target.value
+        .split(",")
+        .map((unit) => unit.trim())
+        .filter(Boolean)
+
+      onPatch({ units: units.length > 0 ? units : undefined })
+    },
+  )
+
   return (
     <Box render={<div {...stylex.props(styles.grid)} />}>
       <Stack>
@@ -586,7 +617,63 @@ export function DecimalConstraints({
           />
         </Stack>
       )}
+      {field.kind === "measurement" && (
+        <Stack>
+          <Label htmlFor={`field-units-${localId}`}>Allowed units</Label>
+          <Input
+            id={`field-units-${localId}`}
+            value={constraints.units?.join(", ") ?? ""}
+            placeholder="m2, sqft, kg (blank for any)"
+            onChange={changeUnits}
+          />
+        </Stack>
+      )}
     </Box>
+  )
+}
+
+export function ColorConstraints({
+  localId,
+  constraints,
+  onPatch,
+}: ConstraintEditorProps) {
+  const changeAlpha = useEventCallback((allowAlpha: boolean) => {
+    onPatch({ allowAlpha: allowAlpha || undefined })
+  })
+
+  const changePalette = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const colors = event.target.value
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean)
+
+      onPatch({ palette: colors.length > 0 ? colors : undefined })
+    },
+  )
+
+  return (
+    <Stack>
+      <HStack>
+        <Checkbox
+          id={`color-alpha-${localId}`}
+          checked={Boolean(constraints.allowAlpha)}
+          onCheckedChange={changeAlpha}
+        />
+        <Label htmlFor={`color-alpha-${localId}`}>
+          Allow alpha channel (#RRGGBBAA)
+        </Label>
+      </HStack>
+      <Stack>
+        <Label htmlFor={`color-palette-${localId}`}>Approved palette</Label>
+        <Input
+          id={`color-palette-${localId}`}
+          value={constraints.palette?.join(", ") ?? ""}
+          placeholder="#1d4ed8, #0f172a (blank for any hex)"
+          onChange={changePalette}
+        />
+      </Stack>
+    </Stack>
   )
 }
 

@@ -21,6 +21,9 @@ import (
 var (
 	slugPattern     = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 	currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
+	hex6Pattern     = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+	hex8Pattern     = regexp.MustCompile(`^#[0-9a-fA-F]{8}$`)
+	unitPattern     = regexp.MustCompile(`^[a-zA-Z0-9/%°²³_-]{1,16}$`)
 	reservedSlugs   = map[string]bool{
 		"account": true, "analytics": true, "api": true, "auth": true,
 		"dashboard": true, "offline.html": true, "ready": true, "robots.txt": true,
@@ -36,6 +39,17 @@ type moneyValue struct {
 type dateTimeValue struct {
 	Value    string `json:"value"`
 	Timezone string `json:"timezone"`
+}
+
+type mapValue struct {
+	Latitude  *float64 `json:"latitude"`
+	Longitude *float64 `json:"longitude"`
+	Zoom      *int     `json:"zoom,omitempty"`
+}
+
+type measurementValue struct {
+	Value string `json:"value"`
+	Unit  string `json:"unit"`
 }
 
 type repeaterRow struct {
@@ -641,6 +655,79 @@ func validateFieldValue(field models.Field, raw json.RawMessage) (json.RawMessag
 			return nil, fmt.Sprintf("JSON nesting exceeds maximum depth of %d.", maxDepth)
 		}
 		return raw, ""
+	case "color":
+		var s string
+		if json.Unmarshal(raw, &s) != nil {
+			return nil, "Enter a hex color (for example, #1d4ed8)."
+		}
+		if s == "" {
+			return raw, ""
+		}
+		allowAlpha := field.Constraints != nil && field.Constraints.AllowAlpha
+		validHex := hex6Pattern.MatchString(s) || (allowAlpha && hex8Pattern.MatchString(s))
+		if !validHex {
+			if allowAlpha {
+				return nil, "Enter a valid #RRGGBB or #RRGGBBAA hex color."
+			}
+			return nil, "Enter a valid #RRGGBB hex color."
+		}
+		normalized := strings.ToLower(s)
+		if field.Constraints != nil && len(field.Constraints.Palette) > 0 {
+			allowed := false
+			for _, candidate := range field.Constraints.Palette {
+				if strings.ToLower(candidate) == normalized {
+					allowed = true
+					break
+				}
+			}
+			if !allowed {
+				return nil, "Choose one of the approved palette colors."
+			}
+		}
+		encoded, _ := json.Marshal(normalized)
+		return encoded, ""
+	case "map":
+		var m mapValue
+		if jsonv2.Unmarshal(raw, &m, jsonv2.RejectUnknownMembers(true)) != nil {
+			return nil, "Enter valid map coordinates."
+		}
+		if m.Latitude == nil && m.Longitude == nil && m.Zoom == nil {
+			return raw, ""
+		}
+		if m.Latitude == nil || m.Longitude == nil {
+			return nil, "Enter both latitude and longitude."
+		}
+		if *m.Latitude < -90 || *m.Latitude > 90 {
+			return nil, "Latitude must be between -90 and 90."
+		}
+		if *m.Longitude < -180 || *m.Longitude > 180 {
+			return nil, "Longitude must be between -180 and 180."
+		}
+		if m.Zoom != nil && (*m.Zoom < 0 || *m.Zoom > 22) {
+			return nil, "Zoom must be between 0 and 22."
+		}
+		encoded, _ := json.Marshal(m)
+		return encoded, ""
+	case "measurement":
+		var m measurementValue
+		if jsonv2.Unmarshal(raw, &m, jsonv2.RejectUnknownMembers(true)) != nil {
+			return nil, "Enter a valid measurement value and unit."
+		}
+		if m.Value == "" && m.Unit == "" {
+			return raw, ""
+		}
+		if !unitPattern.MatchString(m.Unit) {
+			return nil, "Enter a valid unit (for example, m2, kg, cm)."
+		}
+		if field.Constraints != nil && len(field.Constraints.Units) > 0 && !slices.Contains(field.Constraints.Units, m.Unit) {
+			return nil, fmt.Sprintf("Unit must be one of: %s.", strings.Join(field.Constraints.Units, ", "))
+		}
+		parsed, msg := validateDecimalString(m.Value, field.Constraints, 6)
+		if msg != "" {
+			return nil, msg
+		}
+		encoded, _ := json.Marshal(measurementValue{Value: parsed.String(), Unit: m.Unit})
+		return encoded, ""
 	case "relation":
 		if field.Constraints != nil && field.Constraints.Cardinality == "many" {
 			var ids []string
@@ -876,12 +963,18 @@ func isEmptyFieldValue(field models.Field, raw json.RawMessage) bool {
 		return true
 	}
 	switch field.Kind {
-	case "text", "textarea", "slug", "email", "url", "decimal", "date", "time", "select", "radio":
+	case "text", "textarea", "slug", "email", "url", "decimal", "date", "time", "select", "radio", "color":
 		var s string
 		return json.Unmarshal(raw, &s) != nil || strings.TrimSpace(s) == ""
 	case "money":
 		var m moneyValue
 		return json.Unmarshal(raw, &m) != nil || strings.TrimSpace(m.Amount) == "" || strings.TrimSpace(m.Currency) == ""
+	case "map":
+		var m mapValue
+		return json.Unmarshal(raw, &m) != nil || m.Latitude == nil || m.Longitude == nil
+	case "measurement":
+		var m measurementValue
+		return json.Unmarshal(raw, &m) != nil || strings.TrimSpace(m.Value) == "" || strings.TrimSpace(m.Unit) == ""
 	case "datetime":
 		var dt dateTimeValue
 		return json.Unmarshal(raw, &dt) != nil || strings.TrimSpace(dt.Value) == "" || strings.TrimSpace(dt.Timezone) == ""

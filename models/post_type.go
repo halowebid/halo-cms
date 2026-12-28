@@ -73,6 +73,9 @@ type Constraints struct {
 	MaxDepth       *int          `json:"maxDepth,omitempty"`
 	TargetTypeKey  string        `json:"targetTypeKey,omitempty"`
 	Cardinality    string        `json:"cardinality,omitempty"`
+	AllowAlpha     bool          `json:"allowAlpha,omitempty"`
+	Palette        []string      `json:"palette,omitempty"`
+	Units          []string      `json:"units,omitempty"`
 }
 
 type Field struct {

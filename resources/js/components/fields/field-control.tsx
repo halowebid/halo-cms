@@ -31,6 +31,11 @@ import { isString } from "@/lib/stylex"
 import { tokens } from "@/styles/tokens.stylex"
 
 import {
+  ColorFieldInput,
+  MapFieldInput,
+  MeasurementFieldInput,
+} from "./extra-inputs"
+import {
   FlexibleFieldInput,
   GroupFieldInput,
   RepeaterFieldInput,
@@ -418,6 +423,9 @@ const inputByKind: Record<FieldKind, ComponentType<InputProps>> = {
   radio: RadioGroupInput,
   checkbox_group: MultiChoiceInput,
   json: JsonFieldInput,
+  color: ColorFieldInput,
+  map: MapFieldInput,
+  measurement: MeasurementFieldInput,
   relation: RelationFieldInput,
   group: GroupInputAdapter,
   repeater: RepeaterInputAdapter,

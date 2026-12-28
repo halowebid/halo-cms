@@ -35,6 +35,8 @@ var (
 	keyPattern       = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 	optionKeyPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 	currencyPattern  = regexp.MustCompile(`^[A-Z]{3}$`)
+	hexColorPattern  = regexp.MustCompile(`^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
+	unitPattern      = regexp.MustCompile(`^[a-zA-Z0-9/%°²³_-]{1,16}$`)
 )
 
 func invalid(message string) error { return fmt.Errorf("%w: %s", models.ErrInvalid, message) }
@@ -171,7 +173,7 @@ func validateFieldList(list []models.Field, ids map[string]bool, depth int) erro
 		switch field.Kind {
 		case "text", "textarea", "slug", "email", "url", "boolean", "integer", "decimal", "money",
 			"date", "time", "datetime", "select", "multiselect", "radio", "checkbox_group", "json",
-			"relation", "group", "repeater", "flexible":
+			"color", "map", "measurement", "relation", "group", "repeater", "flexible":
 		default:
 			return invalid("Unsupported field kind.")
 		}
@@ -376,8 +378,8 @@ func validateConstraints(field models.Field) error {
 		}
 	}
 	if c.MinDecimal != "" || c.MaxDecimal != "" || c.Scale != nil {
-		if field.Kind != "decimal" && field.Kind != "money" {
-			return invalid("Decimal bounds are only valid on decimal or money fields.")
+		if field.Kind != "decimal" && field.Kind != "money" && field.Kind != "measurement" {
+			return invalid("Decimal bounds are only valid on decimal, money, or measurement fields.")
 		}
 		var minVal, maxVal numeric.Decimal
 		var hasMin, hasMax bool
@@ -519,6 +521,43 @@ func validateConstraints(field models.Field) error {
 		case "", "one", "many":
 		default:
 			return invalid("Relation cardinality must be one or many.")
+		}
+	}
+	if c.AllowAlpha || len(c.Palette) > 0 {
+		if field.Kind != "color" {
+			return invalid("Color settings are only valid on color fields.")
+		}
+		if len(c.Palette) > 50 {
+			return invalid("Too many palette colors.")
+		}
+		seen := map[string]bool{}
+		for _, color := range c.Palette {
+			if !hexColorPattern.MatchString(color) {
+				return invalid("Palette colors must use #RRGGBB or #RRGGBBAA hex format.")
+			}
+			if len(color) == 9 && !c.AllowAlpha {
+				return invalid("Enable alpha channel before adding 8-digit hex palette colors.")
+			}
+			norm := strings.ToLower(color)
+			if seen[norm] {
+				return invalid("Duplicate palette color.")
+			}
+			seen[norm] = true
+		}
+	}
+	if len(c.Units) > 0 {
+		if field.Kind != "measurement" {
+			return invalid("Allowed units are only valid on measurement fields.")
+		}
+		if len(c.Units) > 30 {
+			return invalid("Too many allowed units.")
+		}
+		seen := map[string]bool{}
+		for _, unit := range c.Units {
+			if !unitPattern.MatchString(unit) || seen[unit] {
+				return invalid("Units must be unique short unit labels.")
+			}
+			seen[unit] = true
 		}
 	}
 	return nil

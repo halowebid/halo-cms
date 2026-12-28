@@ -16,6 +16,9 @@ export type FieldKind =
   | "radio"
   | "checkbox_group"
   | "json"
+  | "color"
+  | "map"
+  | "measurement"
   | "relation"
   | "group"
   | "repeater"
@@ -69,6 +72,9 @@ export interface FieldConstraints {
   maxDepth?: number
   targetTypeKey?: string
   cardinality?: "one" | "many"
+  allowAlpha?: boolean
+  palette?: string[]
+  units?: string[]
 }
 
 export interface Field {
