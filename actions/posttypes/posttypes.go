@@ -1,0 +1,287 @@
+package posttypes
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/halowebid/halo-cms/models"
+	gonanoid "github.com/matoous/go-nanoid/v2"
+	"go.laravel.com/date"
+	"go.laravel.com/db"
+)
+
+type typeRow struct {
+	ID          string `db:"id"`
+	Key         string `db:"type_key"`
+	Kind        string `db:"kind"`
+	CandidateID string `db:"candidate_id"`
+	ActiveID    string `db:"active_id"`
+	Generation  int    `db:"generation"`
+}
+
+type revisionRow struct {
+	BaseID     string `db:"base_id"`
+	Definition string `db:"definition"`
+}
+
+var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+
+func invalid(message string) error { return fmt.Errorf("%w: %s", models.ErrInvalid, message) }
+
+func loadType(ctx context.Context, id string) (typeRow, error) {
+	row, err := db.Table("post_types").WhereEq("id", id).First[typeRow](ctx)
+	if db.IsNotFound(err) {
+		return row, models.ErrNotFound
+	}
+	return row, err
+}
+
+func loadRevision(ctx context.Context, typeID, id string) (models.PostType, string, error) {
+	var result models.PostType
+	row, err := db.Table("type_revisions").WhereEq("type_id", typeID).WhereEq("id", id).First[revisionRow](ctx)
+	if db.IsNotFound(err) {
+		return result, "", models.ErrNotFound
+	}
+	if err != nil {
+		return result, "", err
+	}
+	if err := json.Unmarshal([]byte(row.Definition), &result); err != nil {
+		return result, "", err
+	}
+	return result, row.BaseID, nil
+}
+
+func List(ctx context.Context) ([]models.PostType, error) {
+	rows, err := db.Table("post_types").OrderBy("type_key").Get[typeRow](ctx)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]models.PostType, 0, len(rows))
+	for _, row := range rows {
+		value, err := fromRow(ctx, row, false)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, value)
+	}
+	return result, nil
+}
+
+func Get(ctx context.Context, id string, active bool) (models.PostType, error) {
+	row, err := loadType(ctx, id)
+	if err != nil {
+		return models.PostType{}, err
+	}
+	return fromRow(ctx, row, active)
+}
+
+func fromRow(ctx context.Context, row typeRow, active bool) (models.PostType, error) {
+	revision := row.CandidateID
+	if active {
+		revision = row.ActiveID
+	}
+	if revision == "" {
+		return models.PostType{}, models.ErrNotFound
+	}
+	value, _, err := loadRevision(ctx, row.ID, revision)
+	if err != nil {
+		return value, err
+	}
+	value.ID, value.CandidateID, value.ActiveID = row.ID, row.CandidateID, row.ActiveID
+	if value.Fields == nil {
+		value.Fields = []models.Field{}
+	}
+	return value, nil
+}
+
+func validate(value models.PostType) error {
+	if strings.TrimSpace(value.Label) == "" || strings.TrimSpace(value.Plural) == "" || len(value.Label) > 255 || len(value.Plural) > 255 {
+		return invalid("Labels are required and must be at most 255 bytes.")
+	}
+	if !keyPattern.MatchString(value.Key) {
+		return invalid("Type key must use lowercase letters, numbers, or underscores.")
+	}
+	if value.Kind != "collection" && value.Kind != "singleton" {
+		return invalid("Unsupported type kind.")
+	}
+	if len(value.Fields) > 100 {
+		return invalid("Too many fields.")
+	}
+	ids, keys := map[string]bool{}, map[string]bool{}
+	for _, field := range value.Fields {
+		if field.ID == "" || ids[field.ID] || !keyPattern.MatchString(field.Key) || keys[field.Key] {
+			return invalid("Field IDs and keys must be unique and valid.")
+		}
+		if strings.TrimSpace(field.Label) == "" || len(field.Label) > 255 {
+			return invalid("Field label is required and must be at most 255 bytes.")
+		}
+		switch field.Kind {
+		case "text", "textarea", "boolean", "integer":
+		default:
+			return invalid("Unsupported field kind.")
+		}
+		ids[field.ID], keys[field.Key] = true, true
+	}
+	return nil
+}
+
+func compatible(base, next models.PostType) error {
+	if base.Key != next.Key || base.Kind != next.Kind {
+		return invalid("Type key and kind cannot change.")
+	}
+	fields := make(map[string]models.Field, len(next.Fields))
+	for _, field := range next.Fields {
+		fields[field.ID] = field
+	}
+	old := make(map[string]bool, len(base.Fields))
+	for _, field := range base.Fields {
+		old[field.ID] = true
+		updated, ok := fields[field.ID]
+		if !ok || updated.Key != field.Key || updated.Kind != field.Kind || (!field.Required && updated.Required) {
+			return invalid("Existing fields cannot be removed, renamed, changed, or made required.")
+		}
+	}
+	for _, field := range next.Fields {
+		if !old[field.ID] && field.Required {
+			return invalid("New fields must be optional.")
+		}
+	}
+	return nil
+}
+
+func Save(ctx context.Context, actor, id string, input models.PostType) (string, error) {
+	creating := id == ""
+	if creating && (input.CandidateID != "" || input.ActiveID != "") {
+		return "", invalid("Unexpected revision.")
+	}
+	if creating {
+		var err error
+		id, err = gonanoid.New()
+		if err != nil {
+			return "", err
+		}
+	}
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		var row typeRow
+		known := map[string]bool{}
+		if !creating {
+			var err error
+			row, err = loadType(ctx, id)
+			if err != nil {
+				return err
+			}
+			if row.CandidateID != input.CandidateID || row.ActiveID != input.ActiveID {
+				return invalid("The definition changed. Reload and try again.")
+			}
+			if row.Key != input.Key || row.Kind != input.Kind {
+				return invalid("Type key and kind cannot change.")
+			}
+			previous, _, err := loadRevision(ctx, id, row.CandidateID)
+			if err != nil {
+				return err
+			}
+			for _, field := range previous.Fields {
+				known[field.ID] = true
+			}
+		}
+		for i := range input.Fields {
+			if input.Fields[i].ID == "" {
+				fieldID, err := gonanoid.New()
+				if err != nil {
+					return err
+				}
+				input.Fields[i].ID = fieldID
+			} else if !known[input.Fields[i].ID] {
+				return invalid("Unknown field ID.")
+			}
+		}
+		input.ID, input.CandidateID, input.ActiveID = id, "", ""
+		if input.Fields == nil {
+			input.Fields = []models.Field{}
+		}
+		if err := validate(input); err != nil {
+			return err
+		}
+		revisionID, err := gonanoid.New()
+		if err != nil {
+			return err
+		}
+		encoded, err := json.Marshal(input)
+		if err != nil {
+			return err
+		}
+		digest := sha256.Sum256(encoded)
+		now := date.Now(ctx).UTC()
+		if creating {
+			err = db.Table("post_types").Insert(ctx, db.Values{"id": id, "type_key": input.Key, "kind": input.Kind, "status": "draft", "candidate_id": "", "active_id": "", "generation": 0, "created_at": now, "updated_at": now})
+			if db.IsUniqueViolation(err) {
+				return invalid("Type key is already in use.")
+			}
+			if err != nil {
+				return err
+			}
+		}
+		if err := db.Table("type_revisions").Insert(ctx, db.Values{"id": revisionID, "type_id": id, "base_id": row.ActiveID, "definition": string(encoded), "fingerprint": hex.EncodeToString(digest[:]), "actor": actor, "created_at": now}); err != nil {
+			return err
+		}
+		count, err := db.Table("post_types").WhereEq("id", id).WhereEq("candidate_id", row.CandidateID).WhereEq("active_id", row.ActiveID).WhereEq("generation", row.Generation).Update(ctx, db.Values{"candidate_id": revisionID, "generation": row.Generation + 1, "updated_at": now})
+		if err != nil {
+			return err
+		}
+		if count != 1 {
+			return invalid("The definition changed. Reload and try again.")
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+func Activate(ctx context.Context, actor, id, candidateID, activeID string) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		row, err := loadType(ctx, id)
+		if err != nil {
+			return err
+		}
+		if candidateID == "" || row.CandidateID != candidateID || row.ActiveID != activeID {
+			return invalid("The definition changed. Reload and try again.")
+		}
+		candidate, baseID, err := loadRevision(ctx, id, candidateID)
+		if err != nil {
+			return err
+		}
+		if baseID != activeID {
+			return invalid("The active definition changed. Reload and try again.")
+		}
+		if err := validate(candidate); err != nil {
+			return err
+		}
+		if candidate.ID != id || candidate.Key != row.Key || candidate.Kind != row.Kind {
+			return invalid("Definition does not match its type.")
+		}
+		if activeID != "" {
+			active, _, err := loadRevision(ctx, id, activeID)
+			if err != nil {
+				return err
+			}
+			if err := compatible(active, candidate); err != nil {
+				return err
+			}
+		}
+		count, err := db.Table("post_types").WhereEq("id", id).WhereEq("candidate_id", candidateID).WhereEq("active_id", activeID).WhereEq("generation", row.Generation).Update(ctx, db.Values{"active_id": candidateID, "status": "active", "generation": row.Generation + 1, "updated_at": date.Now(ctx).UTC()})
+		if err != nil {
+			return err
+		}
+		if count != 1 {
+			return invalid("The definition changed. Reload and try again.")
+		}
+		return nil
+	})
+}
