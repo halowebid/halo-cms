@@ -283,11 +283,19 @@ export function MediaAssetCard({
           </Box>
         )}
         <Text variant="label">{asset.name}</Text>
-        <Text size="small" tone="muted">
-          {formatBytes(asset.sizeBytes)}
-          {asset.width > 0 ? ` · ${asset.width}x${asset.height}` : ""} ·{" "}
-          {asset.mimeType}
-        </Text>
+        <HStack>
+          <Text size="small" tone="muted">
+            {formatBytes(asset.sizeBytes)}
+            {asset.width > 0 ? ` · ${asset.width}x${asset.height}` : ""} ·{" "}
+            {asset.mimeType}
+          </Text>
+          {(asset.referenceCount ?? 0) > 0 && (
+            <Badge variant="secondary">
+              Used in {asset.referenceCount}{" "}
+              {asset.referenceCount === 1 ? "draft" : "drafts"}
+            </Badge>
+          )}
+        </HStack>
         <Form
           action={`/dashboard/media/assets/${asset.id}`}
           errorBag={`asset-${asset.id}`}

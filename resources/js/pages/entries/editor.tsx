@@ -9,6 +9,7 @@ import type {
   Field,
   FieldValue,
   InverseReference,
+  MediaAsset,
   PostType,
   RelationOption,
 } from "@/types/content"
@@ -100,12 +101,14 @@ export function EntryEditor({
   postType,
   entry,
   relationOptions,
+  mediaAssets,
   inverseReferences,
   revisions,
 }: {
   postType: PostType
   entry?: Entry
   relationOptions?: Record<string, RelationOption[]>
+  mediaAssets?: MediaAsset[]
   inverseReferences?: InverseReference[]
   revisions?: EntryRevision[]
 }) {
@@ -245,6 +248,7 @@ export function EntryEditor({
                 defaultLocale={postType.defaultLocale}
                 isNonDefaultLocale={isNonDefaultLocale}
                 relationOptions={relationOptions}
+                mediaAssets={mediaAssets}
                 onChange={changeValue}
               />
               <Button
@@ -501,6 +505,7 @@ export function EntryFieldsList({
   defaultLocale,
   isNonDefaultLocale,
   relationOptions,
+  mediaAssets,
   onChange,
 }: {
   fields: Field[]
@@ -511,6 +516,7 @@ export function EntryFieldsList({
   defaultLocale?: string
   isNonDefaultLocale: boolean
   relationOptions?: Record<string, RelationOption[]>
+  mediaAssets?: MediaAsset[]
   onChange: (id: string, value: FieldValue) => void
 }) {
   const byKey = new Map(fields.map((item) => [item.key, item]))
@@ -543,6 +549,7 @@ export function EntryFieldsList({
             error={errors[field.key]}
             allErrors={errors}
             relationOptions={relationOptions}
+            mediaAssets={mediaAssets}
             sourceValue={sourceValue}
             lockedShared={lockedShared}
             defaultLocale={defaultLocale}
@@ -707,6 +714,7 @@ export function EntryField({
   error,
   allErrors,
   relationOptions,
+  mediaAssets,
   sourceValue,
   lockedShared,
   defaultLocale,
@@ -717,6 +725,7 @@ export function EntryField({
   error?: string
   allErrors?: Record<string, string>
   relationOptions?: Record<string, RelationOption[]>
+  mediaAssets?: MediaAsset[]
   sourceValue?: string
   lockedShared?: boolean
   defaultLocale?: string
@@ -737,6 +746,7 @@ export function EntryField({
         allErrors={allErrors}
         errorPath={field.key}
         relationOptions={relationOptions}
+        mediaAssets={mediaAssets}
         sourceValue={sourceValue}
         preview={lockedShared}
         onChange={change}

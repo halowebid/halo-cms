@@ -230,7 +230,7 @@ func RestoreRevision(ctx context.Context, scope models.AccessScope, typeID, docI
 			storedValues = pickLocalizedValues(pt.Fields, restored)
 			claimFields = localizedFieldsOnly(pt.Fields)
 		}
-		refs, err := validateAndCollectReferences(ctx, scope, claimFields, storedValues)
+		refs, mediaRefs, err := validateAndCollectReferences(ctx, scope, claimFields, storedValues)
 		if err != nil {
 			return err
 		}
@@ -258,7 +258,7 @@ func RestoreRevision(ctx context.Context, scope models.AccessScope, typeID, docI
 		}); err != nil {
 			return err
 		}
-		if err := writeRevisionReferences(ctx, newRevisionID, row.ID, refs); err != nil {
+		if err := writeRevisionReferences(ctx, newRevisionID, row.ID, refs, mediaRefs); err != nil {
 			return err
 		}
 		count, err := db.Table("document_variants").WhereEq("id", v.ID).WhereEq("draft_id", v.DraftID).WhereEq("version", v.Version).Update(ctx, db.Values{

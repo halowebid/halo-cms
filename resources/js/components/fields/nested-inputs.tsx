@@ -8,6 +8,7 @@ import type {
   FieldLayout,
   FieldValue,
   JsonValue,
+  MediaAsset,
   RelationOption,
 } from "@/types/content"
 
@@ -33,6 +34,7 @@ export interface ChildFieldControlProps {
   allErrors?: Record<string, string>
   errorPath?: string
   relationOptions?: Record<string, RelationOption[]>
+  mediaAssets?: MediaAsset[]
 }
 
 export interface NestedInputProps {
@@ -44,6 +46,7 @@ export interface NestedInputProps {
   allErrors?: Record<string, string>
   errorPath?: string
   relationOptions?: Record<string, RelationOption[]>
+  mediaAssets?: MediaAsset[]
   ChildControl: ComponentType<ChildFieldControlProps>
 }
 

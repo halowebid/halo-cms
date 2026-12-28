@@ -878,38 +878,44 @@ func validateFieldValue(field models.Field, raw json.RawMessage) (json.RawMessag
 		}
 		encoded, _ := json.Marshal(measurementValue{Value: parsed.String(), Unit: m.Unit})
 		return encoded, ""
-	case "relation":
+	case "relation", "media":
+		itemLabel := "related entries"
+		singleLabel := "related entry"
+		if field.Kind == "media" {
+			itemLabel = "media assets"
+			singleLabel = "media asset"
+		}
 		if field.Constraints != nil && field.Constraints.Cardinality == "many" {
 			var ids []string
 			if json.Unmarshal(raw, &ids) != nil || ids == nil {
-				return nil, "Select valid related entries."
+				return nil, fmt.Sprintf("Select valid %s.", itemLabel)
 			}
 			seen := map[string]bool{}
 			for _, id := range ids {
 				if id == "" || len(id) > 64 || seen[id] {
-					return nil, "Select unique related entries."
+					return nil, fmt.Sprintf("Select unique %s.", itemLabel)
 				}
 				seen[id] = true
 			}
 			if len(ids) > 100 {
-				return nil, "Select at most 100 related entries."
+				return nil, fmt.Sprintf("Select at most 100 %s.", itemLabel)
 			}
 			if c := field.Constraints; c != nil && len(ids) > 0 {
 				if c.MinItems != nil && len(ids) < *c.MinItems {
-					return nil, fmt.Sprintf("Select at least %d related entries.", *c.MinItems)
+					return nil, fmt.Sprintf("Select at least %d %s.", *c.MinItems, itemLabel)
 				}
 				if c.MaxItems != nil && len(ids) > *c.MaxItems {
-					return nil, fmt.Sprintf("Select at most %d related entries.", *c.MaxItems)
+					return nil, fmt.Sprintf("Select at most %d %s.", *c.MaxItems, itemLabel)
 				}
 			}
 			return raw, ""
 		}
 		var id string
 		if json.Unmarshal(raw, &id) != nil {
-			return nil, "Select a valid related entry."
+			return nil, fmt.Sprintf("Select a valid %s.", singleLabel)
 		}
 		if len(id) > 64 {
-			return nil, "Select a valid related entry."
+			return nil, fmt.Sprintf("Select a valid %s.", singleLabel)
 		}
 		return raw, ""
 	default:
@@ -1131,7 +1137,7 @@ func isEmptyFieldValue(field models.Field, raw json.RawMessage) bool {
 	case "multiselect", "checkbox_group":
 		var items []string
 		return json.Unmarshal(raw, &items) != nil || len(items) == 0
-	case "relation":
+	case "relation", "media":
 		if field.Constraints != nil && field.Constraints.Cardinality == "many" {
 			var ids []string
 			return json.Unmarshal(raw, &ids) != nil || len(ids) == 0

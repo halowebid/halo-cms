@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
+	mediaactions "github.com/halowebid/halo-cms/actions/media"
 	"github.com/halowebid/halo-cms/models"
 	nanoid "github.com/matoous/go-nanoid/v2"
 	"go.laravel.com/db"
@@ -29,21 +31,28 @@ type referenceRecord struct {
 	TargetDocumentID string
 }
 
+type mediaReferenceRecord struct {
+	FieldID  string
+	Position int
+	AssetID  string
+}
+
 type targetTypeRow struct {
 	ID string `db:"id"`
 }
 
-func validateAndCollectReferences(ctx context.Context, scope models.AccessScope, fields []models.Field, values map[string]json.RawMessage) ([]referenceRecord, error) {
+func validateAndCollectReferences(ctx context.Context, scope models.AccessScope, fields []models.Field, values map[string]json.RawMessage) ([]referenceRecord, []mediaReferenceRecord, error) {
 	refs := []referenceRecord{}
+	mediaRefs := []mediaReferenceRecord{}
 	fieldErrs := models.FieldErrors{}
 	typeIDCache := map[string]string{}
-	if err := collectReferencesScope(ctx, scope, fields, values, "", typeIDCache, &refs, fieldErrs); err != nil {
-		return nil, err
+	if err := collectReferencesScope(ctx, scope, fields, values, "", typeIDCache, &refs, &mediaRefs, fieldErrs); err != nil {
+		return nil, nil, err
 	}
 	if len(fieldErrs) > 0 {
-		return nil, &models.ValidationError{Message: "Fix the highlighted fields and try again.", Fields: fieldErrs}
+		return nil, nil, &models.ValidationError{Message: "Fix the highlighted fields and try again.", Fields: fieldErrs}
 	}
-	return refs, nil
+	return refs, mediaRefs, nil
 }
 
 func collectReferencesScope(
@@ -54,6 +63,7 @@ func collectReferencesScope(
 	prefix string,
 	typeIDCache map[string]string,
 	refs *[]referenceRecord,
+	mediaRefs *[]mediaReferenceRecord,
 	fieldErrs models.FieldErrors,
 ) error {
 	for _, field := range fields {
@@ -109,10 +119,52 @@ func collectReferencesScope(
 					TargetDocumentID: doc.ID,
 				})
 			}
+		case "media":
+			var ids []string
+			if field.Constraints != nil && field.Constraints.Cardinality == "many" {
+				if json.Unmarshal(raw, &ids) != nil {
+					continue
+				}
+			} else {
+				var single string
+				if json.Unmarshal(raw, &single) != nil || single == "" {
+					continue
+				}
+				ids = []string{single}
+			}
+			var allowedKinds []string
+			if field.Constraints != nil {
+				allowedKinds = field.Constraints.MediaKinds
+			}
+			for pos, assetID := range ids {
+				asset, err := mediaactions.GetAsset(ctx, assetID)
+				if err == models.ErrNotFound {
+					fieldErrs.Add(path, "Selected media asset was not found.")
+					break
+				}
+				if err != nil {
+					return err
+				}
+				if len(allowedKinds) > 0 {
+					kind := "file"
+					if asset.IsImage {
+						kind = "image"
+					}
+					if !slices.Contains(allowedKinds, kind) {
+						fieldErrs.Add(path, fmt.Sprintf("Selected asset %q does not match allowed media types.", asset.Name))
+						break
+					}
+				}
+				*mediaRefs = append(*mediaRefs, mediaReferenceRecord{
+					FieldID:  field.ID,
+					Position: pos,
+					AssetID:  asset.ID,
+				})
+			}
 		case "group":
 			var nested map[string]json.RawMessage
 			if json.Unmarshal(raw, &nested) == nil && nested != nil {
-				if err := collectReferencesScope(ctx, scope, field.Fields, nested, path, typeIDCache, refs, fieldErrs); err != nil {
+				if err := collectReferencesScope(ctx, scope, field.Fields, nested, path, typeIDCache, refs, mediaRefs, fieldErrs); err != nil {
 					return err
 				}
 			}
@@ -120,7 +172,7 @@ func collectReferencesScope(
 			var rows []repeaterRow
 			if json.Unmarshal(raw, &rows) == nil {
 				for _, row := range rows {
-					if err := collectReferencesScope(ctx, scope, field.Fields, row.Values, joinPath(path, row.ID), typeIDCache, refs, fieldErrs); err != nil {
+					if err := collectReferencesScope(ctx, scope, field.Fields, row.Values, joinPath(path, row.ID), typeIDCache, refs, mediaRefs, fieldErrs); err != nil {
 						return err
 					}
 				}
@@ -134,7 +186,7 @@ func collectReferencesScope(
 				}
 				for _, block := range blocks {
 					if layout, ok := layoutByKey[block.Layout]; ok {
-						if err := collectReferencesScope(ctx, scope, layout.Fields, block.Values, joinPath(path, block.ID), typeIDCache, refs, fieldErrs); err != nil {
+						if err := collectReferencesScope(ctx, scope, layout.Fields, block.Values, joinPath(path, block.ID), typeIDCache, refs, mediaRefs, fieldErrs); err != nil {
 							return err
 						}
 					}
@@ -161,7 +213,7 @@ func resolveTargetTypeID(ctx context.Context, typeKey string, cache map[string]s
 	return row.ID, nil
 }
 
-func writeRevisionReferences(ctx context.Context, revisionID, sourceDocumentID string, refs []referenceRecord) error {
+func writeRevisionReferences(ctx context.Context, revisionID, sourceDocumentID string, refs []referenceRecord, mediaRefs []mediaReferenceRecord) error {
 	for _, ref := range refs {
 		refID, err := nanoid.New()
 		if err != nil {
@@ -178,7 +230,47 @@ func writeRevisionReferences(ctx context.Context, revisionID, sourceDocumentID s
 			return err
 		}
 	}
+	for _, ref := range mediaRefs {
+		refID, err := nanoid.New()
+		if err != nil {
+			return err
+		}
+		if err := db.Table("revision_media_references").Insert(ctx, db.Values{
+			"id":                 refID,
+			"revision_id":        revisionID,
+			"source_document_id": sourceDocumentID,
+			"field_id":           ref.FieldID,
+			"position":           ref.Position,
+			"asset_id":           ref.AssetID,
+		}); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func hasMediaField(fields []models.Field) bool {
+	for _, field := range fields {
+		if field.Kind == "media" {
+			return true
+		}
+		if hasMediaField(field.Fields) {
+			return true
+		}
+		for _, layout := range field.Layouts {
+			if hasMediaField(layout.Fields) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func MediaOptions(ctx context.Context, fields []models.Field) ([]models.MediaAsset, error) {
+	if !hasMediaField(fields) {
+		return []models.MediaAsset{}, nil
+	}
+	return mediaactions.ListAssets(ctx, "", "", "")
 }
 
 func RelationOptions(ctx context.Context, scope models.AccessScope, fields []models.Field) (map[string][]RelationOption, error) {

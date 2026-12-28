@@ -139,11 +139,45 @@ func ListAssets(ctx context.Context, folderID, search, kind string) ([]models.Me
 	if err != nil {
 		return nil, err
 	}
+	counts, err := activeReferenceCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
 	result := make([]models.MediaAsset, 0, len(rows))
 	for _, row := range rows {
-		result = append(result, hydrateAsset(row))
+		asset := hydrateAsset(row)
+		asset.ReferenceCount = counts[asset.ID]
+		result = append(result, asset)
 	}
 	return result, nil
+}
+
+type assetRefRow struct {
+	AssetID          string `db:"asset_id"`
+	SourceDocumentID string `db:"source_document_id"`
+}
+
+func activeReferenceCounts(ctx context.Context) (map[string]int, error) {
+	rows, err := db.Table("revision_media_references").
+		Join("document_variants", "document_variants.draft_id", "=", "revision_media_references.revision_id").
+		Join("documents", "documents.id", "=", "revision_media_references.source_document_id").
+		WhereEq("documents.status", "draft").
+		Select("revision_media_references.asset_id", "revision_media_references.source_document_id").
+		Get[assetRefRow](ctx)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	counts := map[string]int{}
+	for _, row := range rows {
+		key := row.AssetID + ":" + row.SourceDocumentID
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		counts[row.AssetID]++
+	}
+	return counts, nil
 }
 
 func GetAsset(ctx context.Context, assetID string) (models.MediaAsset, error) {
@@ -397,6 +431,9 @@ func ReplaceFile(ctx context.Context, assetID string, file *web.Upload) (models.
 func DeleteAsset(ctx context.Context, assetID string) error {
 	existing, err := GetAsset(ctx, assetID)
 	if err != nil {
+		return err
+	}
+	if _, err := db.Table("revision_media_references").WhereEq("asset_id", assetID).Delete(ctx); err != nil {
 		return err
 	}
 	count, err := db.Table("media_assets").WhereEq("id", assetID).Delete(ctx)

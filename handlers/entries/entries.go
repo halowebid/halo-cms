@@ -81,6 +81,10 @@ func Index(r *web.Request) *web.Response {
 		if err != nil {
 			return failure(err)
 		}
+		mediaAssets, err := entries.MediaOptions(r, visibleType.Fields)
+		if err != nil {
+			return failure(err)
+		}
 		if exists {
 			inverse, err := entries.InverseReferences(r, scope, entry.ID)
 			if err != nil {
@@ -94,11 +98,12 @@ func Index(r *web.Request) *web.Response {
 				"postType":          visibleType,
 				"entry":             entry,
 				"relationOptions":   relOptions,
+				"mediaAssets":       mediaAssets,
 				"inverseReferences": inverse,
 				"revisions":         revisions,
 			})
 		}
-		return inertia.Render("entries/create", inertia.Props{"postType": visibleType, "relationOptions": relOptions})
+		return inertia.Render("entries/create", inertia.Props{"postType": visibleType, "relationOptions": relOptions, "mediaAssets": mediaAssets})
 	}
 	items, hasMore, err := entries.List(r, scope, id, query.Search, query.Status, query.Page)
 	if err != nil {
@@ -137,7 +142,11 @@ func Create(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	return inertia.Render("entries/create", inertia.Props{"postType": visibleType, "relationOptions": relOptions})
+	mediaAssets, err := entries.MediaOptions(r, visibleType.Fields)
+	if err != nil {
+		return failure(err)
+	}
+	return inertia.Render("entries/create", inertia.Props{"postType": visibleType, "relationOptions": relOptions, "mediaAssets": mediaAssets})
 }
 
 func Edit(r *web.Request) *web.Response {
@@ -166,6 +175,10 @@ func Edit(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
+	mediaAssets, err := entries.MediaOptions(r, visibleType.Fields)
+	if err != nil {
+		return failure(err)
+	}
 	inverse, err := entries.InverseReferences(r, scope, entry.ID)
 	if err != nil {
 		return failure(err)
@@ -178,6 +191,7 @@ func Edit(r *web.Request) *web.Response {
 		"postType":          visibleType,
 		"entry":             entry,
 		"relationOptions":   relOptions,
+		"mediaAssets":       mediaAssets,
 		"inverseReferences": inverse,
 		"revisions":         revisions,
 	})

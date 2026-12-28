@@ -2,6 +2,7 @@ package feature_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
@@ -126,4 +127,103 @@ func TestMediaLibraryUploadFoldersReplaceAndDelete(t *testing.T) {
 	client.ActingAs(&admin).Delete("/dashboard/media/folders/" + folderID).AssertRedirect("/dashboard/media")
 	client.ActingAs(&admin).Delete("/dashboard/media/assets/" + asset.ID).AssertRedirect("/dashboard/media")
 	client.ActingAs(&admin).Get("/dashboard/media/assets/" + asset.ID + "/file").AssertStatus(404)
+}
+
+func TestMediaFieldValidationGalleryAndReferenceTracking(t *testing.T) {
+	const password = "sufficiently long password"
+	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}), laraveltest.FakeDisk())
+	client.Post("/setup", url.Values{
+		"setup_token": {setupToken}, "mode": {"on"}, "name": {"CMS Admin"}, "email": {"admin@example.com"},
+		"password": {password}, "password_confirmation": {password},
+		"site_name": {"Gallery Studio"}, "site_language": {"en"}, "site_timezone": {"UTC"},
+	}).AssertRedirect("/setup/complete")
+
+	admin, _ := model.Query[models.User]().WhereEq("email", "admin@example.com").First(client.Context())
+
+	// Upload one PNG image and one plain text document.
+	client.ActingAs(&admin).Upload("/dashboard/media/assets", url.Values{"name": {"Cover Photo"}}, webtest.File{
+		Field: "file", Name: "cover.png", Content: tinyPNG(t, 6, 4, color.RGBA{R: 10, G: 200, B: 80, A: 255}),
+	}).AssertRedirect("/dashboard/media")
+	client.ActingAs(&admin).Upload("/dashboard/media/assets", url.Values{"name": {"Spec Sheet"}}, webtest.File{
+		Field: "file", Name: "spec.txt", Content: []byte("product specifications"),
+	}).AssertRedirect("/dashboard/media")
+
+	var assets []models.MediaAsset
+	client.ActingAs(&admin).Get("/dashboard/media").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("assets", func(value []models.MediaAsset) bool { assets = value; return len(value) == 2 }).Etc()
+	})
+	var imgAsset, fileAsset models.MediaAsset
+	for _, a := range assets {
+		if a.IsImage {
+			imgAsset = a
+		} else {
+			fileAsset = a
+		}
+	}
+
+	// Define a Showcase post type with an image-only cover media field and an ordered gallery field.
+	fieldsJSON, _ := json.Marshal([]models.Field{
+		{Key: "title", Label: "Title", Kind: "text", Required: true},
+		{Key: "cover", Label: "Cover", Kind: "media", Constraints: &models.Constraints{Cardinality: "one", MediaKinds: []string{"image"}}},
+		{Key: "gallery", Label: "Gallery", Kind: "media", Constraints: &models.Constraints{Cardinality: "many"}},
+	})
+	client.ActingAs(&admin).Post(postTypesPath, url.Values{
+		"label": {"Showcase"}, "plural": {"Showcases"}, "key": {"showcases"}, "kind": {"collection"}, "fieldsJson": {string(fieldsJSON)},
+	}).AssertValid()
+
+	var pt models.PostType
+	client.ActingAs(&admin).Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { pt = value; return value.ID != "" }).Etc()
+	})
+	client.ActingAs(&admin).Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{
+		"candidateId": {pt.CandidateID}, "activeId": {""},
+	}).AssertValid()
+
+	ids := map[string]string{}
+	for _, f := range pt.Fields {
+		ids[f.Key] = f.ID
+	}
+	workspace := "/dashboard/content/" + pt.ID
+
+	// Reject placing a text file into an image-only media field.
+	badPayload, _ := json.Marshal(map[string]any{ids["title"]: "Bad", ids["cover"]: fileAsset.ID})
+	client.ActingAs(&admin).Post(workspace, url.Values{
+		"schemaRevision": {pt.CandidateID}, "operationId": {"mediaBadKind000000001"}, "changesJson": {string(badPayload)}, "clearJson": {"[]"},
+	}).AssertInvalid("cover")
+
+	// Valid image cover + ordered gallery succeeds and increments referenceCount.
+	goodPayload, _ := json.Marshal(map[string]any{
+		ids["title"]:   "Launch Showcase",
+		ids["cover"]:   imgAsset.ID,
+		ids["gallery"]: []string{imgAsset.ID, fileAsset.ID},
+	})
+	client.ActingAs(&admin).Post(workspace, url.Values{
+		"schemaRevision": {pt.CandidateID}, "operationId": {"mediaGood000000000001"}, "changesJson": {string(goodPayload)}, "clearJson": {"[]"},
+	}).AssertValid()
+
+	var refreshed []models.MediaAsset
+	client.ActingAs(&admin).Get("/dashboard/media").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("assets", func(value []models.MediaAsset) bool { refreshed = value; return len(value) == 2 }).Etc()
+	})
+	for _, a := range refreshed {
+		if a.ReferenceCount != 1 {
+			t.Fatalf("expected referenceCount=1 for asset %s, got %d", a.Name, a.ReferenceCount)
+		}
+	}
+
+	// Detaching cover from the entry leaves the library asset intact.
+	var list []models.Entry
+	client.ActingAs(&admin).Get(workspace).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entries", func(value []models.Entry) bool { list = value; return len(value) == 1 }).Etc()
+	})
+	clearCover, _ := json.Marshal([]string{ids["cover"]})
+	client.ActingAs(&admin).Patch(workspace+"/"+list[0].ID, url.Values{
+		"schemaRevision": {pt.CandidateID}, "expectedDraft": {list[0].DraftID}, "operationId": {"mediaDetachCover00001"},
+		"changesJson": {"{}"}, "clearJson": {string(clearCover)},
+	}).AssertValid()
+	client.ActingAs(&admin).Get("/dashboard/media/assets/" + imgAsset.ID + "/file").AssertOK()
+
+	// Deleting a globally referenced asset cleans up references safely.
+	client.ActingAs(&admin).Delete("/dashboard/media/assets/" + fileAsset.ID).AssertRedirect("/dashboard/media")
+	client.ActingAs(&admin).Get("/dashboard/media/assets/" + fileAsset.ID + "/file").AssertStatus(404)
 }

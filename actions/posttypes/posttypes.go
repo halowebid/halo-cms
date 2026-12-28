@@ -214,7 +214,7 @@ func validateFieldList(list []models.Field, ids map[string]bool, depth int, hasL
 		switch field.Kind {
 		case "text", "textarea", "slug", "email", "url", "boolean", "integer", "decimal", "money",
 			"date", "time", "datetime", "select", "multiselect", "radio", "checkbox_group", "json",
-			"color", "map", "measurement", "computed", "relation", "group", "repeater", "flexible":
+			"color", "map", "measurement", "computed", "relation", "media", "group", "repeater", "flexible":
 		default:
 			return invalid("Unsupported field kind.")
 		}
@@ -611,8 +611,8 @@ func validateConstraints(field models.Field) error {
 		}
 	}
 	if c.MinItems != nil || c.MaxItems != nil {
-		if !isMultiChoiceKind(field.Kind) && field.Kind != "repeater" && field.Kind != "flexible" && !(field.Kind == "relation" && c.Cardinality == "many") {
-			return invalid("Item count bounds are only valid on multi-choice, many-relation, repeater, or flexible fields.")
+		if !isMultiChoiceKind(field.Kind) && field.Kind != "repeater" && field.Kind != "flexible" && !((field.Kind == "relation" || field.Kind == "media") && c.Cardinality == "many") {
+			return invalid("Item count bounds are only valid on multi-choice, many-relation, media gallery, repeater, or flexible fields.")
 		}
 		if c.MinItems != nil && *c.MinItems < 0 {
 			return invalid("Minimum selections cannot be negative.")
@@ -660,17 +660,34 @@ func validateConstraints(field models.Field) error {
 			return invalid("JSON max depth must be between 1 and 32.")
 		}
 	}
-	if c.TargetTypeKey != "" || c.Cardinality != "" {
-		if field.Kind != "relation" {
-			return invalid("Relation settings are only valid on relation fields.")
+	if c.TargetTypeKey != "" || c.Cardinality != "" || len(c.MediaKinds) > 0 {
+		if field.Kind != "relation" && field.Kind != "media" {
+			return invalid("Relation or media settings are only valid on relation or media fields.")
 		}
-		if !keyPattern.MatchString(c.TargetTypeKey) {
-			return invalid("Relation target type key is invalid.")
+		if field.Kind == "relation" {
+			if len(c.MediaKinds) > 0 {
+				return invalid("Media kinds are only valid on media fields.")
+			}
+			if !keyPattern.MatchString(c.TargetTypeKey) {
+				return invalid("Relation target type key is invalid.")
+			}
+		}
+		if field.Kind == "media" {
+			if c.TargetTypeKey != "" {
+				return invalid("Target post type is only valid on relation fields.")
+			}
+			seenKinds := map[string]bool{}
+			for _, mk := range c.MediaKinds {
+				if (mk != "image" && mk != "file") || seenKinds[mk] {
+					return invalid("Media kinds must be unique values of image or file.")
+				}
+				seenKinds[mk] = true
+			}
 		}
 		switch c.Cardinality {
 		case "", "one", "many":
 		default:
-			return invalid("Relation cardinality must be one or many.")
+			return invalid("Cardinality must be one or many.")
 		}
 	}
 	if c.AllowAlpha || len(c.Palette) > 0 {

@@ -2,6 +2,7 @@ import type {
   Entry,
   EntryRevision,
   InverseReference,
+  MediaAsset,
   PostType,
   RelationOption,
 } from "@/types/content"
@@ -12,12 +13,14 @@ export function EditEntry({
   postType,
   entry,
   relationOptions,
+  mediaAssets,
   inverseReferences,
   revisions,
 }: {
   postType: PostType
   entry: Entry
   relationOptions?: Record<string, RelationOption[]>
+  mediaAssets?: MediaAsset[]
   inverseReferences?: InverseReference[]
   revisions?: EntryRevision[]
 }) {
@@ -27,6 +30,7 @@ export function EditEntry({
       postType={postType}
       entry={entry}
       relationOptions={relationOptions}
+      mediaAssets={mediaAssets}
       inverseReferences={inverseReferences}
       revisions={revisions}
     />

@@ -30,6 +30,7 @@ export const fieldKinds: { value: FieldKind; label: string }[] = [
   { value: "measurement", label: "Measurement" },
   { value: "computed", label: "Computed (read-only)" },
   { value: "relation", label: "Relation" },
+  { value: "media", label: "Media asset" },
   { value: "group", label: "Field group" },
   { value: "repeater", label: "Repeater" },
   { value: "flexible", label: "Flexible layout" },

@@ -21,6 +21,7 @@ export type FieldKind =
   | "measurement"
   | "computed"
   | "relation"
+  | "media"
   | "group"
   | "repeater"
   | "flexible"
@@ -73,6 +74,7 @@ export interface FieldConstraints {
   maxDepth?: number
   targetTypeKey?: string
   cardinality?: "one" | "many"
+  mediaKinds?: ("image" | "file")[]
   allowAlpha?: boolean
   palette?: string[]
   units?: string[]
@@ -213,4 +215,5 @@ export interface MediaAsset {
   creator: string
   url: string
   isImage: boolean
+  referenceCount?: number
 }

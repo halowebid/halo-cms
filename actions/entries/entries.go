@@ -551,7 +551,7 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 				storedValues = pickLocalizedValues(pt.Fields, values)
 				claimFields = localizedFieldsOnly(pt.Fields)
 			}
-			refs, err := validateAndCollectReferences(ctx, scope, claimFields, storedValues)
+			refs, mediaRefs, err := validateAndCollectReferences(ctx, scope, claimFields, storedValues)
 			if err != nil {
 				return err
 			}
@@ -569,7 +569,7 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			if err := db.Table("content_revisions").Insert(ctx, db.Values{"id": revisionID, "variant_id": v.ID, "schema_id": input.SchemaRevision, "parent_id": v.DraftID, "payload": string(payload), "origin": operation, "actor": actor, "created_at": now}); err != nil {
 				return err
 			}
-			if err := writeRevisionReferences(ctx, revisionID, row.ID, refs); err != nil {
+			if err := writeRevisionReferences(ctx, revisionID, row.ID, refs, mediaRefs); err != nil {
 				return err
 			}
 			count, err := db.Table("document_variants").WhereEq("id", v.ID).WhereEq("draft_id", v.DraftID).WhereEq("version", v.Version).Update(ctx, db.Values{"draft_id": revisionID, "version": v.Version + 1})

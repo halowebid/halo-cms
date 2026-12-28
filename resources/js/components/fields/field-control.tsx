@@ -6,6 +6,7 @@ import type {
   Field,
   FieldKind,
   FieldValue,
+  MediaAsset,
   MoneyValue,
   RelationOption,
 } from "@/types/content"
@@ -36,6 +37,7 @@ import {
   MapFieldInput,
   MeasurementFieldInput,
 } from "./extra-inputs"
+import { MediaFieldInput } from "./media-input"
 import {
   FlexibleFieldInput,
   GroupFieldInput,
@@ -62,6 +64,7 @@ interface Props {
   allErrors?: Record<string, string>
   errorPath?: string
   relationOptions?: Record<string, RelationOption[]>
+  mediaAssets?: MediaAsset[]
   sourceValue?: string
 }
 
@@ -94,6 +97,7 @@ export function FieldControl({
   allErrors,
   errorPath,
   relationOptions,
+  mediaAssets,
   sourceValue,
 }: Props) {
   const id = controlId ?? `field-${field.id}`
@@ -123,6 +127,7 @@ export function FieldControl({
         allErrors={allErrors}
         errorPath={errorPath ?? field.key}
         relationOptions={relationOptions}
+        mediaAssets={mediaAssets}
         describedBy={describedBy}
         sourceValue={sourceValue}
       />
@@ -429,6 +434,7 @@ const inputByKind: Record<FieldKind, ComponentType<InputProps>> = {
   measurement: MeasurementFieldInput,
   computed: ComputedFieldInput,
   relation: RelationFieldInput,
+  media: MediaFieldInput,
   group: GroupInputAdapter,
   repeater: RepeaterInputAdapter,
   flexible: FlexibleInputAdapter,

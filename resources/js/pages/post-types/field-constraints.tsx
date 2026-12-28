@@ -31,6 +31,7 @@ import {
   ChoiceConstraints,
   DateConstraints,
   JsonConstraints,
+  MediaConstraints,
   RelationConstraints,
 } from "./structured-constraints"
 
@@ -289,6 +290,32 @@ export function ScalarConstraintSection({
       />
     )
 
+  return (
+    <StructuredConstraintSection
+      localId={localId}
+      field={field}
+      constraints={constraints}
+      allFields={allFields}
+      availableTypes={availableTypes}
+      activeField={activeField}
+      onPatch={onPatch}
+    />
+  )
+}
+
+export function StructuredConstraintSection({
+  localId,
+  field,
+  constraints,
+  allFields,
+  availableTypes,
+  activeField,
+  onPatch,
+}: ConstraintEditorProps & {
+  allFields: { field: Field }[]
+  availableTypes?: TypeOption[]
+  activeField?: Field
+}) {
   if (field.kind === "date" || field.kind === "datetime")
     return (
       <DateConstraints
@@ -328,6 +355,17 @@ export function ScalarConstraintSection({
         field={field}
         constraints={constraints}
         availableTypes={availableTypes}
+        locked={Boolean(activeField)}
+        onPatch={onPatch}
+      />
+    )
+
+  if (field.kind === "media")
+    return (
+      <MediaConstraints
+        localId={localId}
+        field={field}
+        constraints={constraints}
         locked={Boolean(activeField)}
         onPatch={onPatch}
       />

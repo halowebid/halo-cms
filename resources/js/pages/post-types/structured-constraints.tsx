@@ -324,6 +324,39 @@ export function JsonConstraints({ localId, constraints, onPatch }: Props) {
   )
 }
 
+export function CardinalitySelect({
+  id,
+  label,
+  oneLabel,
+  manyLabel,
+  value,
+  locked,
+  onChange,
+}: {
+  id: string
+  label: string
+  oneLabel: string
+  manyLabel: string
+  value: "one" | "many"
+  locked: boolean
+  onChange: (value: string | null) => void
+}) {
+  return (
+    <Stack>
+      <Label htmlFor={id}>{label}</Label>
+      <Select value={value} disabled={locked} onValueChange={onChange}>
+        <SelectTrigger id={id}>
+          <SelectValue>{value === "many" ? manyLabel : oneLabel}</SelectValue>
+        </SelectTrigger>
+        <SelectPopup>
+          <SelectItem value="one">{oneLabel}</SelectItem>
+          <SelectItem value="many">{manyLabel}</SelectItem>
+        </SelectPopup>
+      </Select>
+    </Stack>
+  )
+}
+
 export function RelationConstraints({
   localId,
   constraints,
@@ -387,30 +420,92 @@ export function RelationConstraints({
             />
           )}
         </Stack>
-        <Stack>
-          <Label htmlFor={`rel-card-${localId}`}>Cardinality</Label>
-          <Select
-            value={cardinality}
-            disabled={locked}
-            onValueChange={changeCardinality}
-          >
-            <SelectTrigger id={`rel-card-${localId}`}>
-              <SelectValue>
-                {cardinality === "many" ? "Many entries" : "One entry"}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              <SelectItem value="one">One entry</SelectItem>
-              <SelectItem value="many">Many entries</SelectItem>
-            </SelectPopup>
-          </Select>
-        </Stack>
+        <CardinalitySelect
+          id={`rel-card-${localId}`}
+          label="Cardinality"
+          oneLabel="One entry"
+          manyLabel="Many entries"
+          value={cardinality}
+          locked={locked}
+          onChange={changeCardinality}
+        />
       </Box>
       {cardinality === "many" && (
         <ItemBoundsInputs
           localId={`rel-${localId}`}
           minLabel="Min related entries"
           maxLabel="Max related entries"
+          constraints={constraints}
+          onPatch={onPatch}
+        />
+      )}
+    </Stack>
+  )
+}
+
+export function MediaConstraints({
+  localId,
+  constraints,
+  locked,
+  onPatch,
+}: Props & { locked: boolean }) {
+  const cardinality = constraints.cardinality ?? "one"
+  const kinds = constraints.mediaKinds ?? []
+
+  const kindChoice =
+    kinds.length === 1 && kinds[0] === "image"
+      ? "image"
+      : kinds.length === 1 && kinds[0] === "file"
+        ? "file"
+        : "any"
+
+  const changeCardinality = useEventCallback((value: string | null) => {
+    if (value === "one" || value === "many") onPatch({ cardinality: value })
+  })
+
+  const changeKind = useEventCallback((value: string | null) => {
+    if (value === "image") onPatch({ mediaKinds: ["image"] })
+    else if (value === "file") onPatch({ mediaKinds: ["file"] })
+    else onPatch({ mediaKinds: undefined })
+  })
+
+  return (
+    <Stack>
+      <Box render={<div {...stylex.props(styles.grid)} />}>
+        <CardinalitySelect
+          id={`media-card-${localId}`}
+          label="Selection"
+          oneLabel="Single asset"
+          manyLabel="Gallery (multiple)"
+          value={cardinality}
+          locked={locked}
+          onChange={changeCardinality}
+        />
+        <Stack>
+          <Label htmlFor={`media-kind-${localId}`}>Allowed asset types</Label>
+          <Select value={kindChoice} onValueChange={changeKind}>
+            <SelectTrigger id={`media-kind-${localId}`}>
+              <SelectValue>
+                {kindChoice === "image"
+                  ? "Images only"
+                  : kindChoice === "file"
+                    ? "Documents & files only"
+                    : "Any allowed media"}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="any">Any allowed media</SelectItem>
+              <SelectItem value="image">Images only</SelectItem>
+              <SelectItem value="file">Documents & files only</SelectItem>
+            </SelectPopup>
+          </Select>
+        </Stack>
+      </Box>
+      {cardinality === "many" && (
+        <ItemBoundsInputs
+          localId={`media-${localId}`}
+          minLabel="Min assets"
+          maxLabel="Max assets"
           constraints={constraints}
           onPatch={onPatch}
         />
