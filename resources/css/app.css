@@ -559,4 +559,10 @@ main a:focus-visible {
     line-height: 1.5;
     margin-block-start: 0.5rem;
   }
+
+  .halo-rt-hr {
+    border: 0;
+    border-block-start: 1px solid var(--border);
+    margin-block: 1.25em;
+  }
 }

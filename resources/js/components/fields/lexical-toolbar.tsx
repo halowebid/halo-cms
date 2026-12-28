@@ -1,4 +1,4 @@
-import type { ChangeEvent } from "react"
+import type { ChangeEvent, MouseEvent } from "react"
 
 import { Link } from "@inertiajs/react"
 import { $createCodeNode } from "@lexical/code"
@@ -8,6 +8,7 @@ import {
   INSERT_UNORDERED_LIST_COMMAND,
 } from "@lexical/list"
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext"
+import { INSERT_HORIZONTAL_RULE_COMMAND } from "@lexical/react/LexicalHorizontalRuleNode"
 import { $createHeadingNode, $createQuoteNode } from "@lexical/rich-text"
 import { $setBlocksType } from "@lexical/selection"
 import { INSERT_TABLE_COMMAND } from "@lexical/table"
@@ -29,6 +30,7 @@ import {
   Link2Icon,
   ListIcon,
   ListOrderedIcon,
+  MinusIcon,
   Redo2Icon,
   StrikethroughIcon,
   TableIcon,
@@ -74,6 +76,10 @@ const blockLabels = new Map<BlockType, string>([
   ["ol", "Numbered list"],
 ])
 
+function keepSelection(event: MouseEvent<HTMLButtonElement>) {
+  event.preventDefault()
+}
+
 export function LexicalToolbar({
   preset,
   mediaAssets,
@@ -110,6 +116,7 @@ export function LexicalToolbar({
           <BlockInsertControls
             blockType={activeFormat.blockType}
             mediaAssets={mediaAssets}
+            preset={preset}
           />
         </>
       )}
@@ -140,6 +147,7 @@ export function HistoryControls() {
         variant="ghost"
         aria-label="Undo"
         title="Undo (Ctrl+Z)"
+        onMouseDown={keepSelection}
         onClick={undo}
       >
         <Undo2Icon size={15} aria-hidden />
@@ -150,6 +158,7 @@ export function HistoryControls() {
         variant="ghost"
         aria-label="Redo"
         title="Redo (Ctrl+Shift+Z)"
+        onMouseDown={keepSelection}
         onClick={redo}
       >
         <Redo2Icon size={15} aria-hidden />
@@ -251,6 +260,7 @@ export function InlineMarkControls({
         aria-label="Bold"
         aria-pressed={activeFormat.bold}
         title="Bold (Ctrl+B)"
+        onMouseDown={keepSelection}
         onClick={formatBold}
       >
         <BoldIcon size={15} aria-hidden />
@@ -262,6 +272,7 @@ export function InlineMarkControls({
         aria-label="Italic"
         aria-pressed={activeFormat.italic}
         title="Italic (Ctrl+I)"
+        onMouseDown={keepSelection}
         onClick={formatItalic}
       >
         <ItalicIcon size={15} aria-hidden />
@@ -273,6 +284,7 @@ export function InlineMarkControls({
         aria-label="Underline"
         aria-pressed={activeFormat.underline}
         title="Underline (Ctrl+U)"
+        onMouseDown={keepSelection}
         onClick={formatUnderline}
       >
         <UnderlineIcon size={15} aria-hidden />
@@ -284,6 +296,7 @@ export function InlineMarkControls({
         aria-label="Strikethrough"
         aria-pressed={activeFormat.strikethrough}
         title="Strikethrough"
+        onMouseDown={keepSelection}
         onClick={formatStrike}
       >
         <StrikethroughIcon size={15} aria-hidden />
@@ -295,6 +308,7 @@ export function InlineMarkControls({
         aria-label="Inline code"
         aria-pressed={activeFormat.code}
         title="Inline code"
+        onMouseDown={keepSelection}
         onClick={formatCode}
       >
         <CodeIcon size={15} aria-hidden />
@@ -384,9 +398,11 @@ export function LinkPopoverControl({ isLink }: { isLink: boolean }) {
 export function BlockInsertControls({
   blockType,
   mediaAssets,
+  preset,
 }: {
   blockType: BlockType
   mediaAssets: MediaAsset[]
+  preset: "compact" | "article" | "page"
 }) {
   const [editor] = useLexicalComposerContext()
 
@@ -406,6 +422,10 @@ export function BlockInsertControls({
     })
   })
 
+  const insertDivider = useEventCallback(() => {
+    editor.dispatchCommand(INSERT_HORIZONTAL_RULE_COMMAND, undefined)
+  })
+
   return (
     <Box render={<div {...stylex.props(styles.group)} />}>
       <Button
@@ -415,6 +435,7 @@ export function BlockInsertControls({
         aria-label="Bulleted list"
         aria-pressed={blockType === "ul"}
         title="Bulleted list"
+        onMouseDown={keepSelection}
         onClick={insertBullets}
       >
         <ListIcon size={15} aria-hidden />
@@ -426,6 +447,7 @@ export function BlockInsertControls({
         aria-label="Numbered list"
         aria-pressed={blockType === "ol"}
         title="Numbered list"
+        onMouseDown={keepSelection}
         onClick={insertNumbers}
       >
         <ListOrderedIcon size={15} aria-hidden />
@@ -436,10 +458,24 @@ export function BlockInsertControls({
         variant="ghost"
         aria-label="Insert table"
         title="Insert 3x3 table"
+        onMouseDown={keepSelection}
         onClick={insertTable}
       >
         <TableIcon size={15} aria-hidden />
       </Button>
+      {preset === "page" && (
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Insert divider"
+          title="Insert divider"
+          onMouseDown={keepSelection}
+          onClick={insertDivider}
+        >
+          <MinusIcon size={15} aria-hidden />
+        </Button>
+      )}
       <ImagePopoverControl mediaAssets={mediaAssets} />
     </Box>
   )

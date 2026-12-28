@@ -2,6 +2,7 @@ import { LexicalComposer } from "@lexical/react/LexicalComposer"
 import { ContentEditable } from "@lexical/react/LexicalContentEditable"
 import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary"
 import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin"
+import { HorizontalRulePlugin } from "@lexical/react/LexicalHorizontalRulePlugin"
 import { LinkPlugin } from "@lexical/react/LexicalLinkPlugin"
 import { ListPlugin } from "@lexical/react/LexicalListPlugin"
 import { OnChangePlugin } from "@lexical/react/LexicalOnChangePlugin"
@@ -228,6 +229,7 @@ export function RichTextFieldInput({
         <LinkPlugin />
         {preset !== "compact" && <ListPlugin />}
         {preset !== "compact" && <TablePlugin />}
+        {preset === "page" && <HorizontalRulePlugin />}
         <OnChangePlugin onChange={handleEditorChange} />
       </LexicalComposer>
       <Box render={<div {...stylex.props(styles.footer)} />}>

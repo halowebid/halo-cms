@@ -15,6 +15,7 @@ import type { ReactElement } from "react"
 import { $isCodeNode, CodeHighlightNode, CodeNode } from "@lexical/code"
 import { $isLinkNode, LinkNode } from "@lexical/link"
 import { $isListNode, ListItemNode, ListNode } from "@lexical/list"
+import { HorizontalRuleNode } from "@lexical/react/LexicalHorizontalRuleNode"
 import {
   $isHeadingNode,
   $isQuoteNode,
@@ -82,6 +83,7 @@ export const lexicalTheme: EditorThemeClasses = {
   table: "halo-rt-table",
   tableCell: "halo-rt-td",
   tableCellHeader: "halo-rt-th",
+  hr: "halo-rt-hr",
   text: {
     bold: "halo-rt-text-bold",
     italic: "halo-rt-text-italic",
@@ -214,10 +216,19 @@ export const articleNodes: Klass<LexicalNode>[] = [
   ImageNode,
 ]
 
+export const pageNodes: Klass<LexicalNode>[] = [
+  ...articleNodes,
+  HorizontalRuleNode,
+]
+
 export function nodesForPreset(
   preset: "compact" | "article" | "page",
 ): Klass<LexicalNode>[] {
-  return preset === "compact" ? compactNodes : articleNodes
+  if (preset === "compact") return compactNodes
+
+  if (preset === "page") return pageNodes
+
+  return articleNodes
 }
 
 export function serializeInitialEditorState(
