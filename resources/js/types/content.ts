@@ -138,6 +138,16 @@ export interface Entry {
   values: Record<string, FieldValue>
 }
 
+export interface EntryRevision {
+  id: string
+  parentId: string
+  origin: string
+  actor: string
+  createdAt: string
+  current: boolean
+  values: Record<string, FieldValue>
+}
+
 export interface RelationOption {
   id: string
   title: string

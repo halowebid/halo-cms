@@ -11,3 +11,13 @@ type Entry struct {
 	DraftID          string                     `json:"draftId"`
 	Values           map[string]json.RawMessage `json:"values"`
 }
+
+type EntryRevision struct {
+	ID        string                     `json:"id"`
+	ParentID  string                     `json:"parentId"`
+	Origin    string                     `json:"origin"`
+	Actor     string                     `json:"actor"`
+	CreatedAt string                     `json:"createdAt"`
+	Current   bool                       `json:"current"`
+	Values    map[string]json.RawMessage `json:"values"`
+}

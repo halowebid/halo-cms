@@ -1,0 +1,151 @@
+package feature_test
+
+import (
+	"encoding/json"
+	"net/url"
+	"testing"
+
+	"github.com/halowebid/halo-cms/models"
+	"github.com/halowebid/halo-cms/tests"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
+	"go.laravel.com/webtest"
+)
+
+func TestRevisionHistoryAndDraftRestoration(t *testing.T) {
+	const password = "sufficiently long password"
+	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}))
+	client.Post("/setup", url.Values{
+		"setup_token": {setupToken}, "mode": {"on"}, "name": {"CMS Admin"}, "email": {"admin@example.com"},
+		"password": {password}, "password_confirmation": {password},
+		"site_name": {"History Studio"}, "site_language": {"en"}, "site_timezone": {"UTC"},
+	}).AssertRedirect("/setup/complete")
+
+	admin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fieldsJSON, _ := json.Marshal([]models.Field{
+		{Key: "title", Label: "Title", Kind: "text", Required: true},
+		{Key: "slug", Label: "Slug", Kind: "slug", Required: true, Unique: true},
+		{Key: "internal_notes", Label: "Internal notes", Kind: "textarea"},
+	})
+	client.ActingAs(&admin).Post(postTypesPath, url.Values{
+		"label": {"Article"}, "plural": {"Articles"}, "key": {"articles"}, "kind": {"collection"}, "fieldsJson": {string(fieldsJSON)},
+	}).AssertValid()
+
+	var pt models.PostType
+	client.ActingAs(&admin).Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { pt = value; return value.ID != "" }).Etc()
+	})
+	client.ActingAs(&admin).Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{
+		"candidateId": {pt.CandidateID}, "activeId": {""},
+	}).AssertValid()
+
+	ids := map[string]string{}
+	for _, f := range pt.Fields {
+		ids[f.Key] = f.ID
+	}
+	workspace := "/dashboard/content/" + pt.ID
+
+	// Create revision 1.
+	v1Payload, _ := json.Marshal(map[string]any{
+		ids["title"]: "Version One", ids["slug"]: "version-one", ids["internal_notes"]: "Secret v1",
+	})
+	client.ActingAs(&admin).Post(workspace, url.Values{
+		"schemaRevision": {pt.CandidateID}, "operationId": {"histCreate00000000001"}, "changesJson": {string(v1Payload)}, "clearJson": {"[]"},
+	}).AssertValid()
+
+	var entries []models.Entry
+	client.ActingAs(&admin).Get(workspace).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entries", func(value []models.Entry) bool { entries = value; return len(value) == 1 }).Etc()
+	})
+	doc := entries[0]
+
+	// Update to revision 2.
+	v2Payload, _ := json.Marshal(map[string]any{
+		ids["title"]: "Version Two", ids["slug"]: "version-two", ids["internal_notes"]: "Secret v2",
+	})
+	client.ActingAs(&admin).Patch(workspace+"/"+doc.ID, url.Values{
+		"schemaRevision": {pt.CandidateID}, "expectedDraft": {doc.DraftID}, "operationId": {"histUpdate00000000001"},
+		"changesJson": {string(v2Payload)}, "clearJson": {"[]"},
+	}).AssertValid()
+
+	// Edit page lists both revisions newest first.
+	var revisions []models.EntryRevision
+	var currentEntry models.Entry
+	client.ActingAs(&admin).Get(workspace + "/" + doc.ID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entry", func(value models.Entry) bool { currentEntry = value; return value.Title == "Version Two" }).
+			Where("revisions", func(value []models.EntryRevision) bool { revisions = value; return len(value) == 2 }).Etc()
+	})
+	if !revisions[0].Current || revisions[1].Current {
+		t.Fatalf("expected newest revision to be current, got %+v", revisions)
+	}
+	rev1ID := revisions[1].ID
+
+	// Stale expectedDraft is rejected.
+	client.ActingAs(&admin).Post(workspace+"/"+doc.ID+"/revisions/"+rev1ID+"/restore", url.Values{
+		"schemaRevision": {pt.CandidateID}, "expectedDraft": {rev1ID}, "operationId": {"histRestoreStale00001"},
+	}).AssertInvalid("form")
+
+	// Create an author who cannot read or mutate internal_notes.
+	client.ActingAs(&admin).Post("/dashboard/users", url.Values{
+		"name": {"Editor"}, "email": {"editor@example.com"}, "password": {password},
+	}).AssertRedirect("/dashboard/users")
+	editorUser, _ := model.Query[models.User]().WhereEq("email", "editor@example.com").First(client.Context())
+	client.ActingAs(&admin).Post("/dashboard/roles", url.Values{
+		"name": {"Scoped Editor"}, "key": {"scoped_editor"}, "manageContent": {"true"}, "contentScope": {"all"},
+		"deniedFieldsJson": {`["articles.internal_notes"]`},
+	}).AssertRedirect("/dashboard/users")
+	rolesList, _ := models.ListRoles(client.Context())
+	client.ActingAs(&admin).Post("/dashboard/roles/assignments", url.Values{
+		"subject": {editorUser.ID}, "roleId": {rolesList[0].ID},
+	}).AssertRedirect("/dashboard/users")
+
+	editor := client.NewBrowser()
+	editor.Post("/auth/login", url.Values{"email": {"editor@example.com"}, "password": {password}}).AssertRedirect("/dashboard")
+
+	// Scoped editor does not see internal_notes in revision history.
+	editor.Get(workspace + "/" + doc.ID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("revisions", func(value []models.EntryRevision) bool {
+			for _, rev := range value {
+				if _, leaked := rev.Values[ids["internal_notes"]]; leaked {
+					return false
+				}
+			}
+			return len(value) == 2
+		}).Etc()
+	})
+
+	// Scoped editor restores rev1: title & slug revert to v1, hidden internal_notes stays "Secret v2", and a 3rd revision is created.
+	editor.Post(workspace+"/"+doc.ID+"/revisions/"+rev1ID+"/restore", url.Values{
+		"schemaRevision": {pt.CandidateID}, "expectedDraft": {currentEntry.DraftID}, "operationId": {"histRestore0000000001"},
+	}).AssertValid()
+
+	var afterRevs []models.EntryRevision
+	var restoredEntry models.Entry
+	client.ActingAs(&admin).Get(workspace + "/" + doc.ID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entry", func(value models.Entry) bool { restoredEntry = value; return value.Title == "Version One" }).
+			Where("revisions", func(value []models.EntryRevision) bool { afterRevs = value; return len(value) == 3 }).Etc()
+	})
+	if afterRevs[0].Origin != "restore_revision" || afterRevs[0].ID == rev1ID {
+		t.Fatalf("expected new restore_revision snapshot, got %+v", afterRevs[0])
+	}
+	var notes string
+	_ = json.Unmarshal(restoredEntry.Values[ids["internal_notes"]], &notes)
+	if notes != "Secret v2" {
+		t.Fatalf("expected hidden internal_notes to remain 'Secret v2', got %q", notes)
+	}
+
+	// Another entry claims "version-two"; attempting to restore rev2 fails cleanly with unique field error.
+	otherPayload, _ := json.Marshal(map[string]any{ids["title"]: "Other", ids["slug"]: "version-two"})
+	client.ActingAs(&admin).Post(workspace, url.Values{
+		"schemaRevision": {pt.CandidateID}, "operationId": {"histOtherDoc000000001"}, "changesJson": {string(otherPayload)}, "clearJson": {"[]"},
+	}).AssertValid()
+
+	rev2ID := afterRevs[1].ID
+	client.ActingAs(&admin).Post(workspace+"/"+doc.ID+"/revisions/"+rev2ID+"/restore", url.Values{
+		"schemaRevision": {pt.CandidateID}, "expectedDraft": {restoredEntry.DraftID}, "operationId": {"histRestoreDupSlug001"},
+	}).AssertInvalid("slug")
+}

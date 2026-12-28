@@ -86,11 +86,16 @@ func Index(r *web.Request) *web.Response {
 			if err != nil {
 				return failure(err)
 			}
+			revisions, err := entries.ListRevisions(r, scope, id, entry.ID, query.Locale)
+			if err != nil {
+				return failure(err)
+			}
 			return inertia.Render("entries/edit", inertia.Props{
 				"postType":          visibleType,
 				"entry":             entry,
 				"relationOptions":   relOptions,
 				"inverseReferences": inverse,
+				"revisions":         revisions,
 			})
 		}
 		return inertia.Render("entries/create", inertia.Props{"postType": visibleType, "relationOptions": relOptions})
@@ -165,11 +170,16 @@ func Edit(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
+	revisions, err := entries.ListRevisions(r, scope, typeID, entry.ID, query.Locale)
+	if err != nil {
+		return failure(err)
+	}
 	return inertia.Render("entries/edit", inertia.Props{
 		"postType":          visibleType,
 		"entry":             entry,
 		"relationOptions":   relOptions,
 		"inverseReferences": inverse,
+		"revisions":         revisions,
 	})
 }
 
@@ -178,6 +188,37 @@ func Update(r *web.Request) *web.Response    { return write(r, "update") }
 func Duplicate(r *web.Request) *web.Response { return write(r, "duplicate") }
 func Trash(r *web.Request) *web.Response     { return write(r, "trash") }
 func Restore(r *web.Request) *web.Response   { return write(r, "restore") }
+
+func RestoreRevision(r *web.Request) *web.Response {
+	form, err := r.Validate[input]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !rules.ContentFields(r, "schemaRevision", "expectedDraft", "operationId", "locale", "changesJson", "clearJson") {
+		return web.Invalid("form", "Submit only the listed fields, once each.")
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	typeID := r.PathValue("type")
+	docID := r.PathValue("document")
+	revisionID := r.PathValue("revision")
+	id, err := entries.RestoreRevision(r, scope, typeID, docID, revisionID, entries.Input{
+		SchemaRevision: form.SchemaRevision,
+		ExpectedDraft:  form.ExpectedDraft,
+		OperationID:    form.OperationID,
+		Locale:         form.Locale,
+	})
+	if err != nil {
+		return failure(err)
+	}
+	path := "/dashboard/content/" + typeID + "/" + id + "/edit"
+	if form.Locale != "" {
+		path += "?locale=" + form.Locale
+	}
+	return web.Redirect(path).WithStatus(http.StatusSeeOther)
+}
 
 func write(r *web.Request, operation string) *web.Response {
 	form, err := r.Validate[input]()

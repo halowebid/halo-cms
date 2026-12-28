@@ -5,6 +5,7 @@ import { useState } from "react"
 
 import type {
   Entry,
+  EntryRevision,
   Field,
   FieldValue,
   InverseReference,
@@ -25,6 +26,8 @@ import { useEventCallback } from "@/hooks/use-event-callback"
 import { Workspace } from "@/layouts/workspace"
 import { isFieldVisible } from "@/lib/field-kinds"
 import { tokens } from "@/styles/tokens.stylex"
+
+import { RevisionsPanel } from "./revisions-panel"
 
 function tabName(field: Field): string {
   const trimmed = field.tab?.trim() ?? ""
@@ -89,11 +92,13 @@ export function EntryEditor({
   entry,
   relationOptions,
   inverseReferences,
+  revisions,
 }: {
   postType: PostType
   entry?: Entry
   relationOptions?: Record<string, RelationOption[]>
   inverseReferences?: InverseReference[]
+  revisions?: EntryRevision[]
 }) {
   const [values, setValues] = useState<Record<string, FieldValue>>(() =>
     initialEntryValues(postType, entry),
@@ -212,6 +217,15 @@ export function EntryEditor({
           <InverseReferencesPanel
             label={postType.label}
             references={inverseReferences}
+          />
+        )}
+        {entry && revisions && revisions.length > 0 && (
+          <RevisionsPanel
+            base={base}
+            dirty={dirty}
+            entry={entry}
+            postType={postType}
+            revisions={revisions}
           />
         )}
       </Workspace>
