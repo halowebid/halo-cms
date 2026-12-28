@@ -19,6 +19,7 @@ export type FieldKind =
   | "color"
   | "map"
   | "measurement"
+  | "computed"
   | "relation"
   | "group"
   | "repeater"
@@ -75,6 +76,7 @@ export interface FieldConstraints {
   allowAlpha?: boolean
   palette?: string[]
   units?: string[]
+  formula?: string
 }
 
 export interface Field {

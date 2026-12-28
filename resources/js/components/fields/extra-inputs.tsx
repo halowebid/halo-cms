@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Stack } from "@/components/ui/stack"
+import { Text } from "@/components/ui/text"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { isNumber, isString } from "@/lib/stylex"
 import { tokens } from "@/styles/tokens.stylex"
@@ -317,6 +318,31 @@ export function MeasurementFieldInput({
         </Box>
       )}
     </Box>
+  )
+}
+
+export function ComputedFieldInput({
+  value,
+  controlId,
+  describedBy,
+}: ExtraInputProps) {
+  const display = value != null && !(value instanceof Object) ? `${value}` : ""
+
+  return (
+    <Stack>
+      <Input
+        id={controlId}
+        type="text"
+        value={display}
+        placeholder="Calculated automatically on save"
+        readOnly
+        disabled
+        aria-describedby={describedBy}
+      />
+      <Text tone="muted" size="small">
+        Read-only value calculated automatically by the server.
+      </Text>
+    </Stack>
   )
 }
 

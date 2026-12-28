@@ -73,3 +73,65 @@ func TestColorMapAndMeasurementFields(t *testing.T) {
 		AssertProp("entry.values."+ids["floor_area"]+".value", "120.50").
 		AssertProp("entry.values."+ids["floor_area"]+".unit", "m2")
 }
+
+func TestComputedFieldsReadOnlyAndRecalculation(t *testing.T) {
+	client := tests.New(t)
+	// Cyclic computed formulas must be rejected at schema save time.
+	cyclic, _ := json.Marshal([]models.Field{
+		{Key: "a", Label: "A", Kind: "computed", Constraints: &models.Constraints{Formula: "lower(b)"}},
+		{Key: "b", Label: "B", Kind: "computed", Constraints: &models.Constraints{Formula: "upper(a)"}},
+	})
+	client.From(postTypesPath+"/create").Post(postTypesPath, url.Values{
+		"label": {"Cycle"}, "plural": {"Cycles"}, "key": {"cycles"}, "kind": {"collection"}, "fieldsJson": {string(cyclic)},
+	}).AssertInvalid("form")
+
+	fields := []models.Field{
+		{Key: "first_name", Label: "First name", Kind: "text", Required: true},
+		{Key: "last_name", Label: "Last name", Kind: "text", Required: true},
+		{Key: "full_name", Label: "Full name", Kind: "computed", Constraints: &models.Constraints{Formula: "concat(first_name, last_name)"}},
+		{Key: "unit_price", Label: "Unit price", Kind: "decimal", Required: true},
+		{Key: "quantity", Label: "Quantity", Kind: "integer", Required: true},
+		{Key: "line_total", Label: "Line total", Kind: "computed", Constraints: &models.Constraints{Formula: "mul(unit_price, quantity)"}},
+	}
+	encoded, _ := json.Marshal(fields)
+	client.Post(postTypesPath, url.Values{
+		"label": {"Quote"}, "plural": {"Quotes"}, "key": {"quotes"}, "kind": {"collection"}, "fieldsJson": {string(encoded)},
+	}).AssertValid()
+
+	var pt models.PostType
+	client.Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { pt = value; return value.ID != "" }).Etc()
+	})
+	workspace := "/dashboard/content/" + pt.ID
+	client.Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{"candidateId": {pt.CandidateID}, "activeId": {""}}).AssertValid()
+
+	ids := map[string]string{}
+	for _, f := range pt.Fields {
+		ids[f.Key] = f.ID
+	}
+
+	// Direct writes to computed fields are rejected.
+	forged, _ := json.Marshal(map[string]any{
+		ids["first_name"]: "Ada",
+		ids["last_name"]:  "Lovelace",
+		ids["full_name"]:  "Forged Name",
+		ids["unit_price"]: "12.50",
+		ids["quantity"]:   3,
+	})
+	client.From(workspace+"/create").Post(workspace, url.Values{
+		"schemaRevision": {pt.CandidateID}, "operationId": {"forgedComputed0000001"}, "changesJson": {string(forged)}, "clearJson": {"[]"},
+	}).AssertInvalid("form", "full_name")
+
+	// Server automatically computes exact concat and decimal product.
+	valid, _ := json.Marshal(map[string]any{
+		ids["first_name"]: "Ada",
+		ids["last_name"]:  "Lovelace",
+		ids["unit_price"]: "12.50",
+		ids["quantity"]:   3,
+	})
+	client.Post(workspace, url.Values{
+		"schemaRevision": {pt.CandidateID}, "operationId": {"validComputed00000001"}, "changesJson": {string(valid)}, "clearJson": {"[]"},
+	}).AssertValid().AssertInertia("entries/edit").
+		AssertProp("entry.values."+ids["full_name"], "Ada Lovelace").
+		AssertProp("entry.values."+ids["line_total"], "37.50")
+}

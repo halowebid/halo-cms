@@ -173,9 +173,12 @@ func validateFieldList(list []models.Field, ids map[string]bool, depth int) erro
 		switch field.Kind {
 		case "text", "textarea", "slug", "email", "url", "boolean", "integer", "decimal", "money",
 			"date", "time", "datetime", "select", "multiselect", "radio", "checkbox_group", "json",
-			"color", "map", "measurement", "relation", "group", "repeater", "flexible":
+			"color", "map", "measurement", "computed", "relation", "group", "repeater", "flexible":
 		default:
 			return invalid("Unsupported field kind.")
+		}
+		if field.Kind == "computed" && field.Required {
+			return invalid("Computed fields cannot be required.")
 		}
 		if field.Unique {
 			if depth > 0 {
@@ -237,6 +240,11 @@ func validateFieldList(list []models.Field, ids map[string]bool, depth int) erro
 		if err := validateConditions(field, fieldsByKey); err != nil {
 			return err
 		}
+		if field.Kind == "computed" {
+			if err := validateComputedFormula(field, fieldsByKey); err != nil {
+				return err
+			}
+		}
 		if field.Kind == "group" || field.Kind == "repeater" {
 			if err := validateFieldList(field.Fields, ids, depth+1); err != nil {
 				return err
@@ -261,7 +269,108 @@ func validateFieldList(list []models.Field, ids map[string]bool, depth int) erro
 			}
 		}
 	}
-	return detectConditionCycles(list)
+	if err := detectConditionCycles(list); err != nil {
+		return err
+	}
+	return detectComputedCycles(list)
+}
+
+func parseFormula(raw string) (string, []string, error) {
+	trimmed := strings.TrimSpace(raw)
+	open := strings.IndexByte(trimmed, '(')
+	if open <= 0 || !strings.HasSuffix(trimmed, ")") {
+		return "", nil, invalid("Formula must use format operator(field1, field2).")
+	}
+	op := strings.TrimSpace(trimmed[:open])
+	switch op {
+	case "concat", "add", "sub", "mul", "lower", "upper", "slug":
+	default:
+		return "", nil, invalid("Unsupported formula operator.")
+	}
+	inner := strings.TrimSpace(trimmed[open+1 : len(trimmed)-1])
+	if inner == "" {
+		return "", nil, invalid("Formula must reference at least one field.")
+	}
+	parts := strings.Split(inner, ",")
+	args := make([]string, 0, len(parts))
+	for _, p := range parts {
+		arg := strings.TrimSpace(p)
+		if !keyPattern.MatchString(arg) {
+			return "", nil, invalid("Formula arguments must be valid sibling field keys.")
+		}
+		args = append(args, arg)
+	}
+	if (op == "lower" || op == "upper" || op == "slug") && len(args) != 1 {
+		return "", nil, invalid("This formula operator requires exactly one field.")
+	}
+	if op == "sub" && len(args) != 2 {
+		return "", nil, invalid("Subtraction formula requires exactly two fields.")
+	}
+	if (op == "add" || op == "mul" || op == "concat") && len(args) < 2 {
+		return "", nil, invalid("This formula operator requires at least two fields.")
+	}
+	return op, args, nil
+}
+
+func validateComputedFormula(field models.Field, siblings map[string]models.Field) error {
+	if field.Constraints == nil || strings.TrimSpace(field.Constraints.Formula) == "" {
+		return invalid("Computed fields must define a formula.")
+	}
+	if len(field.Constraints.Formula) > 256 {
+		return invalid("Formula is too long.")
+	}
+	_, args, err := parseFormula(field.Constraints.Formula)
+	if err != nil {
+		return err
+	}
+	for _, arg := range args {
+		target, ok := siblings[arg]
+		if !ok || target.Key == field.Key {
+			return invalid("Formula must reference another sibling field.")
+		}
+		if target.Kind == "group" || target.Kind == "repeater" || target.Kind == "flexible" || target.Kind == "json" {
+			return invalid("Formula cannot reference container or JSON fields.")
+		}
+	}
+	return nil
+}
+
+func detectComputedCycles(list []models.Field) error {
+	deps := make(map[string][]string)
+	for _, field := range list {
+		if field.Kind != "computed" || field.Constraints == nil {
+			continue
+		}
+		_, args, err := parseFormula(field.Constraints.Formula)
+		if err != nil {
+			return err
+		}
+		deps[field.Key] = args
+	}
+	state := make(map[string]int, len(list))
+	var visit func(string) bool
+	visit = func(key string) bool {
+		if state[key] == 1 {
+			return true
+		}
+		if state[key] == 2 {
+			return false
+		}
+		state[key] = 1
+		for _, dep := range deps[key] {
+			if visit(dep) {
+				return true
+			}
+		}
+		state[key] = 2
+		return false
+	}
+	for _, field := range list {
+		if visit(field.Key) {
+			return invalid("Computed field formulas cannot form a cycle.")
+		}
+	}
+	return nil
 }
 
 func validateConditions(field models.Field, siblings map[string]models.Field) error {
@@ -559,6 +668,9 @@ func validateConstraints(field models.Field) error {
 			}
 			seen[unit] = true
 		}
+	}
+	if c.Formula != "" && field.Kind != "computed" {
+		return invalid("Formulas are only valid on computed fields.")
 	}
 	return nil
 }

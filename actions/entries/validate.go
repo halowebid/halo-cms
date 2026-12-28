@@ -91,6 +91,8 @@ func validateScope(fields []models.Field, values map[string]json.RawMessage, pre
 		path := joinPath(prefix, field.Key)
 		childRequired := enforceRequired && isFieldVisible(field, byKey, values)
 		switch field.Kind {
+		case "computed":
+			continue
 		case "group":
 			normalized, err := validateGroupValue(field, raw, path, fieldErrs, childRequired)
 			if err != nil {
@@ -144,7 +146,145 @@ func validateScope(fields []models.Field, values map[string]json.RawMessage, pre
 		}
 	}
 	validateCrossFieldRulesWithPrefix(fields, values, prefix, fieldErrs)
+	evaluateComputedFields(fields, values)
 	return nil
+}
+
+func evaluateComputedFields(fields []models.Field, values map[string]json.RawMessage) {
+	byKey := make(map[string]models.Field, len(fields))
+	for _, f := range fields {
+		byKey[f.Key] = f
+	}
+	for range len(fields) {
+		changed := false
+		for _, field := range fields {
+			if field.Kind != "computed" || field.Constraints == nil || field.Constraints.Formula == "" {
+				continue
+			}
+			computed, ok := computeFieldFormula(field.Constraints.Formula, byKey, values)
+			if !ok {
+				if _, exists := values[field.ID]; exists {
+					delete(values, field.ID)
+					changed = true
+				}
+				continue
+			}
+			encoded, err := json.Marshal(computed)
+			if err == nil && string(values[field.ID]) != string(encoded) {
+				values[field.ID] = encoded
+				changed = true
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+}
+
+func computeFieldFormula(formula string, byKey map[string]models.Field, values map[string]json.RawMessage) (string, bool) {
+	trimmed := strings.TrimSpace(formula)
+	open := strings.IndexByte(trimmed, '(')
+	if open <= 0 || !strings.HasSuffix(trimmed, ")") {
+		return "", false
+	}
+	op := strings.TrimSpace(trimmed[:open])
+	parts := strings.Split(trimmed[open+1:len(trimmed)-1], ",")
+	args := make([]string, 0, len(parts))
+	for _, p := range parts {
+		args = append(args, strings.TrimSpace(p))
+	}
+	readStr := func(key string) string {
+		target, ok := byKey[key]
+		if !ok {
+			return ""
+		}
+		return scalarConditionString(target, values[target.ID])
+	}
+	readDec := func(key string) (numeric.Decimal, bool) {
+		raw := readStr(key)
+		if raw == "" {
+			return numeric.Decimal{}, false
+		}
+		d, err := numeric.Parse(raw)
+		return d, err == nil
+	}
+	switch op {
+	case "concat":
+		nonEmpty := make([]string, 0, len(args))
+		for _, key := range args {
+			if s := strings.TrimSpace(readStr(key)); s != "" {
+				nonEmpty = append(nonEmpty, s)
+			}
+		}
+		if len(nonEmpty) == 0 {
+			return "", false
+		}
+		return strings.Join(nonEmpty, " "), true
+	case "lower":
+		if len(args) != 1 {
+			return "", false
+		}
+		s := readStr(args[0])
+		if s == "" {
+			return "", false
+		}
+		return strings.ToLower(s), true
+	case "upper":
+		if len(args) != 1 {
+			return "", false
+		}
+		s := readStr(args[0])
+		if s == "" {
+			return "", false
+		}
+		return strings.ToUpper(s), true
+	case "slug":
+		if len(args) != 1 {
+			return "", false
+		}
+		s := strings.ToLower(strings.TrimSpace(readStr(args[0])))
+		if s == "" {
+			return "", false
+		}
+		var b strings.Builder
+		prevDash := false
+		for _, r := range s {
+			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+				b.WriteRune(r)
+				prevDash = false
+			} else if !prevDash && b.Len() > 0 {
+				b.WriteByte('-')
+				prevDash = true
+			}
+		}
+		res := strings.Trim(b.String(), "-")
+		return res, res != ""
+	case "add", "sub", "mul":
+		if len(args) < 2 {
+			return "", false
+		}
+		acc, ok := readDec(args[0])
+		if !ok {
+			return "", false
+		}
+		for _, key := range args[1:] {
+			next, ok := readDec(key)
+			if !ok {
+				return "", false
+			}
+			switch op {
+			case "add":
+				acc = acc.Add(next)
+			case "sub":
+				acc = acc.Sub(next)
+			case "mul":
+				acc = acc.Mul(next)
+			}
+		}
+		return acc.String(), true
+	default:
+		return "", false
+	}
 }
 
 func validateGroupValue(field models.Field, raw json.RawMessage, path string, fieldErrs models.FieldErrors, enforceRequired bool) (json.RawMessage, error) {

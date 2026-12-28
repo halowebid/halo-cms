@@ -91,6 +91,8 @@ function cleanConstraints(
 
   if (next.units && next.units.length > 0) result.units = next.units
 
+  if (next.formula) result.formula = next.formula
+
   return Object.keys(result).length > 0 ? result : undefined
 }
 
@@ -270,6 +272,16 @@ export function ScalarConstraintSection({
   if (field.kind === "color")
     return (
       <ColorConstraints
+        localId={localId}
+        field={field}
+        constraints={constraints}
+        onPatch={onPatch}
+      />
+    )
+
+  if (field.kind === "computed")
+    return (
+      <ComputedConstraints
         localId={localId}
         field={field}
         constraints={constraints}
@@ -673,6 +685,33 @@ export function ColorConstraints({
           onChange={changePalette}
         />
       </Stack>
+    </Stack>
+  )
+}
+
+export function ComputedConstraints({
+  localId,
+  constraints,
+  onPatch,
+}: ConstraintEditorProps) {
+  const changeFormula = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onPatch({ formula: event.target.value.trim() || undefined })
+    },
+  )
+
+  return (
+    <Stack>
+      <Label htmlFor={`computed-formula-${localId}`}>Formula</Label>
+      <Input
+        id={`computed-formula-${localId}`}
+        value={constraints.formula ?? ""}
+        placeholder="concat(first_name, last_name) or mul(price, quantity)"
+        onChange={changeFormula}
+      />
+      <Text tone="muted" size="small">
+        Approved operators: concat, add, sub, mul, lower, upper, slug.
+      </Text>
     </Stack>
   )
 }

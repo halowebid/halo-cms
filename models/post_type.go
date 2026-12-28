@@ -76,6 +76,7 @@ type Constraints struct {
 	AllowAlpha     bool          `json:"allowAlpha,omitempty"`
 	Palette        []string      `json:"palette,omitempty"`
 	Units          []string      `json:"units,omitempty"`
+	Formula        string        `json:"formula,omitempty"`
 }
 
 type Field struct {

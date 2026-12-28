@@ -28,6 +28,7 @@ export const fieldKinds: { value: FieldKind; label: string }[] = [
   { value: "color", label: "Color" },
   { value: "map", label: "Map coordinates" },
   { value: "measurement", label: "Measurement" },
+  { value: "computed", label: "Computed (read-only)" },
   { value: "relation", label: "Relation" },
   { value: "group", label: "Field group" },
   { value: "repeater", label: "Repeater" },

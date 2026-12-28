@@ -490,7 +490,7 @@ export function EntryField({
         sourceValue={sourceValue}
         onChange={change}
       />
-      {!field.required && value != null && (
+      {!field.required && field.kind !== "computed" && value != null && (
         <Button
           onClick={clearField}
           variant="outline"

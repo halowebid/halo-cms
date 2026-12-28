@@ -32,6 +32,7 @@ import { tokens } from "@/styles/tokens.stylex"
 
 import {
   ColorFieldInput,
+  ComputedFieldInput,
   MapFieldInput,
   MeasurementFieldInput,
 } from "./extra-inputs"
@@ -426,6 +427,7 @@ const inputByKind: Record<FieldKind, ComponentType<InputProps>> = {
   color: ColorFieldInput,
   map: MapFieldInput,
   measurement: MeasurementFieldInput,
+  computed: ComputedFieldInput,
   relation: RelationFieldInput,
   group: GroupInputAdapter,
   repeater: RepeaterInputAdapter,

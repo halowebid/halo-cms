@@ -482,15 +482,29 @@ func applyChanges(fields []models.Field, values map[string]json.RawMessage, inpu
 		byID[field.ID] = field
 	}
 	for key, value := range changes {
-		if _, ok := byID[key]; !ok || string(value) == "null" {
+		field, ok := byID[key]
+		if !ok || string(value) == "null" {
 			return nil, invalid("Invalid field value.")
+		}
+		if field.Kind == "computed" {
+			return nil, &models.ValidationError{
+				Message: "Fix the highlighted fields and try again.",
+				Fields:  models.FieldErrors{field.Key: {"Computed fields are read-only and calculated automatically."}},
+			}
 		}
 		values[key] = value
 	}
 	seen := map[string]bool{}
 	for _, key := range clear {
-		if _, ok := byID[key]; !ok || seen[key] {
+		field, ok := byID[key]
+		if !ok || seen[key] {
 			return nil, invalid("Invalid field clear.")
+		}
+		if field.Kind == "computed" {
+			return nil, &models.ValidationError{
+				Message: "Fix the highlighted fields and try again.",
+				Fields:  models.FieldErrors{field.Key: {"Computed fields are read-only and calculated automatically."}},
+			}
 		}
 		if _, ok := changes[key]; ok {
 			return nil, invalid("Field cannot be changed and cleared.")
