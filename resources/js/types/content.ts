@@ -8,6 +8,19 @@ export type FieldKind =
   | "integer"
   | "decimal"
   | "money"
+  | "date"
+  | "time"
+  | "datetime"
+  | "select"
+  | "multiselect"
+  | "radio"
+  | "checkbox_group"
+  | "json"
+
+export interface FieldOption {
+  key: string
+  label: string
+}
 
 export interface FieldConstraints {
   minLength?: number
@@ -22,6 +35,14 @@ export interface FieldConstraints {
   currencies?: string[]
   allowedSchemes?: string[]
   sourceKey?: string
+  options?: FieldOption[]
+  minItems?: number
+  maxItems?: number
+  minDate?: string
+  maxDate?: string
+  notBeforeField?: string
+  jsonRoot?: "any" | "object" | "array"
+  maxDepth?: number
 }
 
 export interface Field {
@@ -51,7 +72,20 @@ export interface MoneyValue {
   currency: string
 }
 
-export type FieldValue = string | number | boolean | MoneyValue | null
+export interface DateTimeValue {
+  value: string
+  timezone: string
+}
+
+export type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonValue[]
+  | { [key: string]: JsonValue }
+
+export type FieldValue = JsonValue
 
 export interface Entry {
   id: string

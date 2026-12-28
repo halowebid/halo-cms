@@ -1,0 +1,359 @@
+import type { ChangeEvent } from "react"
+
+import * as stylex from "@stylexjs/stylex"
+import { nanoid } from "nanoid"
+import { useState } from "react"
+
+import type { Field, FieldConstraints, FieldOption } from "@/types/content"
+
+import { Box } from "@/components/ui/box"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Stack } from "@/components/ui/stack"
+import { Text } from "@/components/ui/text"
+import { useEventCallback } from "@/hooks/use-event-callback"
+import { isMultiChoiceKind } from "@/lib/field-kinds"
+import { tokens } from "@/styles/tokens.stylex"
+
+function parseOptionalInt(value: string): number | undefined {
+  if (value.trim() === "") return undefined
+  const parsed = Number.parseInt(value, 10)
+
+  return Number.isNaN(parsed) ? undefined : parsed
+}
+
+function suggestOptionKey(label: string) {
+  return label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 64)
+}
+
+interface Props {
+  localId: string
+  field: Field
+  constraints: FieldConstraints
+  onPatch: (patch: Partial<FieldConstraints>) => void
+}
+
+export function DateConstraints({
+  localId,
+  field,
+  constraints,
+  allFields,
+  onPatch,
+}: Props & { allFields: { field: Field }[] }) {
+  const changeMinDate = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onPatch({ minDate: event.target.value || undefined })
+    },
+  )
+
+  const changeMaxDate = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onPatch({ maxDate: event.target.value || undefined })
+    },
+  )
+
+  const changeNotBefore = useEventCallback((value: string | null) => {
+    onPatch({
+      notBeforeField: value === null || value === "" ? undefined : value,
+    })
+  })
+
+  const peerFields = allFields
+    .map((entry) => entry.field)
+    .filter(
+      (item) => item.kind === field.kind && item.key && item.key !== field.key,
+    )
+
+  return (
+    <Box render={<div {...stylex.props(styles.grid)} />}>
+      <Stack>
+        <Label htmlFor={`field-mindate-${localId}`}>Earliest date</Label>
+        <Input
+          id={`field-mindate-${localId}`}
+          type="date"
+          value={constraints.minDate ?? ""}
+          onChange={changeMinDate}
+        />
+      </Stack>
+      <Stack>
+        <Label htmlFor={`field-maxdate-${localId}`}>Latest date</Label>
+        <Input
+          id={`field-maxdate-${localId}`}
+          type="date"
+          value={constraints.maxDate ?? ""}
+          onChange={changeMaxDate}
+        />
+      </Stack>
+      {peerFields.length > 0 && (
+        <Stack>
+          <Label htmlFor={`field-notbefore-${localId}`}>
+            Must not be before
+          </Label>
+          <Select
+            value={constraints.notBeforeField ?? ""}
+            onValueChange={changeNotBefore}
+          >
+            <SelectTrigger id={`field-notbefore-${localId}`}>
+              <SelectValue>
+                {peerFields.find(
+                  (item) => item.key === constraints.notBeforeField,
+                )?.label ?? "No linked field"}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="">No linked field</SelectItem>
+              {peerFields.map((item) => (
+                <SelectItem key={item.key} value={item.key}>
+                  {item.label || item.key}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        </Stack>
+      )}
+    </Box>
+  )
+}
+
+export function ChoiceConstraints({
+  localId,
+  field,
+  constraints,
+  activeField,
+  onPatch,
+}: Props & { activeField?: Field }) {
+  const options = constraints.options ?? []
+
+  const [rowIds, setRowIds] = useState<string[]>(() =>
+    options.map(() => nanoid()),
+  )
+
+  const lockedOptionKeys = new Set(
+    (activeField?.constraints?.options ?? []).map((opt) => opt.key),
+  )
+
+  const addOption = useEventCallback(() => {
+    const nextIndex = options.length + 1
+    setRowIds([...rowIds, nanoid()])
+
+    onPatch({
+      options: [
+        ...options,
+        { key: `option_${nextIndex}`, label: `Option ${nextIndex}` },
+      ],
+    })
+  })
+
+  const updateOption = useEventCallback((index: number, next: FieldOption) => {
+    onPatch({
+      options: options.map((opt, idx) => (idx === index ? next : opt)),
+    })
+  })
+
+  const removeOption = useEventCallback((index: number) => {
+    setRowIds(rowIds.filter((_, idx) => idx !== index))
+
+    onPatch({
+      options: options.filter((_, idx) => idx !== index),
+    })
+  })
+
+  const changeMinItems = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onPatch({ minItems: parseOptionalInt(event.target.value) })
+    },
+  )
+
+  const changeMaxItems = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onPatch({ maxItems: parseOptionalInt(event.target.value) })
+    },
+  )
+
+  return (
+    <Stack>
+      <Text variant="label">Options</Text>
+      {options.length === 0 && (
+        <Text tone="muted" size="small">
+          Add at least one option before saving.
+        </Text>
+      )}
+      {options.map((opt, index) => (
+        <ChoiceOptionRow
+          key={rowIds[index] ?? opt.key}
+          localId={localId}
+          index={index}
+          option={opt}
+          locked={lockedOptionKeys.has(opt.key)}
+          onUpdate={updateOption}
+          onRemove={removeOption}
+        />
+      ))}
+      <Box>
+        <Button variant="outline" onClick={addOption}>
+          Add option
+        </Button>
+      </Box>
+      {isMultiChoiceKind(field.kind) && (
+        <Box render={<div {...stylex.props(styles.grid)} />}>
+          <Stack>
+            <Label htmlFor={`field-minitems-${localId}`}>Min selections</Label>
+            <Input
+              id={`field-minitems-${localId}`}
+              type="number"
+              min={0}
+              value={constraints.minItems ?? ""}
+              onChange={changeMinItems}
+            />
+          </Stack>
+          <Stack>
+            <Label htmlFor={`field-maxitems-${localId}`}>Max selections</Label>
+            <Input
+              id={`field-maxitems-${localId}`}
+              type="number"
+              min={1}
+              value={constraints.maxItems ?? ""}
+              onChange={changeMaxItems}
+            />
+          </Stack>
+        </Box>
+      )}
+    </Stack>
+  )
+}
+
+export function ChoiceOptionRow({
+  localId,
+  index,
+  option,
+  locked,
+  onUpdate,
+  onRemove,
+}: {
+  localId: string
+  index: number
+  option: FieldOption
+  locked: boolean
+  onUpdate: (index: number, next: FieldOption) => void
+  onRemove: (index: number) => void
+}) {
+  const changeLabel = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const label = event.target.value
+
+      onUpdate(index, {
+        label,
+        key: locked ? option.key : option.key || suggestOptionKey(label),
+      })
+    },
+  )
+
+  const changeKey = useEventCallback((event: ChangeEvent<HTMLInputElement>) => {
+    onUpdate(index, { ...option, key: event.target.value })
+  })
+
+  const remove = useEventCallback(() => {
+    onRemove(index)
+  })
+
+  return (
+    <Box render={<div {...stylex.props(styles.optionRow)} />}>
+      <Stack>
+        <Label htmlFor={`opt-label-${localId}-${index}`}>Label</Label>
+        <Input
+          id={`opt-label-${localId}-${index}`}
+          value={option.label}
+          onChange={changeLabel}
+        />
+      </Stack>
+      <Stack>
+        <Label htmlFor={`opt-key-${localId}-${index}`}>Key</Label>
+        <Input
+          id={`opt-key-${localId}-${index}`}
+          value={option.key}
+          disabled={locked}
+          onChange={changeKey}
+        />
+      </Stack>
+      <Button variant="destructive-outline" disabled={locked} onClick={remove}>
+        Remove
+      </Button>
+    </Box>
+  )
+}
+
+export function JsonConstraints({ localId, constraints, onPatch }: Props) {
+  const changeRoot = useEventCallback((value: string | null) => {
+    const next =
+      value === "object" || value === "array" || value === "any"
+        ? value
+        : undefined
+
+    onPatch({ jsonRoot: next })
+  })
+
+  const changeDepth = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onPatch({ maxDepth: parseOptionalInt(event.target.value) })
+    },
+  )
+
+  return (
+    <Box render={<div {...stylex.props(styles.grid)} />}>
+      <Stack>
+        <Label htmlFor={`field-jsonroot-${localId}`}>Allowed JSON root</Label>
+        <Select
+          value={constraints.jsonRoot ?? "any"}
+          onValueChange={changeRoot}
+        >
+          <SelectTrigger id={`field-jsonroot-${localId}`}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup>
+            <SelectItem value="any">Any JSON value</SelectItem>
+            <SelectItem value="object">Object only</SelectItem>
+            <SelectItem value="array">Array only</SelectItem>
+          </SelectPopup>
+        </Select>
+      </Stack>
+      <Stack>
+        <Label htmlFor={`field-maxdepth-${localId}`}>Max nesting depth</Label>
+        <Input
+          id={`field-maxdepth-${localId}`}
+          type="number"
+          min={1}
+          max={32}
+          value={constraints.maxDepth ?? ""}
+          placeholder="16"
+          onChange={changeDepth}
+        />
+      </Stack>
+    </Box>
+  )
+}
+
+const styles = stylex.create({
+  grid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 10rem), 1fr))",
+    gap: `calc(${tokens["--spacing"]} * 3)`,
+  },
+  optionRow: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr) auto",
+    gap: `calc(${tokens["--spacing"]} * 2)`,
+    alignItems: "end",
+  },
+})

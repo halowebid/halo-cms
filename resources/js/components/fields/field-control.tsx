@@ -1,8 +1,8 @@
-import type { ChangeEvent } from "react"
+import type { ChangeEvent, ComponentType } from "react"
 
 import * as stylex from "@stylexjs/stylex"
 
-import type { Field, FieldValue, MoneyValue } from "@/types/content"
+import type { Field, FieldKind, FieldValue, MoneyValue } from "@/types/content"
 
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
@@ -21,7 +21,18 @@ import { Text } from "@/components/ui/text"
 import { Textarea } from "@/components/ui/textarea"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { commonCurrencies, slugify } from "@/lib/field-kinds"
+import { isString } from "@/lib/stylex"
 import { tokens } from "@/styles/tokens.stylex"
+
+import {
+  DateInput,
+  DateTimeInput,
+  JsonFieldInput,
+  MultiChoiceInput,
+  RadioGroupInput,
+  SelectFieldInput,
+  TimeInput,
+} from "./structured-inputs"
 
 interface Props {
   field: Field
@@ -33,8 +44,17 @@ interface Props {
   sourceValue?: string
 }
 
-function isMoneyValue(value: FieldValue | undefined): value is MoneyValue {
-  return value instanceof Object && "amount" in value && "currency" in value
+function readMoneyValue(value: FieldValue | undefined): MoneyValue | undefined {
+  if (
+    value instanceof Object &&
+    !Array.isArray(value) &&
+    isString(value.amount) &&
+    isString(value.currency)
+  ) {
+    return { amount: value.amount, currency: value.currency }
+  }
+
+  return undefined
 }
 
 function textValue(value: FieldValue | undefined): string {
@@ -93,17 +113,9 @@ interface InputProps extends Props {
 }
 
 export function FieldInput(props: InputProps) {
-  const { field } = props
+  const Component = inputByKind[props.field.kind]
 
-  if (field.kind === "boolean") return <BooleanInput {...props} />
-
-  if (field.kind === "textarea") return <TextareaInput {...props} />
-
-  if (field.kind === "money") return <MoneyInput {...props} />
-
-  if (field.kind === "slug") return <SlugInput {...props} />
-
-  return <ScalarTextInput {...props} />
+  return <Component {...props} />
 }
 
 export function BooleanInput({
@@ -170,12 +182,10 @@ export function MoneyInput({
 }: InputProps) {
   const invalid = error ? true : undefined
 
-  const money = isMoneyValue(value)
-    ? value
-    : {
-        amount: "",
-        currency: field.constraints?.currencies?.[0] ?? "USD",
-      }
+  const money = readMoneyValue(value) ?? {
+    amount: "",
+    currency: field.constraints?.currencies?.[0] ?? "USD",
+  }
 
   const changeAmount = useEventCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
@@ -355,6 +365,26 @@ export function ScalarTextInput({
       onChange={changeValue}
     />
   )
+}
+
+const inputByKind: Record<FieldKind, ComponentType<InputProps>> = {
+  text: ScalarTextInput,
+  textarea: TextareaInput,
+  slug: SlugInput,
+  email: ScalarTextInput,
+  url: ScalarTextInput,
+  boolean: BooleanInput,
+  integer: ScalarTextInput,
+  decimal: ScalarTextInput,
+  money: MoneyInput,
+  date: DateInput,
+  time: TimeInput,
+  datetime: DateTimeInput,
+  select: SelectFieldInput,
+  multiselect: MultiChoiceInput,
+  radio: RadioGroupInput,
+  checkbox_group: MultiChoiceInput,
+  json: JsonFieldInput,
 }
 
 const styles = stylex.create({

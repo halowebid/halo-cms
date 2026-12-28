@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/halowebid/halo-cms/models"
@@ -29,6 +30,11 @@ var (
 type moneyValue struct {
 	Amount   string `json:"amount"`
 	Currency string `json:"currency"`
+}
+
+type dateTimeValue struct {
+	Value    string `json:"value"`
+	Timezone string `json:"timezone"`
 }
 
 func validateFieldValue(field models.Field, raw json.RawMessage) (json.RawMessage, string) {
@@ -177,8 +183,251 @@ func validateFieldValue(field models.Field, raw json.RawMessage) (json.RawMessag
 		}
 		encoded, _ := json.Marshal(moneyValue{Amount: parsed.String(), Currency: m.Currency})
 		return encoded, ""
+	case "date":
+		var s string
+		if json.Unmarshal(raw, &s) != nil {
+			return nil, "Enter a date in YYYY-MM-DD format."
+		}
+		if s == "" {
+			return raw, ""
+		}
+		parsed, err := time.Parse("2006-01-02", s)
+		if err != nil || parsed.Format("2006-01-02") != s {
+			return nil, "Enter a valid calendar date (YYYY-MM-DD)."
+		}
+		if msg := checkDateBounds(field.Constraints, parsed); msg != "" {
+			return nil, msg
+		}
+		return raw, ""
+	case "time":
+		var s string
+		if json.Unmarshal(raw, &s) != nil {
+			return nil, "Enter a time in HH:MM format."
+		}
+		if s == "" {
+			return raw, ""
+		}
+		if _, ok := parseWallTime(s); !ok {
+			return nil, "Enter a valid time (HH:MM or HH:MM:SS)."
+		}
+		return raw, ""
+	case "datetime":
+		var dt dateTimeValue
+		if jsonv2.Unmarshal(raw, &dt, jsonv2.RejectUnknownMembers(true)) != nil {
+			return nil, "Enter a date, time, and timezone."
+		}
+		if dt.Value == "" && dt.Timezone == "" {
+			return raw, ""
+		}
+		parsed, msg := parseDateTimeValue(dt)
+		if msg != "" {
+			return nil, msg
+		}
+		if msg := checkDateTimeBounds(field.Constraints, parsed); msg != "" {
+			return nil, msg
+		}
+		encoded, _ := json.Marshal(dt)
+		return encoded, ""
+	case "select", "radio":
+		var s string
+		if json.Unmarshal(raw, &s) != nil {
+			return nil, "Choose a valid option."
+		}
+		if s == "" {
+			return raw, ""
+		}
+		if !hasOptionKey(field.Constraints, s) {
+			return nil, "Choose one of the allowed options."
+		}
+		return raw, ""
+	case "multiselect", "checkbox_group":
+		var items []string
+		if json.Unmarshal(raw, &items) != nil || items == nil {
+			return nil, "Choose one or more valid options."
+		}
+		seen := map[string]bool{}
+		for _, item := range items {
+			if !hasOptionKey(field.Constraints, item) || seen[item] {
+				return nil, "Choose unique allowed options."
+			}
+			seen[item] = true
+		}
+		if c := field.Constraints; c != nil && len(items) > 0 {
+			if c.MinItems != nil && len(items) < *c.MinItems {
+				return nil, fmt.Sprintf("Choose at least %d options.", *c.MinItems)
+			}
+			if c.MaxItems != nil && len(items) > *c.MaxItems {
+				return nil, fmt.Sprintf("Choose at most %d options.", *c.MaxItems)
+			}
+		}
+		return raw, ""
+	case "json":
+		if len(raw) > 65536 {
+			return nil, "JSON value must be at most 65,536 bytes."
+		}
+		var parsed any
+		if json.Unmarshal(raw, &parsed) != nil {
+			return nil, "Enter valid JSON."
+		}
+		if c := field.Constraints; c != nil {
+			switch c.JSONRoot {
+			case "object":
+				if _, ok := parsed.(map[string]any); !ok {
+					return nil, "JSON value must be an object."
+				}
+			case "array":
+				if _, ok := parsed.([]any); !ok {
+					return nil, "JSON value must be an array."
+				}
+			}
+		}
+		maxDepth := 16
+		if field.Constraints != nil && field.Constraints.MaxDepth != nil {
+			maxDepth = *field.Constraints.MaxDepth
+		}
+		if jsonDepth(parsed) > maxDepth {
+			return nil, fmt.Sprintf("JSON nesting exceeds maximum depth of %d.", maxDepth)
+		}
+		return raw, ""
 	default:
 		return nil, "Unsupported field kind."
+	}
+}
+
+func parseWallTime(s string) (time.Time, bool) {
+	for _, layout := range []string{"15:04", "15:04:05"} {
+		if parsed, err := time.Parse(layout, s); err == nil && parsed.Format(layout) == s {
+			return parsed, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func parseDateTimeValue(dt dateTimeValue) (time.Time, string) {
+	if dt.Value == "" {
+		return time.Time{}, "Enter a valid date and time."
+	}
+	if dt.Timezone == "" || dt.Timezone == "Local" {
+		return time.Time{}, "Choose an explicit IANA timezone (for example, UTC)."
+	}
+	loc, err := time.LoadLocation(dt.Timezone)
+	if err != nil {
+		return time.Time{}, "Choose a valid IANA timezone (for example, UTC)."
+	}
+	for _, layout := range []string{"2006-01-02T15:04", "2006-01-02T15:04:05"} {
+		if parsed, err := time.ParseInLocation(layout, dt.Value, loc); err == nil {
+			if parsed.Format(layout) != dt.Value {
+				return time.Time{}, "This local time does not exist in the selected timezone due to a clock change."
+			}
+			return parsed, ""
+		}
+	}
+	return time.Time{}, "Enter a valid date and time (YYYY-MM-DDTHH:MM)."
+}
+
+func checkDateBounds(c *models.Constraints, d time.Time) string {
+	if c == nil {
+		return ""
+	}
+	if c.MinDate != "" {
+		if minD, err := time.Parse("2006-01-02", c.MinDate); err == nil && d.Before(minD) {
+			return fmt.Sprintf("Choose a date on or after %s.", c.MinDate)
+		}
+	}
+	if c.MaxDate != "" {
+		if maxD, err := time.Parse("2006-01-02", c.MaxDate); err == nil && d.After(maxD) {
+			return fmt.Sprintf("Choose a date on or before %s.", c.MaxDate)
+		}
+	}
+	return ""
+}
+
+func checkDateTimeBounds(c *models.Constraints, dt time.Time) string {
+	if c == nil {
+		return ""
+	}
+	dateStr := dt.Format("2006-01-02")
+	if c.MinDate != "" && dateStr < c.MinDate {
+		return fmt.Sprintf("Choose a date and time on or after %s.", c.MinDate)
+	}
+	if c.MaxDate != "" && dateStr > c.MaxDate {
+		return fmt.Sprintf("Choose a date and time on or before %s.", c.MaxDate)
+	}
+	return ""
+}
+
+func hasOptionKey(c *models.Constraints, key string) bool {
+	if c == nil {
+		return false
+	}
+	for _, opt := range c.Options {
+		if opt.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
+func jsonDepth(v any) int {
+	switch node := v.(type) {
+	case map[string]any:
+		best := 1
+		for _, child := range node {
+			if d := 1 + jsonDepth(child); d > best {
+				best = d
+			}
+		}
+		return best
+	case []any:
+		best := 1
+		for _, child := range node {
+			if d := 1 + jsonDepth(child); d > best {
+				best = d
+			}
+		}
+		return best
+	default:
+		return 1
+	}
+}
+
+func validateCrossFieldRules(fields []models.Field, values map[string]json.RawMessage, fieldErrs models.FieldErrors) {
+	byKey := make(map[string]models.Field, len(fields))
+	for _, field := range fields {
+		byKey[field.Key] = field
+	}
+	for _, field := range fields {
+		if field.Constraints == nil || field.Constraints.NotBeforeField == "" || len(fieldErrs[field.Key]) > 0 {
+			continue
+		}
+		endRaw, hasEnd := values[field.ID]
+		if !hasEnd || isEmptyFieldValue(field, endRaw) {
+			continue
+		}
+		startField, ok := byKey[field.Constraints.NotBeforeField]
+		if !ok {
+			continue
+		}
+		startRaw, hasStart := values[startField.ID]
+		if !hasStart || isEmptyFieldValue(startField, startRaw) {
+			continue
+		}
+		switch field.Kind {
+		case "date":
+			var startStr, endStr string
+			if json.Unmarshal(startRaw, &startStr) == nil && json.Unmarshal(endRaw, &endStr) == nil && endStr < startStr {
+				fieldErrs.Add(field.Key, fmt.Sprintf("%s cannot be before %s.", field.Label, startField.Label))
+			}
+		case "datetime":
+			var startDT, endDT dateTimeValue
+			if json.Unmarshal(startRaw, &startDT) == nil && json.Unmarshal(endRaw, &endDT) == nil {
+				startTime, startMsg := parseDateTimeValue(startDT)
+				endTime, endMsg := parseDateTimeValue(endDT)
+				if startMsg == "" && endMsg == "" && endTime.Before(startTime) {
+					fieldErrs.Add(field.Key, fmt.Sprintf("%s cannot be before %s.", field.Label, startField.Label))
+				}
+			}
+		}
 	}
 }
 
@@ -237,12 +486,18 @@ func isEmptyFieldValue(field models.Field, raw json.RawMessage) bool {
 		return true
 	}
 	switch field.Kind {
-	case "text", "textarea", "slug", "email", "url", "decimal":
+	case "text", "textarea", "slug", "email", "url", "decimal", "date", "time", "select", "radio":
 		var s string
 		return json.Unmarshal(raw, &s) != nil || strings.TrimSpace(s) == ""
 	case "money":
 		var m moneyValue
 		return json.Unmarshal(raw, &m) != nil || strings.TrimSpace(m.Amount) == "" || strings.TrimSpace(m.Currency) == ""
+	case "datetime":
+		var dt dateTimeValue
+		return json.Unmarshal(raw, &dt) != nil || strings.TrimSpace(dt.Value) == "" || strings.TrimSpace(dt.Timezone) == ""
+	case "multiselect", "checkbox_group":
+		var items []string
+		return json.Unmarshal(raw, &items) != nil || len(items) == 0
 	default:
 		return false
 	}

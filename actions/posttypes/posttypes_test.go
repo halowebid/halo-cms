@@ -71,4 +71,33 @@ func TestValidateScalarConstraints(t *testing.T) {
 			t.Errorf("invalid case %d unexpectedly passed", i)
 		}
 	}
+
+	// Choice options cannot be removed after activation.
+	choiceBase := models.PostType{
+		Key: "articles", Kind: "collection",
+		Fields: []models.Field{{
+			ID: "f1", Key: "category", Label: "Category", Kind: "select",
+			Constraints: &models.Constraints{Options: []models.FieldOption{{Key: "news", Label: "News"}, {Key: "guides", Label: "Guides"}}},
+		}},
+	}
+	choiceAdd := models.PostType{
+		Key: "articles", Kind: "collection",
+		Fields: []models.Field{{
+			ID: "f1", Key: "category", Label: "Category", Kind: "select",
+			Constraints: &models.Constraints{Options: []models.FieldOption{{Key: "news", Label: "Latest News"}, {Key: "guides", Label: "Guides"}, {Key: "updates", Label: "Updates"}}},
+		}},
+	}
+	choiceRemove := models.PostType{
+		Key: "articles", Kind: "collection",
+		Fields: []models.Field{{
+			ID: "f1", Key: "category", Label: "Category", Kind: "select",
+			Constraints: &models.Constraints{Options: []models.FieldOption{{Key: "news", Label: "News"}}},
+		}},
+	}
+	if err := compatible(choiceBase, choiceAdd); err != nil {
+		t.Fatalf("adding/renaming choice option should be compatible, got %v", err)
+	}
+	if err := compatible(choiceBase, choiceRemove); err == nil {
+		t.Fatal("removing active choice option key should fail compatibility")
+	}
 }

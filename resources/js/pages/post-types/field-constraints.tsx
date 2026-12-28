@@ -19,8 +19,14 @@ import {
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { useEventCallback } from "@/hooks/use-event-callback"
-import { supportsUnique } from "@/lib/field-kinds"
+import { isChoiceKind, supportsUnique } from "@/lib/field-kinds"
 import { tokens } from "@/styles/tokens.stylex"
+
+import {
+  ChoiceConstraints,
+  DateConstraints,
+  JsonConstraints,
+} from "./structured-constraints"
 
 function cleanConstraints(
   next: FieldConstraints,
@@ -53,6 +59,22 @@ function cleanConstraints(
 
   if (next.sourceKey) result.sourceKey = next.sourceKey
 
+  if (next.options && next.options.length > 0) result.options = next.options
+
+  if (next.minItems !== undefined) result.minItems = next.minItems
+
+  if (next.maxItems !== undefined) result.maxItems = next.maxItems
+
+  if (next.minDate) result.minDate = next.minDate
+
+  if (next.maxDate) result.maxDate = next.maxDate
+
+  if (next.notBeforeField) result.notBeforeField = next.notBeforeField
+
+  if (next.jsonRoot) result.jsonRoot = next.jsonRoot
+
+  if (next.maxDepth !== undefined) result.maxDepth = next.maxDepth
+
   return Object.keys(result).length > 0 ? result : undefined
 }
 
@@ -76,12 +98,14 @@ export function FieldConstraintSettings({
   localId,
   field,
   allFields,
+  activeField,
   uniqueLocked,
   onUpdate,
 }: {
   localId: string
   field: Field
   allFields: { field: Field }[]
+  activeField?: Field
   uniqueLocked: boolean
   onUpdate: (change: Partial<Field>) => void
 }) {
@@ -152,6 +176,32 @@ export function FieldConstraintSettings({
       )}
       {(field.kind === "decimal" || field.kind === "money") && (
         <DecimalConstraints
+          localId={localId}
+          field={field}
+          constraints={constraints}
+          onPatch={patchConstraints}
+        />
+      )}
+      {(field.kind === "date" || field.kind === "datetime") && (
+        <DateConstraints
+          localId={localId}
+          field={field}
+          constraints={constraints}
+          allFields={allFields}
+          onPatch={patchConstraints}
+        />
+      )}
+      {isChoiceKind(field.kind) && (
+        <ChoiceConstraints
+          localId={localId}
+          field={field}
+          constraints={constraints}
+          activeField={activeField}
+          onPatch={patchConstraints}
+        />
+      )}
+      {field.kind === "json" && (
+        <JsonConstraints
           localId={localId}
           field={field}
           constraints={constraints}

@@ -10,6 +10,14 @@ export const fieldKinds: { value: FieldKind; label: string }[] = [
   { value: "integer", label: "Whole number" },
   { value: "decimal", label: "Decimal" },
   { value: "money", label: "Money" },
+  { value: "date", label: "Date" },
+  { value: "time", label: "Time" },
+  { value: "datetime", label: "Date and time" },
+  { value: "select", label: "Select" },
+  { value: "multiselect", label: "Multi-select" },
+  { value: "radio", label: "Radio buttons" },
+  { value: "checkbox_group", label: "Checkbox group" },
+  { value: "json", label: "JSON" },
 ]
 
 export const commonCurrencies = [
@@ -22,6 +30,34 @@ export const commonCurrencies = [
   "CAD",
   "JPY",
 ]
+
+export const commonTimezones = [
+  "UTC",
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "Europe/London",
+  "Europe/Paris",
+  "Europe/Berlin",
+  "Asia/Jakarta",
+  "Asia/Singapore",
+  "Asia/Tokyo",
+  "Australia/Sydney",
+]
+
+export function isChoiceKind(kind: FieldKind): boolean {
+  return (
+    kind === "select" ||
+    kind === "multiselect" ||
+    kind === "radio" ||
+    kind === "checkbox_group"
+  )
+}
+
+export function isMultiChoiceKind(kind: FieldKind): boolean {
+  return kind === "multiselect" || kind === "checkbox_group"
+}
 
 export function fieldKindLabel(kind: FieldKind): string {
   return fieldKinds.find((item) => item.value === kind)?.label ?? kind

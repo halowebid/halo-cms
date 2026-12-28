@@ -512,6 +512,7 @@ func applyChanges(fields []models.Field, values map[string]json.RawMessage, inpu
 			fieldErrs.Add(field.Key, fmt.Sprintf("%s is required.", field.Label))
 		}
 	}
+	validateCrossFieldRules(fields, values, fieldErrs)
 	if len(fieldErrs) > 0 {
 		return nil, &models.ValidationError{Message: "Fix the highlighted fields and try again.", Fields: fieldErrs}
 	}

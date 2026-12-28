@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/halowebid/halo-cms/models"
 	gonanoid "github.com/matoous/go-nanoid/v2"
@@ -31,8 +32,9 @@ type revisionRow struct {
 }
 
 var (
-	keyPattern      = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
-	currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
+	keyPattern       = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+	optionKeyPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+	currencyPattern  = regexp.MustCompile(`^[A-Z]{3}$`)
 )
 
 func invalid(message string) error { return fmt.Errorf("%w: %s", models.ErrInvalid, message) }
@@ -150,7 +152,8 @@ func validate(value models.PostType) error {
 			return invalid("Field help text must be at most 500 bytes.")
 		}
 		switch field.Kind {
-		case "text", "textarea", "slug", "email", "url", "boolean", "integer", "decimal", "money":
+		case "text", "textarea", "slug", "email", "url", "boolean", "integer", "decimal", "money",
+			"date", "time", "datetime", "select", "multiselect", "radio", "checkbox_group", "json":
 		default:
 			return invalid("Unsupported field kind.")
 		}
@@ -168,7 +171,10 @@ func validate(value models.PostType) error {
 		fieldsByKey[field.Key] = field
 	}
 	for _, field := range value.Fields {
-		if field.Constraints != nil && field.Constraints.SourceKey != "" {
+		if field.Constraints == nil {
+			continue
+		}
+		if field.Constraints.SourceKey != "" {
 			if field.Kind != "slug" {
 				return invalid("Source field is only supported for slug fields.")
 			}
@@ -177,12 +183,34 @@ func validate(value models.PostType) error {
 				return invalid("Slug source field must reference another short text field.")
 			}
 		}
+		if field.Constraints.NotBeforeField != "" {
+			if field.Kind != "date" && field.Kind != "datetime" {
+				return invalid("Not-before constraint is only supported on date and datetime fields.")
+			}
+			target, ok := fieldsByKey[field.Constraints.NotBeforeField]
+			if !ok || target.Kind != field.Kind || target.Key == field.Key {
+				return invalid("Not-before field must reference another field of the same date type.")
+			}
+		}
 	}
 	return nil
 }
 
+func isChoiceKind(kind string) bool {
+	return kind == "select" || kind == "multiselect" || kind == "radio" || kind == "checkbox_group"
+}
+
+func isMultiChoiceKind(kind string) bool {
+	return kind == "multiselect" || kind == "checkbox_group"
+}
+
 func validateConstraints(field models.Field) error {
 	c := field.Constraints
+	if isChoiceKind(field.Kind) {
+		if c == nil || len(c.Options) == 0 {
+			return invalid("Choice fields must define at least one option.")
+		}
+	}
 	if c == nil {
 		return nil
 	}
@@ -284,6 +312,74 @@ func validateConstraints(field models.Field) error {
 			seen[scheme] = true
 		}
 	}
+	if len(c.Options) > 0 {
+		if !isChoiceKind(field.Kind) {
+			return invalid("Options are only valid on choice fields.")
+		}
+		if len(c.Options) > 100 {
+			return invalid("Too many options.")
+		}
+		seen := map[string]bool{}
+		for _, opt := range c.Options {
+			if !optionKeyPattern.MatchString(opt.Key) || seen[opt.Key] {
+				return invalid("Option keys must be unique lowercase identifiers.")
+			}
+			if strings.TrimSpace(opt.Label) == "" || len(opt.Label) > 255 {
+				return invalid("Option labels are required and must be at most 255 bytes.")
+			}
+			seen[opt.Key] = true
+		}
+	}
+	if c.MinItems != nil || c.MaxItems != nil {
+		if !isMultiChoiceKind(field.Kind) {
+			return invalid("Selection counts are only valid on multi-choice fields.")
+		}
+		if c.MinItems != nil && *c.MinItems < 0 {
+			return invalid("Minimum selections cannot be negative.")
+		}
+		if c.MaxItems != nil && *c.MaxItems < 1 {
+			return invalid("Maximum selections must be at least 1.")
+		}
+		if c.MinItems != nil && c.MaxItems != nil && *c.MinItems > *c.MaxItems {
+			return invalid("Minimum selections cannot exceed maximum selections.")
+		}
+	}
+	if c.MinDate != "" || c.MaxDate != "" {
+		if field.Kind != "date" && field.Kind != "datetime" {
+			return invalid("Date bounds are only valid on date or datetime fields.")
+		}
+		var minD, maxD time.Time
+		if c.MinDate != "" {
+			parsed, err := time.Parse("2006-01-02", c.MinDate)
+			if err != nil {
+				return invalid("Minimum date must use YYYY-MM-DD format.")
+			}
+			minD = parsed
+		}
+		if c.MaxDate != "" {
+			parsed, err := time.Parse("2006-01-02", c.MaxDate)
+			if err != nil {
+				return invalid("Maximum date must use YYYY-MM-DD format.")
+			}
+			maxD = parsed
+		}
+		if !minD.IsZero() && !maxD.IsZero() && minD.After(maxD) {
+			return invalid("Minimum date cannot be after maximum date.")
+		}
+	}
+	if c.JSONRoot != "" || c.MaxDepth != nil {
+		if field.Kind != "json" {
+			return invalid("JSON constraints are only valid on JSON fields.")
+		}
+		switch c.JSONRoot {
+		case "", "any", "object", "array":
+		default:
+			return invalid("Unsupported JSON root type.")
+		}
+		if c.MaxDepth != nil && (*c.MaxDepth < 1 || *c.MaxDepth > 32) {
+			return invalid("JSON max depth must be between 1 and 32.")
+		}
+	}
 	return nil
 }
 
@@ -301,6 +397,19 @@ func compatible(base, next models.PostType) error {
 		updated, ok := fields[field.ID]
 		if !ok || updated.Key != field.Key || updated.Kind != field.Kind || (!field.Required && updated.Required) || (!field.IsUnique() && updated.IsUnique()) {
 			return invalid("Existing fields cannot be removed, renamed, changed, or made required or unique.")
+		}
+		if isChoiceKind(field.Kind) && field.Constraints != nil {
+			nextOpts := map[string]bool{}
+			if updated.Constraints != nil {
+				for _, opt := range updated.Constraints.Options {
+					nextOpts[opt.Key] = true
+				}
+			}
+			for _, opt := range field.Constraints.Options {
+				if !nextOpts[opt.Key] {
+					return invalid("Existing choice option keys cannot be removed after activation.")
+				}
+			}
 		}
 	}
 	for _, field := range next.Fields {

@@ -32,19 +32,32 @@ type PostType struct {
 	Fields      []Field `json:"fields"`
 }
 
+type FieldOption struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+}
+
 type Constraints struct {
-	MinLength      *int     `json:"minLength,omitempty"`
-	MaxLength      *int     `json:"maxLength,omitempty"`
-	Pattern        string   `json:"pattern,omitempty"`
-	Min            *int64   `json:"min,omitempty"`
-	Max            *int64   `json:"max,omitempty"`
-	Step           *int64   `json:"step,omitempty"`
-	MinDecimal     string   `json:"minDecimal,omitempty"`
-	MaxDecimal     string   `json:"maxDecimal,omitempty"`
-	Scale          *int     `json:"scale,omitempty"`
-	Currencies     []string `json:"currencies,omitempty"`
-	AllowedSchemes []string `json:"allowedSchemes,omitempty"`
-	SourceKey      string   `json:"sourceKey,omitempty"`
+	MinLength      *int          `json:"minLength,omitempty"`
+	MaxLength      *int          `json:"maxLength,omitempty"`
+	Pattern        string        `json:"pattern,omitempty"`
+	Min            *int64        `json:"min,omitempty"`
+	Max            *int64        `json:"max,omitempty"`
+	Step           *int64        `json:"step,omitempty"`
+	MinDecimal     string        `json:"minDecimal,omitempty"`
+	MaxDecimal     string        `json:"maxDecimal,omitempty"`
+	Scale          *int          `json:"scale,omitempty"`
+	Currencies     []string      `json:"currencies,omitempty"`
+	AllowedSchemes []string      `json:"allowedSchemes,omitempty"`
+	SourceKey      string        `json:"sourceKey,omitempty"`
+	Options        []FieldOption `json:"options,omitempty"`
+	MinItems       *int          `json:"minItems,omitempty"`
+	MaxItems       *int          `json:"maxItems,omitempty"`
+	MinDate        string        `json:"minDate,omitempty"`
+	MaxDate        string        `json:"maxDate,omitempty"`
+	NotBeforeField string        `json:"notBeforeField,omitempty"`
+	JSONRoot       string        `json:"jsonRoot,omitempty"`
+	MaxDepth       *int          `json:"maxDepth,omitempty"`
 }
 
 type Field struct {

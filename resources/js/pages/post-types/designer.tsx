@@ -528,6 +528,7 @@ export function DesignerFieldRow({
           localId={localId}
           field={field}
           allFields={allFields}
+          activeField={activeField}
           uniqueLocked={uniqueLocked}
           onUpdate={patchField}
         />
