@@ -126,14 +126,8 @@ export function Workspace({
                   <Toggle size={18} aria-hidden />
                 </Button>
               )}
-              {!mobile && (
-                <>
-                  <Box render={<span {...stylex.props(styles.name)} />}>
-                    {name}
-                  </Box>
-                  <ChevronRightIcon size={15} aria-hidden />
-                </>
-              )}
+              <Box render={<span {...stylex.props(styles.name)} />}>{name}</Box>
+              <ChevronRightIcon size={15} aria-hidden />
               <strong {...stylex.props(styles.current)}>{title}</strong>
             </Box>
             <UserMenu />
@@ -187,7 +181,7 @@ export function WorkspaceNavigation({
           <BrandLogo />
           <strong {...stylex.props(styles.brandName)}>Halo CMS</strong>
         </Box>
-        <Box render={<nav aria-label="Workspace" />}>
+        <Box render={<nav aria-label="CMS workspace" />}>
           <Box render={<div {...stylex.props(styles.topActions)} />}>
             {canDesign && (
               <Button

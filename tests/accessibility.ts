@@ -70,16 +70,31 @@ async function install(page: Page, url: string, token: string) {
     await page.evaluate(() => document.documentElement.scrollWidth <= 320),
     "The dashboard must not scroll horizontally at 320 CSS pixels",
   )
+  const openNav = page.getByRole("button", { name: "Open navigation" })
+  await openNav.click()
   const navigation = page.getByRole("navigation", { name: "CMS workspace" })
   const settings = navigation.getByRole("link", { name: "Settings" })
+  await settings.waitFor()
+  await page.waitForFunction(() => {
+    const dialog = document.querySelector("[role='dialog']")
+
+    return Boolean(dialog && getComputedStyle(dialog).opacity === "1")
+  })
+  await scan(page, "Mobile navigation drawer")
   await settings.press("Enter")
   await page.getByRole("heading", { name: "Settings", exact: true }).waitFor()
+  await openNav.click()
+  await settings.waitFor()
   assert.equal(await settings.getAttribute("aria-current"), "page")
   const users = navigation.getByRole("link", { name: "Users" })
   await users.press("Enter")
   await page.getByRole("heading", { name: "Users", exact: true }).waitFor()
+  await openNav.click()
+  await users.waitFor()
   assert.equal(await users.getAttribute("aria-current"), "page")
   assert.equal(await settings.getAttribute("aria-current"), null)
+  await page.keyboard.press("Escape")
+  await page.getByRole("dialog").waitFor({ state: "hidden" })
   await scan(page, "Users dashboard shell")
 
   if (viewport) await page.setViewportSize(viewport)
