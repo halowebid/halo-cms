@@ -1,0 +1,95 @@
+package posttypes
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/halowebid/halo-cms/actions/posttypes"
+	"github.com/halowebid/halo-cms/handlers/accounts"
+	"github.com/halowebid/halo-cms/models"
+	"go.laravel.com/inertia"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+	"go.laravel.com/web"
+)
+
+type input struct {
+	Label       string `json:"label"`
+	Plural      string `json:"plural"`
+	Key         string `json:"key"`
+	Kind        string `json:"kind"`
+	FieldsJSON  string `json:"fieldsJson"`
+	CandidateID string `json:"candidateId"`
+	ActiveID    string `json:"activeId"`
+}
+
+func (f *input) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Label, rule.Required, rule.Max(255)),
+		rule.Field(&f.Plural, rule.Required, rule.Max(255)),
+		rule.Field(&f.Key, rule.Required, rule.Max(255)),
+		rule.Field(&f.Kind, rule.Required, rule.In("collection", "singleton")),
+		rule.Field(&f.FieldsJSON, rule.Required, rule.Max(262144)),
+	)
+}
+
+func Index(r *web.Request) *web.Response {
+	types, err := posttypes.List(r)
+	if err != nil {
+		return failure(err)
+	}
+	if types == nil {
+		types = []models.PostType{}
+	}
+	return inertia.Render("post-types/index", inertia.Props{"types": types})
+}
+
+func Create(*web.Request) *web.Response {
+	return inertia.Render("post-types/create", inertia.Props{})
+}
+
+func Edit(r *web.Request) *web.Response {
+	postType, err := posttypes.Get(r, r.PathValue("type"), false)
+	if err != nil {
+		return failure(err)
+	}
+	return inertia.Render("post-types/edit", inertia.Props{"postType": postType})
+}
+
+func Store(r *web.Request) *web.Response  { return save(r, "") }
+func Update(r *web.Request) *web.Response { return save(r, r.PathValue("type")) }
+
+func save(r *web.Request, id string) *web.Response {
+	form, err := r.Validate[input]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	var fields []models.Field
+	decoder := json.NewDecoder(strings.NewReader(form.FieldsJSON))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&fields); err != nil || fields == nil {
+		return web.Invalid("form", "The field definitions are invalid.")
+	}
+	postType := models.PostType{Label: form.Label, Plural: form.Plural, Key: form.Key, Kind: form.Kind, Fields: fields, CandidateID: form.CandidateID, ActiveID: form.ActiveID}
+	if decoder.Decode(new(json.RawMessage)) != io.EOF {
+		return web.Invalid("form", "The field definitions are invalid.")
+	}
+	id, err = posttypes.Save(r, accounts.Actor(r), id, postType)
+	if err != nil {
+		return failure(err)
+	}
+	return web.Redirect("/dashboard/post-types/" + id + "/edit").WithStatus(http.StatusSeeOther)
+}
+
+func failure(err error) *web.Response {
+	if errors.Is(err, models.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	}
+	if errors.Is(err, models.ErrInvalid) {
+		return web.Invalid("form", err.Error())
+	}
+	return web.Fail(err)
+}
