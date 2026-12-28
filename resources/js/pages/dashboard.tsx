@@ -22,6 +22,11 @@ const sections = {
     description:
       "Your CMS is ready. Open Settings or Users from the workspace navigation.",
   },
+  postTypes: {
+    href: "/dashboard/post-types",
+    title: "Post types",
+    description: "Design post types and manage content.",
+  },
   settings: {
     href: "/dashboard/settings",
     title: "Settings",
