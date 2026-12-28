@@ -96,9 +96,14 @@ func TestSetupRefusesAnUnrecognizedDatabase(t *testing.T) {
 
 func freshSetupDatabase(t *testing.T, token string) *laraveltest.Client {
 	t.Helper()
+	return openSetupDatabase(t, token, filepath.Join(t.TempDir(), "cms.sqlite"))
+}
+
+func openSetupDatabase(t *testing.T, token, path string) *laraveltest.Client {
+	t.Helper()
 	return laraveltest.New(t, bootstrap.Options(), laraveltest.Env(map[string]string{
 		"APP_ENV": "testing", "APP_URL": setupOrigin, "APP_DEBUG": "false",
-		"DATABASE_URL": "sqlite:" + filepath.Join(t.TempDir(), "cms.sqlite"),
+		"DATABASE_URL": "sqlite:" + path,
 		"SETUP_TOKEN":  token, "SESSION_DRIVER": "database", "CACHE_STORE": "database",
 		"OTEL_SDK_DISABLED": "true",
 	}))

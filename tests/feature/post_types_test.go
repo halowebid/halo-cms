@@ -3,6 +3,7 @@ package feature_test
 import (
 	"encoding/json"
 	"net/url"
+	"path/filepath"
 	"testing"
 
 	"github.com/halowebid/halo-cms/models"
@@ -36,7 +37,13 @@ func TestPostTypeAccess(t *testing.T) {
 }
 
 func TestPostTypePrivateDraft(t *testing.T) {
-	client := tests.New(t)
+	database := filepath.Join(t.TempDir(), "garden.sqlite")
+	client := openSetupDatabase(t, setupToken, database)
+	client.WithHeader("Origin", setupOrigin).Post("/setup/database", url.Values{"setup_token": {setupToken}}).AssertRedirect("/setup")
+	client.Post("/setup", url.Values{
+		"setup_token": {setupToken}, "mode": {"off"}, "site_name": {"Garden"},
+		"site_language": {"en"}, "site_timezone": {"UTC"},
+	}).AssertRedirect("/setup/complete")
 
 	definition := url.Values{"label": {"Property"}, "plural": {"Properties"}, "key": {"properties"}, "kind": {"collection"}, "fieldsJson": {`[{"id":"","key":"title","kind":"text","label":"Title","required":true},{"id":"","key":"featured","kind":"boolean","label":"Featured","required":false}]`}}
 	client.Post(postTypesPath, definition).AssertValid().AssertInertia("post-types/edit")
@@ -119,4 +126,7 @@ func TestPostTypePrivateDraft(t *testing.T) {
 		client.Get(copyPath+"/edit").AssertOK().AssertProp("entry.status", "draft").AssertProp("entry.values."+featured, false)
 	}
 	client.Get("/properties").AssertStatus(404)
+	reopened := openSetupDatabase(t, setupToken, database)
+	reopened.Get(path+"/edit").AssertOK().AssertProp("entry.id", entry.ID).
+		AssertProp("entry.values."+featured, false).AssertProp("entry.values."+title, "Garden House")
 }
