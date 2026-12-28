@@ -26,7 +26,13 @@
     "resources/js/components/ui/container.tsx": "sha256-1fBSKhSZlkX8QJ8w7aUkzECpIvix1u880n0G9RSbols=",
     "resources/js/components/ui/hstack.tsx": "sha256-HWFbfH2LQtsfYhlzLaZaPcUwGri39L1CdzDNQvanO5A=",
     "resources/js/components/ui/label.tsx": "sha256-OxVl9EnCWHMpk1rVnfaEe7HoFl4opQIp4Pw1pA+Ttls=",
-    "resources/js/components/ui/menu.tsx": "sha256-9otkBZBn+NH59MCeVtU5SOdZc6vpvObPpagzg7CZnlc="
+    "resources/js/components/ui/menu.tsx": "sha256-9otkBZBn+NH59MCeVtU5SOdZc6vpvObPpagzg7CZnlc=",
+    "resources/js/components/ui/separator.tsx": "sha256-tscWkSJViFRMQ39BjnreN20tBM3p6295tGjE05137ds=",
+    "resources/js/components/ui/sheet.tsx": "sha256-Xy2QPm9O+zQSPRJmJnkhP4AThp+OTeHO4GhSTg1hz5U=",
+    "resources/js/components/ui/skeleton.tsx": "sha256-ZapeF4P49T2jIwZl6tvs6xTFtyaGONJBapGMlyItg30=",
+    "resources/js/components/ui/tooltip.tsx": "sha256-vLu9eDANwOG++Y7RA3U9PoMimeWsffH8NCaAEiwMRWs=",
+    "resources/js/components/ui/sidebar.tsx": "sha256-+RoLnwrg7h0iVrJCBJ0EmBkB5ISeDMLOxtaF7ktikqQ=",
+    "resources/js/components/ui/sidebar-mobile.tsx": "sha256-zeihKcMoz+LgAg6bPrR3ITONA5eMGxqYwp+jpScrVVo="
   },
   "provider": "base-ui",
   "paths": {
@@ -220,6 +226,48 @@
         "menu": "0.1.0"
       },
       "target": "@/components/ui/menu.tsx"
+    },
+    "resources/js/components/ui/separator.tsx": {
+      "registryUrl": "https://ui.yopem.com/r",
+      "items": {
+        "separator": "0.1.0"
+      },
+      "target": "@/components/ui/separator.tsx"
+    },
+    "resources/js/components/ui/sheet.tsx": {
+      "registryUrl": "https://ui.yopem.com/r",
+      "items": {
+        "sheet": "0.1.0"
+      },
+      "target": "@/components/ui/sheet.tsx"
+    },
+    "resources/js/components/ui/skeleton.tsx": {
+      "registryUrl": "https://ui.yopem.com/r",
+      "items": {
+        "skeleton": "0.1.0"
+      },
+      "target": "@/components/ui/skeleton.tsx"
+    },
+    "resources/js/components/ui/tooltip.tsx": {
+      "registryUrl": "https://ui.yopem.com/r",
+      "items": {
+        "tooltip": "0.1.0"
+      },
+      "target": "@/components/ui/tooltip.tsx"
+    },
+    "resources/js/components/ui/sidebar.tsx": {
+      "registryUrl": "https://ui.yopem.com/r",
+      "items": {
+        "sidebar": "0.1.0"
+      },
+      "target": "@/components/ui/sidebar.tsx"
+    },
+    "resources/js/components/ui/sidebar-mobile.tsx": {
+      "registryUrl": "https://ui.yopem.com/r",
+      "items": {
+        "sidebar": "0.1.0"
+      },
+      "target": "@/components/ui/sidebar-mobile.tsx"
     }
   },
   "importPrefix": "@"
