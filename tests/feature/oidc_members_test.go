@@ -41,7 +41,7 @@ func TestDashboardApprovesAndRevokesVerifiedOIDCMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	member := client.WithSession(map[string]any{"yopem_subject": subject, "cms_oidc_member_key": active.AccessKey})
-	member.Get("/dashboard").AssertOK().AssertProp("menuManageCMS", false)
+	member.Get("/dashboard").AssertOK().AssertProp("menuManageCMS", false).AssertPropMissing("overview")
 	member.Get("/account").AssertOK()
 	member.Get("/dashboard/settings").AssertStatus(403)
 	member.Get(postTypesPath).AssertStatus(403)

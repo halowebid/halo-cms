@@ -91,6 +91,15 @@ func Check(r *web.Request, next web.Next) *web.Response {
 	return next(r).WithHeader("Cache-Control", "no-store")
 }
 
+func CanManageContent(r *web.Request) bool {
+	installed := installation(r)
+	if installed.AuthMode == models.AuthOff {
+		return true
+	}
+	subject, _, signedIn := currentIdentity(r)
+	return signedIn && isInstallationAdmin(installed, subject)
+}
+
 func Actor(r *web.Request) string {
 	if installation(r).AuthMode == models.AuthOff {
 		return "scope:trusted-network"
