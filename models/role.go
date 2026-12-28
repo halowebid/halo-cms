@@ -133,6 +133,13 @@ func ListRoles(ctx context.Context) ([]Role, error) {
 	return result, nil
 }
 
+func ListRoleAssignments(ctx context.Context) ([]RoleAssignment, error) {
+	return db.Table("cms_role_assignments").
+		Select("id", "subject", "role_id").
+		OrderBy("subject").OrderBy("id").
+		Get[RoleAssignment](ctx)
+}
+
 func CreateRole(ctx context.Context, role Role) (Role, error) {
 	role.Name = strings.TrimSpace(role.Name)
 	role.Key = strings.TrimSpace(role.Key)

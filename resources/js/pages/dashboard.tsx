@@ -8,8 +8,11 @@ import {
   ChevronRightIcon,
 } from "lucide-react"
 
+import type { RoleSummary } from "@/types/content"
+
 import { type OIDCMemberPage, OIDCMembers } from "@/components/oidc-members"
 import { type MemberPage, PasswordMembers } from "@/components/password-members"
+import { type RoleAssignment, RolesPanel } from "@/components/roles-panel"
 import {
   SiteSettingsForm,
   type SiteSettings,
@@ -31,6 +34,8 @@ interface DashboardProps {
   overview?: Overview
   members?: MemberPage
   oidcMembers?: OIDCMemberPage
+  roles?: RoleSummary[]
+  roleAssignments?: RoleAssignment[]
   adminID?: string
   appURL?: string
   site?: SiteSettings
@@ -56,17 +61,34 @@ export function DashboardContent({
   members,
   adminID,
   oidcMembers,
+  roles,
+  roleAssignments,
 }: DashboardProps) {
   if (section === "settings" && site && appURL) {
     return <SiteSettingsForm appURL={appURL} site={site} status={siteStatus} />
   }
 
   if (section === "users" && members && adminID) {
-    return <PasswordMembers members={members} adminID={adminID} />
+    return (
+      <Stack>
+        <PasswordMembers members={members} adminID={adminID} />
+        <RolesPanel
+          adminID={adminID}
+          assignments={roleAssignments}
+          members={members}
+          roles={roles}
+        />
+      </Stack>
+    )
   }
 
   if (section === "users" && oidcMembers) {
-    return <OIDCMembers members={oidcMembers} />
+    return (
+      <Stack>
+        <OIDCMembers members={oidcMembers} />
+        <RolesPanel assignments={roleAssignments} roles={roles} />
+      </Stack>
+    )
   }
 
   if (section !== "overview")

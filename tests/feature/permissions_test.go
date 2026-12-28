@@ -54,6 +54,14 @@ func TestRoleSeparationBetweenDesignActivationAndContent(t *testing.T) {
 		"roleId":  {rolesList[0].ID},
 	}).AssertRedirect("/dashboard/users")
 
+	// Users dashboard exposes configured roles and assignments for administration.
+	client.ActingAs(&admin).Get("/dashboard/users").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("roles", func(value []models.Role) bool { return len(value) == 1 && value[0].Key == "schema_designer" }).
+			Where("roleAssignments", func(value []models.RoleAssignment) bool {
+				return len(value) == 1 && value[0].Subject == designerUser.ID
+			}).Etc()
+	})
+
 	// Sign in as Schema Designer.
 	designer := client.NewBrowser()
 	designer.Post("/auth/login", url.Values{"email": {"designer@example.com"}, "password": {password}}).AssertRedirect("/dashboard")

@@ -62,8 +62,22 @@ func ShowUsers(r *web.Request) *web.Response {
 		if err != nil {
 			return web.Fail(err)
 		}
+		rolesList, err := models.ListRoles(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		assignments, err := models.ListRoleAssignments(r)
+		if err != nil {
+			return web.Fail(err)
+		}
 		inertia.EncryptHistory(r)
-		return private(inertia.Render("dashboard", inertia.Props{"section": "users", "members": members, "adminID": installed.AdminUserID}))
+		return private(inertia.Render("dashboard", inertia.Props{
+			"section":         "users",
+			"members":         members,
+			"adminID":         installed.AdminUserID,
+			"roles":           rolesList,
+			"roleAssignments": assignments,
+		}))
 	})
 }
 
