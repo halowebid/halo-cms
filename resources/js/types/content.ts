@@ -86,6 +86,7 @@ export interface Field {
   kind: FieldKind
   required: boolean
   unique?: boolean
+  localized?: boolean
   help?: string
   tab?: string
   constraints?: FieldConstraints
@@ -100,6 +101,8 @@ export interface PostType {
   plural: string
   key: string
   kind: "collection" | "singleton"
+  locales?: string[]
+  defaultLocale?: string
   candidateId: string
   activeId: string
   fields: Field[]
@@ -129,6 +132,8 @@ export interface Entry {
   id: string
   title: string
   status: "draft" | "in_trash"
+  locale?: string
+  availableLocales?: string[]
   draftId: string
   values: Record<string, FieldValue>
 }

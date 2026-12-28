@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/halowebid/halo-cms/actions/posttypes"
@@ -20,6 +21,7 @@ type Input struct {
 	SchemaRevision string
 	ExpectedDraft  string
 	OperationID    string
+	Locale         string
 	ChangesJSON    string
 	ClearJSON      string
 }
@@ -32,6 +34,7 @@ type document struct {
 
 type variant struct {
 	ID      string `db:"id"`
+	Locale  string `db:"locale"`
 	DraftID string `db:"draft_id"`
 	Version int    `db:"version"`
 }
@@ -49,8 +52,32 @@ type typeState struct {
 
 func invalid(message string) error { return fmt.Errorf("%w: %s", models.ErrInvalid, message) }
 
+func defaultLocaleFor(pt models.PostType) string {
+	if len(pt.Locales) > 0 {
+		return pt.DefaultLocale
+	}
+	return ""
+}
+
+func resolveLocale(pt models.PostType, requested string) (string, bool, error) {
+	if len(pt.Locales) == 0 {
+		if requested != "" {
+			return "", false, invalid("This post type does not support locales.")
+		}
+		return "", true, nil
+	}
+	if requested == "" {
+		return pt.DefaultLocale, true, nil
+	}
+	if !slices.Contains(pt.Locales, requested) {
+		return "", false, invalid("Unsupported locale.")
+	}
+	return requested, requested == pt.DefaultLocale, nil
+}
+
 func List(ctx context.Context, typeID, search, status string, page int) ([]models.Entry, bool, error) {
-	if _, err := posttypes.Get(ctx, typeID, true); err != nil {
+	pt, err := posttypes.Get(ctx, typeID, true)
+	if err != nil {
 		return nil, false, err
 	}
 	if page < 1 {
@@ -74,13 +101,14 @@ func List(ctx context.Context, typeID, search, status string, page int) ([]model
 	if more {
 		rows = rows[:20]
 	}
+	defLocale := defaultLocaleFor(pt)
 	result := make([]models.Entry, 0, len(rows))
 	for _, row := range rows {
-		v, err := findVariant(ctx, row.ID)
+		v, err := findVariant(ctx, row.ID, defLocale)
 		if err != nil {
 			return nil, false, err
 		}
-		result = append(result, models.Entry{ID: row.ID, Title: row.Title, Status: row.Status, DraftID: v.DraftID, Values: map[string]json.RawMessage{}})
+		result = append(result, models.Entry{ID: row.ID, Title: row.Title, Status: row.Status, Locale: defLocale, DraftID: v.DraftID, Values: map[string]json.RawMessage{}})
 	}
 	return result, more, nil
 }
@@ -93,27 +121,33 @@ func findDocument(ctx context.Context, typeID, id string) (document, error) {
 	return row, err
 }
 
-func findVariant(ctx context.Context, id string) (variant, error) {
-	row, err := db.Table("document_variants").WhereEq("document_id", id).WhereEq("locale", "").First[variant](ctx)
+func findVariant(ctx context.Context, id, locale string) (variant, error) {
+	row, err := db.Table("document_variants").WhereEq("document_id", id).WhereEq("locale", locale).First[variant](ctx)
 	if db.IsNotFound(err) {
 		return row, models.ErrNotFound
 	}
 	return row, err
 }
 
-func Get(ctx context.Context, typeID, id string) (models.Entry, error) {
-	if _, err := posttypes.Get(ctx, typeID, true); err != nil {
+func listVariants(ctx context.Context, id string) ([]variant, error) {
+	return db.Table("document_variants").WhereEq("document_id", id).OrderBy("locale").Get[variant](ctx)
+}
+
+func Get(ctx context.Context, typeID, id, requestedLocale string) (models.Entry, error) {
+	pt, err := posttypes.Get(ctx, typeID, true)
+	if err != nil {
 		return models.Entry{}, err
 	}
 	row, err := findDocument(ctx, typeID, id)
 	if err != nil {
 		return models.Entry{}, err
 	}
-	return hydrateEntry(ctx, row)
+	return hydrateEntry(ctx, pt, row, requestedLocale)
 }
 
-func FindSingleton(ctx context.Context, typeID string) (models.Entry, bool, error) {
-	if _, err := posttypes.Get(ctx, typeID, true); err != nil {
+func FindSingleton(ctx context.Context, typeID, requestedLocale string) (models.Entry, bool, error) {
+	pt, err := posttypes.Get(ctx, typeID, true)
+	if err != nil {
 		return models.Entry{}, false, err
 	}
 	row, err := db.Table("documents").WhereEq("type_id", typeID).WhereEq("slot", "singleton").First[document](ctx)
@@ -123,23 +157,92 @@ func FindSingleton(ctx context.Context, typeID string) (models.Entry, bool, erro
 	if err != nil {
 		return models.Entry{}, false, err
 	}
-	entry, err := hydrateEntry(ctx, row)
+	entry, err := hydrateEntry(ctx, pt, row, requestedLocale)
 	if err != nil {
 		return models.Entry{}, false, err
 	}
 	return entry, true, nil
 }
 
-func hydrateEntry(ctx context.Context, row document) (models.Entry, error) {
-	v, err := findVariant(ctx, row.ID)
+func hydrateEntry(ctx context.Context, pt models.PostType, row document, requestedLocale string) (models.Entry, error) {
+	locale, isDefault, err := resolveLocale(pt, requestedLocale)
 	if err != nil {
 		return models.Entry{}, err
 	}
-	values, err := loadValues(ctx, v)
+	defLocale := defaultLocaleFor(pt)
+	defVariant, err := findVariant(ctx, row.ID, defLocale)
 	if err != nil {
 		return models.Entry{}, err
 	}
-	return models.Entry{ID: row.ID, Title: row.Title, Status: row.Status, DraftID: v.DraftID, Values: values}, nil
+	defValues, err := loadValues(ctx, defVariant)
+	if err != nil {
+		return models.Entry{}, err
+	}
+	var available []string
+	if len(pt.Locales) > 0 {
+		allVariants, err := listVariants(ctx, row.ID)
+		if err != nil {
+			return models.Entry{}, err
+		}
+		for _, item := range allVariants {
+			if item.DraftID != "" {
+				available = append(available, item.Locale)
+			}
+		}
+	}
+	if isDefault {
+		return models.Entry{ID: row.ID, Title: row.Title, Status: row.Status, Locale: locale, AvailableLocales: available, DraftID: defVariant.DraftID, Values: defValues}, nil
+	}
+	merged := mergeSharedAndLocalized(pt.Fields, defValues, nil)
+	locVariant, err := findVariant(ctx, row.ID, locale)
+	if err == nil {
+		locValues, loadErr := loadValues(ctx, locVariant)
+		if loadErr != nil {
+			return models.Entry{}, loadErr
+		}
+		merged = mergeSharedAndLocalized(pt.Fields, defValues, locValues)
+		return models.Entry{ID: row.ID, Title: row.Title, Status: row.Status, Locale: locale, AvailableLocales: available, DraftID: locVariant.DraftID, Values: merged}, nil
+	}
+	if err != models.ErrNotFound {
+		return models.Entry{}, err
+	}
+	return models.Entry{ID: row.ID, Title: row.Title, Status: row.Status, Locale: locale, AvailableLocales: available, DraftID: "", Values: merged}, nil
+}
+
+func mergeSharedAndLocalized(fields []models.Field, sharedSource, localizedSource map[string]json.RawMessage) map[string]json.RawMessage {
+	merged := map[string]json.RawMessage{}
+	for _, field := range fields {
+		if field.Localized {
+			if raw, ok := localizedSource[field.ID]; ok {
+				merged[field.ID] = raw
+			}
+		} else if raw, ok := sharedSource[field.ID]; ok {
+			merged[field.ID] = raw
+		}
+	}
+	return merged
+}
+
+func pickLocalizedValues(fields []models.Field, values map[string]json.RawMessage) map[string]json.RawMessage {
+	subset := map[string]json.RawMessage{}
+	for _, field := range fields {
+		if field.Localized {
+			if raw, ok := values[field.ID]; ok {
+				subset[field.ID] = raw
+			}
+		}
+	}
+	return subset
+}
+
+func localizedFieldsOnly(fields []models.Field) []models.Field {
+	subset := make([]models.Field, 0, len(fields))
+	for _, field := range fields {
+		if field.Localized {
+			subset = append(subset, field)
+		}
+	}
+	return subset
 }
 
 func loadValues(ctx context.Context, v variant) (map[string]json.RawMessage, error) {
@@ -219,31 +322,65 @@ func Write(ctx context.Context, actor, typeID, id, operation string, input Input
 		if changed != 1 {
 			return invalid("The active schema has changed.")
 		}
+		locale, isDefault, err := resolveLocale(pt, input.Locale)
+		if err != nil {
+			return err
+		}
+		if operation == "create" && !isDefault {
+			return invalid("Create new entries in the default locale first.")
+		}
+		defLocale := defaultLocaleFor(pt)
 		now := date.Now(ctx).UTC()
 		var row document
 		var v variant
+		creatingLocaleVariant := false
 		values := map[string]json.RawMessage{}
 		if operation != "create" {
 			row, err = findDocument(ctx, typeID, id)
 			if err != nil {
 				return err
 			}
-			v, err = findVariant(ctx, id)
+			defV, err := findVariant(ctx, id, defLocale)
 			if err != nil {
 				return err
 			}
-			if input.ExpectedDraft == "" || input.ExpectedDraft != v.DraftID {
-				return invalid("The draft has changed.")
-			}
-			values, err = loadValues(ctx, v)
+			defValues, err := loadValues(ctx, defV)
 			if err != nil {
 				return err
+			}
+			if isDefault || operation != "update" {
+				v = defV
+				if input.ExpectedDraft == "" || input.ExpectedDraft != v.DraftID {
+					return invalid("The draft has changed.")
+				}
+				values = defValues
+			} else {
+				locV, err := findVariant(ctx, id, locale)
+				if err == models.ErrNotFound {
+					if input.ExpectedDraft != "" {
+						return invalid("The draft has changed.")
+					}
+					creatingLocaleVariant = true
+					values = mergeSharedAndLocalized(pt.Fields, defValues, nil)
+				} else if err != nil {
+					return err
+				} else {
+					if input.ExpectedDraft == "" || input.ExpectedDraft != locV.DraftID {
+						return invalid("The draft has changed.")
+					}
+					v = locV
+					locValues, err := loadValues(ctx, locV)
+					if err != nil {
+						return err
+					}
+					values = mergeSharedAndLocalized(pt.Fields, defValues, locValues)
+				}
 			}
 		} else if input.ExpectedDraft != "" {
 			return invalid("Invalid draft revision.")
 		}
 		if operation == "create" || operation == "update" {
-			values, err = applyChanges(pt.Fields, values, input)
+			values, err = applyChanges(pt.Fields, values, input, !isDefault)
 			if err != nil {
 				return err
 			}
@@ -292,10 +429,12 @@ func Write(ctx context.Context, actor, typeID, id, operation string, input Input
 				}
 				return err
 			}
-			v = variant{ID: variantID}
-			if err := db.Table("document_variants").Insert(ctx, db.Values{"id": variantID, "document_id": newID, "locale": "", "draft_id": "", "published_id": "", "version": 0}); err != nil {
+			v = variant{ID: variantID, Locale: defLocale}
+			if err := db.Table("document_variants").Insert(ctx, db.Values{"id": variantID, "document_id": newID, "locale": defLocale, "draft_id": "", "published_id": "", "version": 0}); err != nil {
 				return err
 			}
+			locale = defLocale
+			isDefault = true
 		}
 		if operation == "trash" || operation == "restore" {
 			want, next := "draft", "in_trash"
@@ -313,30 +452,60 @@ func Write(ctx context.Context, actor, typeID, id, operation string, input Input
 				return invalid("Entry status has changed.")
 			}
 			if operation == "trash" {
-				if _, err := db.Table("field_unique_claims").WhereEq("document_id", id).WhereEq("locale", "").Delete(ctx); err != nil {
+				if _, err := db.Table("field_unique_claims").WhereEq("document_id", id).Delete(ctx); err != nil {
 					return err
 				}
 			} else {
-				if err := syncUniqueClaims(ctx, typeID, id, "", pt.Fields, values); err != nil {
+				allVariants, err := listVariants(ctx, id)
+				if err != nil {
 					return err
+				}
+				for _, item := range allVariants {
+					itemValues, err := loadValues(ctx, item)
+					if err != nil {
+						return err
+					}
+					claimFields := pt.Fields
+					if item.Locale != defLocale {
+						claimFields = localizedFieldsOnly(pt.Fields)
+					}
+					if err := syncUniqueClaims(ctx, typeID, id, item.Locale, claimFields, itemValues); err != nil {
+						return err
+					}
 				}
 			}
 		} else {
 			if row.Status != "draft" {
 				return invalid("Restore this entry before editing.")
 			}
-			refs, err := validateAndCollectReferences(ctx, pt.Fields, values)
+			if creatingLocaleVariant {
+				variantID, err := nanoid.New()
+				if err != nil {
+					return err
+				}
+				v = variant{ID: variantID, Locale: locale}
+				if err := db.Table("document_variants").Insert(ctx, db.Values{"id": variantID, "document_id": row.ID, "locale": locale, "draft_id": "", "published_id": "", "version": 0}); err != nil {
+					return err
+				}
+			}
+			storedValues := values
+			claimFields := pt.Fields
+			if !isDefault {
+				storedValues = pickLocalizedValues(pt.Fields, values)
+				claimFields = localizedFieldsOnly(pt.Fields)
+			}
+			refs, err := validateAndCollectReferences(ctx, claimFields, storedValues)
 			if err != nil {
 				return err
 			}
-			if err := syncUniqueClaims(ctx, typeID, row.ID, "", pt.Fields, values); err != nil {
+			if err := syncUniqueClaims(ctx, typeID, row.ID, locale, claimFields, storedValues); err != nil {
 				return err
 			}
 			revisionID, err := nanoid.New()
 			if err != nil {
 				return err
 			}
-			payload, err := json.Marshal(values)
+			payload, err := json.Marshal(storedValues)
 			if err != nil {
 				return err
 			}
@@ -353,7 +522,11 @@ func Write(ctx context.Context, actor, typeID, id, operation string, input Input
 			if count != 1 {
 				return invalid("The draft has changed.")
 			}
-			_, err = db.Table("documents").WhereEq("id", row.ID).Update(ctx, db.Values{"title": titleFor(pt.Fields, values), "updated_at": now})
+			docUpdate := db.Values{"updated_at": now}
+			if isDefault {
+				docUpdate["title"] = titleFor(pt.Fields, values)
+			}
+			_, err = db.Table("documents").WhereEq("id", row.ID).Update(ctx, docUpdate)
 			if err != nil {
 				return err
 			}
@@ -436,7 +609,7 @@ func titleFor(fields []models.Field, values map[string]json.RawMessage) string {
 	return fallback
 }
 
-func applyChanges(fields []models.Field, values map[string]json.RawMessage, input Input) (map[string]json.RawMessage, error) {
+func applyChanges(fields []models.Field, values map[string]json.RawMessage, input Input, localizedOnly bool) (map[string]json.RawMessage, error) {
 	if input.ChangesJSON == "" {
 		input.ChangesJSON = "{}"
 	}
@@ -492,6 +665,12 @@ func applyChanges(fields []models.Field, values map[string]json.RawMessage, inpu
 				Fields:  models.FieldErrors{field.Key: {"Computed fields are read-only and calculated automatically."}},
 			}
 		}
+		if localizedOnly && !field.Localized {
+			return nil, &models.ValidationError{
+				Message: "Fix the highlighted fields and try again.",
+				Fields:  models.FieldErrors{field.Key: {"Shared fields must be edited in the default locale."}},
+			}
+		}
 		values[key] = value
 	}
 	seen := map[string]bool{}
@@ -504,6 +683,12 @@ func applyChanges(fields []models.Field, values map[string]json.RawMessage, inpu
 			return nil, &models.ValidationError{
 				Message: "Fix the highlighted fields and try again.",
 				Fields:  models.FieldErrors{field.Key: {"Computed fields are read-only and calculated automatically."}},
+			}
+		}
+		if localizedOnly && !field.Localized {
+			return nil, &models.ValidationError{
+				Message: "Fix the highlighted fields and try again.",
+				Fields:  models.FieldErrors{field.Key: {"Shared fields must be edited in the default locale."}},
 			}
 		}
 		if _, ok := changes[key]; ok {

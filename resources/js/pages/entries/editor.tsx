@@ -73,6 +73,17 @@ function initialEntryValues(
   )
 }
 
+function resolveEditorLocale(postType: PostType, entry?: Entry) {
+  const currentLocale = entry?.locale ?? postType.defaultLocale ?? ""
+  const hasLocales = Boolean(postType.locales?.length)
+
+  return {
+    currentLocale,
+    isNonDefaultLocale:
+      hasLocales && currentLocale !== (postType.defaultLocale ?? ""),
+  }
+}
+
 export function EntryEditor({
   postType,
   entry,
@@ -93,7 +104,6 @@ export function EntryEditor({
   const [activeTab, setActiveTab] = useState<string>(() => tabs[0] ?? "")
   const base = `/dashboard/content/${postType.id}`
   const { changes, clear } = entryChanges(postType.fields, values, entry)
-
   const dirty = Object.keys(changes).length > 0 || clear.length > 0
 
   const changeValue = useEventCallback((id: string, value: FieldValue) => {
@@ -105,46 +115,36 @@ export function EntryEditor({
   })
 
   const handleFormError = useEventCallback((errors: Record<string, string>) => {
-    if (tabs.length > 0) {
-      const failingField = postType.fields.find((field) =>
-        fieldHasError(field, errors),
-      )
+    const failingField = postType.fields.find((field) =>
+      fieldHasError(field, errors),
+    )
 
-      if (failingField) {
-        setActiveTab(tabName(failingField))
-      }
-    }
+    if (tabs.length > 0 && failingField) setActiveTab(tabName(failingField))
 
     focusInvalidInstallationField()
   })
 
-  const isSingleton = postType.kind === "singleton"
   const currentTab = tabs.includes(activeTab) ? activeTab : (tabs[0] ?? "")
+
+  const { currentLocale, isNonDefaultLocale } = resolveEditorLocale(
+    postType,
+    entry,
+  )
+
+  const pageTitle = entry ? `Edit ${postType.label}` : `New ${postType.label}`
+  const formAction = entry ? `${base}/${entry.id}` : base
+  const formMethod = entry ? "patch" : "post"
 
   return (
     <UnsavedChanges dirty={dirty}>
-      <Workspace
-        title={entry ? `Edit ${postType.label}` : `New ${postType.label}`}
-      >
-        <Button
-          render={
-            <Link
-              href={isSingleton ? "/dashboard/post-types" : base}
-              {...stylex.props(styles.button)}
-            />
-          }
-          variant="outline"
-        >
-          {isSingleton ? "Post types" : `Back to ${postType.plural}`}
-        </Button>
-        <Text tone="muted">
-          Changes are private drafts. Saving does not publish content.
-        </Text>
-        <Form
-          action={entry ? `${base}/${entry.id}` : base}
-          method={entry ? "patch" : "post"}
-          onError={handleFormError}
-        >
+      <Workspace title={pageTitle}>
+        <EntryHeader
+          base={base}
+          postType={postType}
+          entry={entry}
+          currentLocale={currentLocale}
+        />
+        <Form action={formAction} method={formMethod} onError={handleFormError}>
           {({ errors, processing }) => (
             <Box render={<div {...stylex.props(styles.form)} />}>
               <FormErrors errors={errors} excludeFields={postType.fields} />
@@ -159,6 +159,7 @@ export function EntryEditor({
                 value={entry?.draftId ?? ""}
               />
               <input type="hidden" name="operationId" value={operationId} />
+              <input type="hidden" name="locale" value={currentLocale} />
               <input
                 type="hidden"
                 name="changesJson"
@@ -184,6 +185,8 @@ export function EntryEditor({
                 errors={errors}
                 tabs={tabs}
                 currentTab={currentTab}
+                defaultLocale={postType.defaultLocale}
+                isNonDefaultLocale={isNonDefaultLocale}
                 relationOptions={relationOptions}
                 onChange={changeValue}
               />
@@ -213,6 +216,47 @@ export function EntryEditor({
         )}
       </Workspace>
     </UnsavedChanges>
+  )
+}
+
+export function EntryHeader({
+  base,
+  postType,
+  entry,
+  currentLocale,
+}: {
+  base: string
+  postType: PostType
+  entry?: Entry
+  currentLocale: string
+}) {
+  const isSingleton = postType.kind === "singleton"
+
+  return (
+    <>
+      <Button
+        render={
+          <Link
+            href={isSingleton ? "/dashboard/post-types" : base}
+            {...stylex.props(styles.button)}
+          />
+        }
+        variant="outline"
+      >
+        {isSingleton ? "Post types" : `Back to ${postType.plural}`}
+      </Button>
+      <Text tone="muted">
+        Changes are private drafts. Saving does not publish content.
+      </Text>
+      {entry && postType.locales && postType.locales.length > 0 && (
+        <LocaleSwitcher
+          base={base}
+          postType={postType}
+          entry={entry}
+          currentLocale={currentLocale}
+        />
+      )}
+    </>
   )
 }
 
@@ -254,12 +298,59 @@ export function EntryActionsBar({
   )
 }
 
+export function LocaleSwitcher({
+  base,
+  postType,
+  entry,
+  currentLocale,
+}: {
+  base: string
+  postType: PostType
+  entry: Entry
+  currentLocale: string
+}) {
+  const available = new Set(entry.availableLocales ?? [])
+
+  return (
+    <Box
+      render={
+        <nav aria-label="Content locales" {...stylex.props(styles.actions)} />
+      }
+    >
+      {(postType.locales ?? []).map((code) => {
+        const isDefault = code === postType.defaultLocale
+        const hasDraft = available.has(code)
+        const suffix = isDefault ? " (default)" : hasDraft ? "" : " (new)"
+
+        return (
+          <Button
+            key={code}
+            variant={code === currentLocale ? "secondary" : "outline"}
+            render={
+              <Link
+                href={`${base}/${entry.id}/edit?locale=${encodeURIComponent(code)}`}
+                aria-current={code === currentLocale ? "page" : undefined}
+                {...stylex.props(styles.button)}
+              />
+            }
+          >
+            {code}
+            {suffix}
+          </Button>
+        )
+      })}
+    </Box>
+  )
+}
+
 export function EntryFieldsList({
   fields,
   values,
   errors,
   tabs,
   currentTab,
+  defaultLocale,
+  isNonDefaultLocale,
   relationOptions,
   onChange,
 }: {
@@ -268,6 +359,8 @@ export function EntryFieldsList({
   errors: Record<string, string>
   tabs: string[]
   currentTab: string
+  defaultLocale?: string
+  isNonDefaultLocale: boolean
   relationOptions?: Record<string, RelationOption[]>
   onChange: (id: string, value: FieldValue) => void
 }) {
@@ -291,6 +384,8 @@ export function EntryFieldsList({
             ? `${sourceRaw}`
             : undefined
 
+        const lockedShared = isNonDefaultLocale && !field.localized
+
         return (
           <EntryField
             key={field.id}
@@ -300,6 +395,8 @@ export function EntryFieldsList({
             allErrors={errors}
             relationOptions={relationOptions}
             sourceValue={sourceValue}
+            lockedShared={lockedShared}
+            defaultLocale={defaultLocale}
             onChange={onChange}
           />
         )
@@ -462,6 +559,8 @@ export function EntryField({
   allErrors,
   relationOptions,
   sourceValue,
+  lockedShared,
+  defaultLocale,
   onChange,
 }: {
   field: Field
@@ -470,6 +569,8 @@ export function EntryField({
   allErrors?: Record<string, string>
   relationOptions?: Record<string, RelationOption[]>
   sourceValue?: string
+  lockedShared?: boolean
+  defaultLocale?: string
   onChange: (id: string, value: FieldValue) => void
 }) {
   const change = useEventCallback((value: FieldValue) => {
@@ -488,17 +589,26 @@ export function EntryField({
         errorPath={field.key}
         relationOptions={relationOptions}
         sourceValue={sourceValue}
+        preview={lockedShared}
         onChange={change}
       />
-      {!field.required && field.kind !== "computed" && value != null && (
-        <Button
-          onClick={clearField}
-          variant="outline"
-          render={<button {...stylex.props(styles.button)} />}
-        >
-          Clear {field.label}
-        </Button>
+      {lockedShared && (
+        <Text tone="muted" size="small">
+          Shared field — edit in default locale ({defaultLocale}).
+        </Text>
       )}
+      {!field.required &&
+        field.kind !== "computed" &&
+        !lockedShared &&
+        value != null && (
+          <Button
+            onClick={clearField}
+            variant="outline"
+            render={<button {...stylex.props(styles.button)} />}
+          >
+            Clear {field.label}
+          </Button>
+        )}
     </Stack>
   )
 }

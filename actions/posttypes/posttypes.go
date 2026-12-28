@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,6 +38,7 @@ var (
 	currencyPattern  = regexp.MustCompile(`^[A-Z]{3}$`)
 	hexColorPattern  = regexp.MustCompile(`^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
 	unitPattern      = regexp.MustCompile(`^[a-zA-Z0-9/%°²³_-]{1,16}$`)
+	localePattern    = regexp.MustCompile(`^[a-z]{2}(?:-[A-Za-z0-9]{2,8})?$`)
 )
 
 func invalid(message string) error { return fmt.Errorf("%w: %s", models.ErrInvalid, message) }
@@ -138,14 +140,31 @@ func validate(value models.PostType) error {
 	if value.Kind != "collection" && value.Kind != "singleton" {
 		return invalid("Unsupported type kind.")
 	}
+	if len(value.Locales) > 20 {
+		return invalid("Too many locales.")
+	}
+	if len(value.Locales) > 0 {
+		seenLocales := map[string]bool{}
+		for _, loc := range value.Locales {
+			if !localePattern.MatchString(loc) || seenLocales[loc] {
+				return invalid("Locales must be unique valid language codes (for example, en, fr).")
+			}
+			seenLocales[loc] = true
+		}
+		if !seenLocales[value.DefaultLocale] {
+			return invalid("Default locale must be one of the enabled locales.")
+		}
+	} else if value.DefaultLocale != "" {
+		return invalid("Default locale requires enabled locales.")
+	}
 	if len(value.Fields) > 100 {
 		return invalid("Too many fields.")
 	}
 	ids := map[string]bool{}
-	return validateFieldList(value.Fields, ids, 0)
+	return validateFieldList(value.Fields, ids, 0, len(value.Locales) > 0)
 }
 
-func validateFieldList(list []models.Field, ids map[string]bool, depth int) error {
+func validateFieldList(list []models.Field, ids map[string]bool, depth int, hasLocales bool) error {
 	if depth > 4 {
 		return invalid("Field nesting cannot exceed 4 levels.")
 	}
@@ -169,6 +188,9 @@ func validateFieldList(list []models.Field, ids map[string]bool, depth int) erro
 		}
 		if depth > 0 && field.Tab != "" {
 			return invalid("Tabs are only supported on top-level fields.")
+		}
+		if field.Localized && (!hasLocales || depth > 0) {
+			return invalid("Field localization requires enabled post-type locales on top-level fields.")
 		}
 		switch field.Kind {
 		case "text", "textarea", "slug", "email", "url", "boolean", "integer", "decimal", "money",
@@ -246,7 +268,7 @@ func validateFieldList(list []models.Field, ids map[string]bool, depth int) erro
 			}
 		}
 		if field.Kind == "group" || field.Kind == "repeater" {
-			if err := validateFieldList(field.Fields, ids, depth+1); err != nil {
+			if err := validateFieldList(field.Fields, ids, depth+1, hasLocales); err != nil {
 				return err
 			}
 		}
@@ -263,7 +285,7 @@ func validateFieldList(list []models.Field, ids map[string]bool, depth int) erro
 					return invalid("Each flexible layout must define at least one field.")
 				}
 				ids[layout.ID], layoutKeys[layout.Key] = true, true
-				if err := validateFieldList(layout.Fields, ids, depth+1); err != nil {
+				if err := validateFieldList(layout.Fields, ids, depth+1, hasLocales); err != nil {
 					return err
 				}
 			}
@@ -679,6 +701,18 @@ func compatible(base, next models.PostType) error {
 	if base.Key != next.Key || base.Kind != next.Kind {
 		return invalid("Type key and kind cannot change.")
 	}
+	if len(base.Locales) > 0 {
+		if base.DefaultLocale != next.DefaultLocale {
+			return invalid("Default locale cannot change after activation.")
+		}
+		for _, loc := range base.Locales {
+			if !slices.Contains(next.Locales, loc) {
+				return invalid("Enabled locales cannot be removed after activation.")
+			}
+		}
+	} else if len(next.Locales) > 0 {
+		return invalid("Localization cannot be enabled on an already-active non-localized post type.")
+	}
 	return compatibleFields(base.Fields, next.Fields)
 }
 
@@ -691,8 +725,8 @@ func compatibleFields(baseFields, nextFields []models.Field) error {
 	for _, field := range baseFields {
 		old[field.ID] = true
 		updated, ok := fields[field.ID]
-		if !ok || updated.Key != field.Key || updated.Kind != field.Kind || (!field.Required && updated.Required) || (!field.IsUnique() && updated.IsUnique()) {
-			return invalid("Existing fields cannot be removed, renamed, changed, or made required or unique.")
+		if !ok || updated.Key != field.Key || updated.Kind != field.Kind || (!field.Required && updated.Required) || (!field.IsUnique() && updated.IsUnique()) || field.Localized != updated.Localized {
+			return invalid("Existing fields cannot be removed, renamed, changed, or made required, unique, or change localization.")
 		}
 		if isChoiceKind(field.Kind) && field.Constraints != nil {
 			nextOpts := map[string]bool{}

@@ -17,13 +17,15 @@ import (
 )
 
 type input struct {
-	Label       string `json:"label"`
-	Plural      string `json:"plural"`
-	Key         string `json:"key"`
-	Kind        string `json:"kind"`
-	FieldsJSON  string `json:"fieldsJson"`
-	CandidateID string `json:"candidateId"`
-	ActiveID    string `json:"activeId"`
+	Label         string `json:"label"`
+	Plural        string `json:"plural"`
+	Key           string `json:"key"`
+	Kind          string `json:"kind"`
+	LocalesJSON   string `json:"localesJson"`
+	DefaultLocale string `json:"defaultLocale"`
+	FieldsJSON    string `json:"fieldsJson"`
+	CandidateID   string `json:"candidateId"`
+	ActiveID      string `json:"activeId"`
 }
 
 func (f *input) Rules() validation.Rules {
@@ -32,6 +34,8 @@ func (f *input) Rules() validation.Rules {
 		rule.Field(&f.Plural, rule.Required, rule.Max(255)),
 		rule.Field(&f.Key, rule.Required, rule.Max(255)),
 		rule.Field(&f.Kind, rule.Required, rule.In("collection", "singleton")),
+		rule.Field(&f.LocalesJSON, rule.Max(2048)),
+		rule.Field(&f.DefaultLocale, rule.Max(64)),
 		rule.Field(&f.FieldsJSON, rule.Required, rule.Max(262144)),
 	)
 }
@@ -131,14 +135,24 @@ func save(r *web.Request, id string) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if !rules.ContentFields(r, "label", "plural", "key", "kind", "fieldsJson", "candidateId", "activeId") {
+	if !rules.ContentFields(r, "label", "plural", "key", "kind", "localesJson", "defaultLocale", "fieldsJson", "candidateId", "activeId") {
 		return web.Invalid("form", "Submit only the listed fields, once each.")
+	}
+	var locales []string
+	if form.LocalesJSON != "" {
+		if err := json.Unmarshal([]byte(form.LocalesJSON), &locales); err != nil {
+			return web.Invalid("form", "The locales list is invalid.")
+		}
 	}
 	var fields []models.Field
 	if err := json.Unmarshal([]byte(form.FieldsJSON), &fields, json.RejectUnknownMembers(true)); err != nil || fields == nil {
 		return web.Invalid("form", "The field definitions are invalid.")
 	}
-	postType := models.PostType{Label: form.Label, Plural: form.Plural, Key: form.Key, Kind: form.Kind, Fields: fields, CandidateID: form.CandidateID, ActiveID: form.ActiveID}
+	postType := models.PostType{
+		Label: form.Label, Plural: form.Plural, Key: form.Key, Kind: form.Kind,
+		Locales: locales, DefaultLocale: form.DefaultLocale,
+		Fields: fields, CandidateID: form.CandidateID, ActiveID: form.ActiveID,
+	}
 	id, err = posttypes.Save(r, accounts.Actor(r), id, postType)
 	if err != nil {
 		return failure(err)

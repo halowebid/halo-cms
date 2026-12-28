@@ -111,6 +111,24 @@ export function PostTypeDesigner({
     initial?.kind ?? "collection",
   )
 
+  const [localesInput, setLocalesInput] = useState(
+    () => initial?.locales?.join(", ") ?? "",
+  )
+
+  const [defaultLocale, setDefaultLocale] = useState(
+    initial?.defaultLocale ?? "",
+  )
+
+  const parsedLocales = localesInput
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean)
+
+  const hasLocales = parsedLocales.length > 0
+
+  const effectiveDefaultLocale =
+    defaultLocale.trim() || (parsedLocales[0] ?? "")
+
   const [dirty, setDirtyState] = useState(false)
 
   const setDirty = useEventCallback((value: boolean) => {
@@ -152,6 +170,20 @@ export function PostTypeDesigner({
       setDirty(true)
     }
   })
+
+  const changeLocales = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      setLocalesInput(event.target.value)
+      setDirty(true)
+    },
+  )
+
+  const changeDefaultLocale = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      setDefaultLocale(event.target.value)
+      setDirty(true)
+    },
+  )
 
   const addField = useEventCallback(() => {
     setDirty(true)
@@ -215,59 +247,37 @@ export function PostTypeDesigner({
           {({ errors, processing }) => (
             <Stack>
               <FormErrors errors={errors} />
-              <Box render={<section {...stylex.props(styles.panel)} />}>
-                <Stack>
-                  <Heading render={<h2>1. Name your post type</h2>} />
-                  <Text tone="muted">
-                    For example, use “Article” for a collection of articles. The
-                    key is used to identify this type.
-                  </Text>
-                  <InstallationField
-                    label="Singular name"
-                    name="label"
-                    value={label}
-                    onChange={changeLabel}
-                    required
-                  />
-                  <InstallationField
-                    label="Plural label"
-                    name="plural"
-                    value={plural}
-                    onChange={changePlural}
-                    required
-                  />
-                  <InstallationField
-                    label="Key"
-                    name="key"
-                    value={key}
-                    onChange={changeKey}
-                    disabled={Boolean(postType)}
-                    required
-                  />
-                  <Stack>
-                    <Label htmlFor="type-kind">Type</Label>
-                    <Select
-                      value={kind}
-                      onValueChange={changeKind}
-                      disabled={Boolean(postType)}
-                    >
-                      <SelectTrigger id="type-kind">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectPopup>
-                        <SelectItem value="collection">Collection</SelectItem>
-                        <SelectItem value="singleton">Singleton</SelectItem>
-                      </SelectPopup>
-                    </Select>
-                  </Stack>
-                  <Text tone="muted">
-                    Collection: many entries. Singleton: one entry. The key and
-                    type cannot change after the first save.
-                  </Text>
-                </Stack>
-              </Box>
+              <DesignerIdentityPanel
+                label={label}
+                plural={plural}
+                typeKey={key}
+                kind={kind}
+                localesInput={localesInput}
+                defaultLocale={defaultLocale}
+                hasLocales={hasLocales}
+                firstLocale={parsedLocales[0] ?? "en"}
+                isEditing={Boolean(postType)}
+                hasActiveType={hasActiveType}
+                activeHasLocales={Boolean(activePostType?.locales?.length)}
+                onChangeLabel={changeLabel}
+                onChangePlural={changePlural}
+                onChangeKey={changeKey}
+                onChangeKind={changeKind}
+                onChangeLocales={changeLocales}
+                onChangeDefaultLocale={changeDefaultLocale}
+              />
               {postType && <input type="hidden" name="key" value={key} />}
               <input type="hidden" name="kind" value={kind} />
+              <input
+                type="hidden"
+                name="localesJson"
+                value={hasLocales ? JSON.stringify(parsedLocales) : ""}
+              />
+              <input
+                type="hidden"
+                name="defaultLocale"
+                value={hasLocales ? effectiveDefaultLocale : ""}
+              />
               <input
                 type="hidden"
                 name="candidateId"
@@ -301,6 +311,7 @@ export function PostTypeDesigner({
                       availableTypes={availableTypes}
                       activeField={activeFields.get(item.field.id)}
                       hasActiveType={hasActiveType}
+                      hasLocales={hasLocales}
                       onUpdate={updateField}
                       onMove={moveField}
                       onRemove={removeField}
@@ -311,28 +322,7 @@ export function PostTypeDesigner({
                   </Button>
                 </Stack>
               </Box>
-              <Box render={<section {...stylex.props(styles.panel)} />}>
-                <Stack>
-                  <Heading render={<h2>3. Preview the form</h2>} />
-                  <Text tone="muted">
-                    This is how your fields will appear to editors.
-                  </Text>
-                  {fields.length === 0 && (
-                    <Text tone="muted">
-                      Add a field above to see a preview.
-                    </Text>
-                  )}
-                  {fields.map((item) => (
-                    <FieldControl
-                      key={item.localId}
-                      field={item.field}
-                      controlId={`preview-${item.localId}`}
-                      value={undefined}
-                      preview
-                    />
-                  ))}
-                </Stack>
-              </Box>
+              <DesignerPreviewPanel fields={fields} />
               <Text tone="muted">
                 Saving stores a definition. Activate the saved definition
                 separately to use it for draft edits. Neither step publishes
@@ -361,6 +351,141 @@ export function PostTypeDesigner({
         )}
       </Workspace>
     </UnsavedChanges>
+  )
+}
+
+export function DesignerIdentityPanel({
+  label,
+  plural,
+  typeKey,
+  kind,
+  localesInput,
+  defaultLocale,
+  hasLocales,
+  firstLocale,
+  isEditing,
+  hasActiveType,
+  activeHasLocales,
+  onChangeLabel,
+  onChangePlural,
+  onChangeKey,
+  onChangeKind,
+  onChangeLocales,
+  onChangeDefaultLocale,
+}: {
+  label: string
+  plural: string
+  typeKey: string
+  kind: PostType["kind"]
+  localesInput: string
+  defaultLocale: string
+  hasLocales: boolean
+  firstLocale: string
+  isEditing: boolean
+  hasActiveType: boolean
+  activeHasLocales: boolean
+  onChangeLabel: (event: ChangeEvent<HTMLInputElement>) => void
+  onChangePlural: (event: ChangeEvent<HTMLInputElement>) => void
+  onChangeKey: (event: ChangeEvent<HTMLInputElement>) => void
+  onChangeKind: (value: PostType["kind"] | null) => void
+  onChangeLocales: (event: ChangeEvent<HTMLInputElement>) => void
+  onChangeDefaultLocale: (event: ChangeEvent<HTMLInputElement>) => void
+}) {
+  return (
+    <Box render={<section {...stylex.props(styles.panel)} />}>
+      <Stack>
+        <Heading render={<h2>1. Name your post type</h2>} />
+        <Text tone="muted">
+          For example, use “Article” for a collection of articles. The key is
+          used to identify this type.
+        </Text>
+        <InstallationField
+          label="Singular name"
+          name="label"
+          value={label}
+          onChange={onChangeLabel}
+          required
+        />
+        <InstallationField
+          label="Plural label"
+          name="plural"
+          value={plural}
+          onChange={onChangePlural}
+          required
+        />
+        <InstallationField
+          label="Key"
+          name="key"
+          value={typeKey}
+          onChange={onChangeKey}
+          disabled={isEditing}
+          required
+        />
+        <Stack>
+          <Label htmlFor="type-kind">Type</Label>
+          <Select
+            value={kind}
+            onValueChange={onChangeKind}
+            disabled={isEditing}
+          >
+            <SelectTrigger id="type-kind">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="collection">Collection</SelectItem>
+              <SelectItem value="singleton">Singleton</SelectItem>
+            </SelectPopup>
+          </Select>
+        </Stack>
+        <Text tone="muted">
+          Collection: many entries. Singleton: one entry. The key and type
+          cannot change after the first save.
+        </Text>
+        <InstallationField
+          label="Enabled locales (optional)"
+          name="localesInput"
+          value={localesInput}
+          placeholder="en, fr (leave blank for single-language)"
+          disabled={hasActiveType && !activeHasLocales}
+          onChange={onChangeLocales}
+        />
+        {hasLocales && (
+          <InstallationField
+            label="Default locale"
+            name="defaultLocaleInput"
+            value={defaultLocale}
+            placeholder={firstLocale}
+            disabled={hasActiveType}
+            onChange={onChangeDefaultLocale}
+          />
+        )}
+      </Stack>
+    </Box>
+  )
+}
+
+export function DesignerPreviewPanel({ fields }: { fields: DesignerField[] }) {
+  return (
+    <Box render={<section {...stylex.props(styles.panel)} />}>
+      <Stack>
+        <Heading render={<h2>3. Preview the form</h2>} />
+        <Text tone="muted">
+          This is how your fields will appear to editors.
+        </Text>
+        {fields.length === 0 && (
+          <Text tone="muted">Add a field above to see a preview.</Text>
+        )}
+        {fields.map((item) => (
+          <FieldControl
+            key={item.localId}
+            field={item.field}
+            controlId={`preview-${item.localId}`}
+            value={undefined}
+            preview
+          />
+        ))}
+      </Stack>
+    </Box>
   )
 }
 
@@ -442,6 +567,7 @@ export function DesignerFieldRow({
   availableTypes,
   activeField,
   hasActiveType,
+  hasLocales,
   onUpdate,
   onMove,
   onRemove,
@@ -453,6 +579,7 @@ export function DesignerFieldRow({
   availableTypes?: TypeOption[]
   activeField?: Field
   hasActiveType: boolean
+  hasLocales: boolean
   onUpdate: (id: string, change: Partial<Field>) => void
   onMove: (id: string, direction: number) => void
   onRemove: (id: string) => void
@@ -496,6 +623,10 @@ export function DesignerFieldRow({
 
   const changeRequired = useEventCallback((required: boolean) => {
     onUpdate(localId, { required })
+  })
+
+  const changeLocalized = useEventCallback((localized: boolean) => {
+    onUpdate(localId, { localized: localized || undefined })
   })
 
   const moveUp = useEventCallback(() => {
@@ -561,6 +692,19 @@ export function DesignerFieldRow({
           />
           <Label htmlFor={`required-${localId}`}>Required</Label>
         </HStack>
+        {hasLocales && (
+          <HStack>
+            <Checkbox
+              id={`localized-${localId}`}
+              checked={Boolean(field.localized)}
+              disabled={locked}
+              onCheckedChange={changeLocalized}
+            />
+            <Label htmlFor={`localized-${localId}`}>
+              Translate per locale (unchecked shares one value across locales)
+            </Label>
+          </HStack>
+        )}
         <FieldConstraintSettings
           localId={localId}
           field={field}

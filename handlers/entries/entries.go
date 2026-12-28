@@ -18,6 +18,7 @@ import (
 type filters struct {
 	Search string `json:"search"`
 	Status string `json:"status"`
+	Locale string `json:"locale"`
 	Page   int    `json:"page"`
 }
 
@@ -25,6 +26,7 @@ func (f *filters) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Search, rule.Max(255)),
 		rule.Field(&f.Status, rule.In("draft", "in_trash")),
+		rule.Field(&f.Locale, rule.Max(64)),
 		rule.Field(&f.Page, rule.Min(1)),
 	)
 }
@@ -33,6 +35,7 @@ type input struct {
 	SchemaRevision string `json:"schemaRevision"`
 	ExpectedDraft  string `json:"expectedDraft"`
 	OperationID    string `json:"operationId"`
+	Locale         string `json:"locale"`
 	ChangesJSON    string `json:"changesJson"`
 	ClearJSON      string `json:"clearJson"`
 }
@@ -42,6 +45,7 @@ func (f *input) Rules() validation.Rules {
 		rule.Field(&f.SchemaRevision, rule.Required, rule.Max(255)),
 		rule.Field(&f.ExpectedDraft, rule.Max(255)),
 		rule.Field(&f.OperationID, rule.Required, rule.Max(255)),
+		rule.Field(&f.Locale, rule.Max(64)),
 		rule.Field(&f.ChangesJSON, rule.Max(262144)),
 		rule.Field(&f.ClearJSON, rule.Max(262144)),
 	)
@@ -61,7 +65,7 @@ func Index(r *web.Request) *web.Response {
 		return failure(err)
 	}
 	if postType.Kind == "singleton" {
-		entry, exists, err := entries.FindSingleton(r, id)
+		entry, exists, err := entries.FindSingleton(r, id, query.Locale)
 		if err != nil {
 			return failure(err)
 		}
@@ -100,7 +104,7 @@ func Create(r *web.Request) *web.Response {
 		return failure(err)
 	}
 	if postType.Kind == "singleton" {
-		entry, exists, err := entries.FindSingleton(r, id)
+		entry, exists, err := entries.FindSingleton(r, id, "")
 		if err != nil {
 			return failure(err)
 		}
@@ -116,12 +120,16 @@ func Create(r *web.Request) *web.Response {
 }
 
 func Edit(r *web.Request) *web.Response {
+	query, err := r.Query[filters]()
+	if err != nil {
+		return web.Fail(err)
+	}
 	typeID := r.PathValue("type")
 	postType, err := posttypes.Get(r, typeID, true)
 	if err != nil {
 		return failure(err)
 	}
-	entry, err := entries.Get(r, typeID, r.PathValue("document"))
+	entry, err := entries.Get(r, typeID, r.PathValue("document"), query.Locale)
 	if err != nil {
 		return failure(err)
 	}
@@ -152,13 +160,13 @@ func write(r *web.Request, operation string) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if !rules.ContentFields(r, "schemaRevision", "expectedDraft", "operationId", "changesJson", "clearJson") {
+	if !rules.ContentFields(r, "schemaRevision", "expectedDraft", "operationId", "locale", "changesJson", "clearJson") {
 		return web.Invalid("form", "Submit only the listed fields, once each.")
 	}
 	typeID := r.PathValue("type")
 	id, err := entries.Write(r, accounts.Actor(r), typeID, r.PathValue("document"), operation, entries.Input{
 		SchemaRevision: form.SchemaRevision, ExpectedDraft: form.ExpectedDraft, OperationID: form.OperationID,
-		ChangesJSON: form.ChangesJSON, ClearJSON: form.ClearJSON,
+		Locale: form.Locale, ChangesJSON: form.ChangesJSON, ClearJSON: form.ClearJSON,
 	})
 	if err != nil {
 		return failure(err)
@@ -166,6 +174,9 @@ func write(r *web.Request, operation string) *web.Response {
 	path := "/dashboard/content/" + typeID
 	if operation != "trash" && operation != "restore" {
 		path += "/" + id + "/edit"
+		if form.Locale != "" {
+			path += "?locale=" + form.Locale
+		}
 	}
 	return web.Redirect(path).WithStatus(http.StatusSeeOther)
 }

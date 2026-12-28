@@ -24,19 +24,19 @@ func TestDraftChangesRejectInvalidValues(t *testing.T) {
 		{ChangesJSON: `{}`, ClearJSON: `[]`},
 		{ChangesJSON: `{"title":"   "}`, ClearJSON: `[]`},
 	} {
-		if _, err := applyChanges(fields, map[string]json.RawMessage{}, input); !errors.Is(err, models.ErrInvalid) {
+		if _, err := applyChanges(fields, map[string]json.RawMessage{}, input, false); !errors.Is(err, models.ErrInvalid) {
 			t.Errorf("expected invalid input for %+v, got %v", input, err)
 		}
 	}
 	existing := map[string]json.RawMessage{"title": json.RawMessage(`"House"`)}
-	if _, err := applyChanges(fields, existing, Input{ChangesJSON: `{}`, ClearJSON: `["title"]`}); !errors.Is(err, models.ErrInvalid) {
+	if _, err := applyChanges(fields, existing, Input{ChangesJSON: `{}`, ClearJSON: `["title"]`}, false); !errors.Is(err, models.ErrInvalid) {
 		t.Fatalf("expected clearing required field to fail, got %v", err)
 	}
 	requiredFlags := []models.Field{
 		{ID: "active", Key: "active", Label: "Active", Kind: "boolean", Required: true},
 		{ID: "count", Key: "count", Label: "Count", Kind: "integer", Required: true},
 	}
-	got, err := applyChanges(requiredFlags, map[string]json.RawMessage{}, Input{ChangesJSON: `{"active":false,"count":0}`, ClearJSON: `[]`})
+	got, err := applyChanges(requiredFlags, map[string]json.RawMessage{}, Input{ChangesJSON: `{"active":false,"count":0}`, ClearJSON: `[]`}, false)
 	if err != nil {
 		t.Fatalf("false and zero must satisfy required fields, got %v", err)
 	}

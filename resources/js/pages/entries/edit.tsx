@@ -20,7 +20,7 @@ export function EditEntry({
 }) {
   return (
     <EntryEditor
-      key={`${entry.id}-${entry.draftId}`}
+      key={`${entry.id}-${entry.locale ?? ""}-${entry.draftId}`}
       postType={postType}
       entry={entry}
       relationOptions={relationOptions}

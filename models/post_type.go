@@ -22,14 +22,16 @@ func (e *ValidationError) Error() string { return e.Message }
 func (e *ValidationError) Unwrap() error { return ErrInvalid }
 
 type PostType struct {
-	ID          string  `json:"id"`
-	Label       string  `json:"label"`
-	Plural      string  `json:"plural"`
-	Key         string  `json:"key"`
-	Kind        string  `json:"kind"`
-	CandidateID string  `json:"candidateId"`
-	ActiveID    string  `json:"activeId"`
-	Fields      []Field `json:"fields"`
+	ID            string   `json:"id"`
+	Label         string   `json:"label"`
+	Plural        string   `json:"plural"`
+	Key           string   `json:"key"`
+	Kind          string   `json:"kind"`
+	Locales       []string `json:"locales,omitempty"`
+	DefaultLocale string   `json:"defaultLocale,omitempty"`
+	CandidateID   string   `json:"candidateId"`
+	ActiveID      string   `json:"activeId"`
+	Fields        []Field  `json:"fields"`
 }
 
 type FieldOption struct {
@@ -86,6 +88,7 @@ type Field struct {
 	Kind        string           `json:"kind"`
 	Required    bool             `json:"required"`
 	Unique      bool             `json:"unique,omitempty"`
+	Localized   bool             `json:"localized,omitempty"`
 	Help        string           `json:"help,omitempty"`
 	Tab         string           `json:"tab,omitempty"`
 	Constraints *Constraints     `json:"constraints,omitempty"`
