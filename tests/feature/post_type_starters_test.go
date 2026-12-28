@@ -96,6 +96,7 @@ func TestPostTypeStarters(t *testing.T) {
 	client.AssertDatabaseCount("documents", 0)
 	entry.Set("changesJson", `{"`+savedFAQ.Fields[0].ID+`":"What is Halo?","`+savedFAQ.Fields[1].ID+`":"A CMS."}`)
 	client.Post(workspace, entry).AssertValid().AssertInertia("entries/edit").AssertProp("entry.values."+savedFAQ.Fields[0].ID, "What is Halo?")
+	client.Get(workspace+"?search=Halo").AssertOK().AssertProp("entries.0.title", "What is Halo?")
 	client.AssertDatabaseCount("documents", 1)
 }
 

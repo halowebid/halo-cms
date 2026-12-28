@@ -324,15 +324,23 @@ func Write(ctx context.Context, actor, typeID, id, operation string, input Input
 }
 
 func titleFor(fields []models.Field, values map[string]json.RawMessage) string {
+	var fallback string
 	for _, field := range fields {
-		if field.Kind == "text" && field.Key == "title" {
-			var title string
-			if json.Unmarshal(values[field.ID], &title) == nil {
-				return title
-			}
+		if field.Kind != "text" {
+			continue
+		}
+		var title string
+		if json.Unmarshal(values[field.ID], &title) != nil || strings.TrimSpace(title) == "" {
+			continue
+		}
+		if field.Key == "title" {
+			return title
+		}
+		if fallback == "" {
+			fallback = title
 		}
 	}
-	return ""
+	return fallback
 }
 
 func applyChanges(fields []models.Field, values map[string]json.RawMessage, input Input) (map[string]json.RawMessage, error) {
