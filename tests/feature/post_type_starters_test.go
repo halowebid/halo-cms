@@ -23,11 +23,16 @@ func TestPostTypeStarters(t *testing.T) {
 	client := tests.New(t)
 	var starters []starterProps
 	client.Get(postTypesPath + "/create").AssertOK().AssertInertia("post-types/create").AssertInertiaMatches(func(props *webtest.JSON) {
-		props.Where("starters", func(value []starterProps) bool { starters = value; return len(value) == 2 }).Etc()
+		props.Where("starters", func(value []starterProps) bool { starters = value; return len(value) == 5 }).Etc()
 	})
 	client.AssertDatabaseCount("post_types", 0)
-	if starters[0].Key != "blog_post" || starters[1].Key != "faq" {
-		t.Fatalf("unexpected starter keys: %+v", starters)
+	wantKeys := []string{"blog_post", "shop_product", "review", "faq", "event"}
+	byKey := map[string]starterProps{}
+	for i, want := range wantKeys {
+		if starters[i].Key != want {
+			t.Fatalf("starter %d key = %q, want %q", i, starters[i].Key, want)
+		}
+		byKey[want] = starters[i]
 	}
 	for _, starter := range starters {
 		if starter.Name == "" || starter.Description == "" || starter.Definition.Kind != "collection" {
@@ -39,11 +44,11 @@ func TestPostTypeStarters(t *testing.T) {
 			}
 		}
 	}
-	blog := starters[0].Definition
+	blog := byKey["blog_post"].Definition
 	if len(blog.Fields) != 3 || blog.Fields[0].Key != "title" || blog.Fields[1].Key != "body" || blog.Fields[2].Key != "summary" || !blog.Fields[0].Required || !blog.Fields[1].Required || blog.Fields[2].Required {
 		t.Fatalf("invalid blog starter: %+v", blog.Fields)
 	}
-	faq := starters[1].Definition
+	faq := byKey["faq"].Definition
 	if len(faq.Fields) != 2 || faq.Fields[0].Key != "question" || faq.Fields[1].Key != "answer" || !faq.Fields[0].Required || !faq.Fields[1].Required {
 		t.Fatalf("invalid FAQ starter: %+v", faq.Fields)
 	}
@@ -114,4 +119,109 @@ func TestPostTypeStarterAccess(t *testing.T) {
 	member := client.NewBrowser()
 	member.Post("/auth/login", url.Values{"email": {"member@example.com"}, "password": {password}}).AssertRedirect("/dashboard")
 	member.Get(postTypesPath + "/create").AssertStatus(403)
+}
+
+func TestShopProductReviewAndEventStarters(t *testing.T) {
+	client := tests.New(t)
+	var starters []starterProps
+	client.Get(postTypesPath + "/create").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("starters", func(value []starterProps) bool { starters = value; return len(value) == 5 }).Etc()
+	})
+	starterByKey := map[string]models.PostType{}
+	for _, s := range starters {
+		starterByKey[s.Key] = s.Definition
+	}
+	saveAndActivate := func(def models.PostType) (models.PostType, map[string]string) {
+		t.Helper()
+		fieldsJSON, err := json.Marshal(def.Fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client.Post(postTypesPath, url.Values{
+			"label": {def.Label}, "plural": {def.Plural}, "key": {def.Key}, "kind": {def.Kind}, "fieldsJson": {string(fieldsJSON)},
+		}).AssertValid()
+		var list []models.PostType
+		client.Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Where("types", func(value []models.PostType) bool { list = value; return true }).Etc()
+		})
+		for _, item := range list {
+			if item.Key == def.Key {
+				client.Post(postTypesPath+"/"+item.ID+"/activations", url.Values{
+					"candidateId": {item.CandidateID}, "activeId": {""},
+				}).AssertValid()
+				ids := map[string]string{}
+				for _, f := range item.Fields {
+					ids[f.Key] = f.ID
+				}
+				return item, ids
+			}
+		}
+		t.Fatalf("saved starter %s not found", def.Key)
+		return models.PostType{}, nil
+	}
+
+	// B59: Shop product rejects invalid money and preserves valid price + leading-zero SKU.
+	product, pIDs := saveAndActivate(starterByKey["shop_product"])
+	pBase := "/dashboard/content/" + product.ID
+	badPrice, _ := json.Marshal(map[string]any{
+		pIDs["name"]: "Lamp", pIDs["description"]: "Warm desk lamp",
+		pIDs["price"]: map[string]string{"amount": "-10.00", "currency": "USD"},
+	})
+	client.From(pBase+"/create").Post(pBase, url.Values{
+		"schemaRevision": {product.CandidateID}, "operationId": {"badProductPrice000001"}, "changesJson": {string(badPrice)}, "clearJson": {"[]"},
+	}).AssertInvalid("form", "price")
+	goodProduct, _ := json.Marshal(map[string]any{
+		pIDs["name"]: "Lamp", pIDs["description"]: "Warm desk lamp",
+		pIDs["price"]: map[string]string{"amount": "49.95", "currency": "USD"},
+		pIDs["sku"]:   "00421",
+	})
+	client.Post(pBase, url.Values{
+		"schemaRevision": {product.CandidateID}, "operationId": {"goodProductCreate0001"}, "changesJson": {string(goodProduct)}, "clearJson": {"[]"},
+	}).AssertValid().AssertInertia("entries/edit").
+		AssertProp("entry.values."+pIDs["price"]+".amount", "49.95").
+		AssertProp("entry.values."+pIDs["sku"], "00421")
+
+	// B59: Review rejects rating outside 1..5 and preserves valid review.
+	review, rIDs := saveAndActivate(starterByKey["review"])
+	rBase := "/dashboard/content/" + review.ID
+	badRating, _ := json.Marshal(map[string]any{
+		rIDs["title"]: "Too high", rIDs["reviewed_item_name"]: "Lamp",
+		rIDs["reviewer_display_name"]: "Alex", rIDs["rating"]: 6, rIDs["review_text"]: "Bright.",
+	})
+	client.From(rBase+"/create").Post(rBase, url.Values{
+		"schemaRevision": {review.CandidateID}, "operationId": {"badReviewRating000001"}, "changesJson": {string(badRating)}, "clearJson": {"[]"},
+	}).AssertInvalid("form", "rating")
+	goodReview, _ := json.Marshal(map[string]any{
+		rIDs["title"]: "Solid lamp", rIDs["reviewed_item_name"]: "Lamp",
+		rIDs["reviewer_display_name"]: "Alex", rIDs["rating"]: 5, rIDs["review_text"]: "Bright and quiet.",
+		rIDs["reviewed_item_url"]: "https://example.com/lamp",
+	})
+	client.Post(rBase, url.Values{
+		"schemaRevision": {review.CandidateID}, "operationId": {"goodReviewCreate00001"}, "changesJson": {string(goodReview)}, "clearJson": {"[]"},
+	}).AssertValid().AssertInertia("entries/edit").
+		AssertProp("entry.values."+rIDs["rating"], 5).
+		AssertProp("entry.values."+rIDs["reviewed_item_url"], "https://example.com/lamp")
+
+	// B59: Event rejects end before start and preserves valid timezone-aware times.
+	event, eIDs := saveAndActivate(starterByKey["event"])
+	eBase := "/dashboard/content/" + event.ID
+	badEvent, _ := json.Marshal(map[string]any{
+		eIDs["name"]: "Launch", eIDs["venue_name"]: "Main Hall",
+		eIDs["starts_at"]: map[string]string{"value": "2026-08-15T18:00", "timezone": "UTC"},
+		eIDs["ends_at"]:   map[string]string{"value": "2026-08-15T17:00", "timezone": "UTC"},
+	})
+	client.From(eBase+"/create").Post(eBase, url.Values{
+		"schemaRevision": {event.CandidateID}, "operationId": {"badEventEndBefore0001"}, "changesJson": {string(badEvent)}, "clearJson": {"[]"},
+	}).AssertInvalid("form", "ends_at")
+	goodEvent, _ := json.Marshal(map[string]any{
+		eIDs["name"]: "Launch", eIDs["venue_name"]: "Main Hall",
+		eIDs["starts_at"]: map[string]string{"value": "2026-08-15T18:00", "timezone": "America/New_York"},
+		eIDs["ends_at"]:   map[string]string{"value": "2026-08-15T20:30", "timezone": "America/New_York"},
+		eIDs["event_url"]: "https://example.com/launch",
+	})
+	client.Post(eBase, url.Values{
+		"schemaRevision": {event.CandidateID}, "operationId": {"goodEventCreate000001"}, "changesJson": {string(goodEvent)}, "clearJson": {"[]"},
+	}).AssertValid().AssertInertia("entries/edit").
+		AssertProp("entry.values."+eIDs["starts_at"]+".timezone", "America/New_York").
+		AssertProp("entry.values."+eIDs["ends_at"]+".value", "2026-08-15T20:30")
 }

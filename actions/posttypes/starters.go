@@ -14,6 +14,8 @@ type Starter struct {
 }
 
 func Starters() ([]Starter, error) {
+	intPtr := func(v int) *int { return &v }
+	int64Ptr := func(v int64) *int64 { return &v }
 	starters := []Starter{
 		{Key: "blog_post", Name: "Blog post", Description: "Write posts with a title, body, and optional summary.", Definition: models.PostType{
 			Label: "Blog post", Plural: "Blog posts", Key: "blog_posts", Kind: "collection", Fields: []models.Field{
@@ -22,10 +24,38 @@ func Starters() ([]Starter, error) {
 				{Key: "summary", Label: "Summary", Kind: "textarea"},
 			},
 		}},
+		{Key: "shop_product", Name: "Shop product", Description: "Catalog items with an exact nonnegative price and optional SKU.", Definition: models.PostType{
+			Label: "Shop product", Plural: "Shop products", Key: "shop_products", Kind: "collection", Fields: []models.Field{
+				{Key: "name", Label: "Product name", Kind: "text", Required: true},
+				{Key: "description", Label: "Description", Kind: "textarea", Required: true},
+				{Key: "price", Label: "Price", Kind: "money", Required: true, Constraints: &models.Constraints{MinDecimal: "0", Scale: intPtr(2)}},
+				{Key: "sku", Label: "SKU", Kind: "text", Help: "Stored as text to keep leading zeros."},
+			},
+		}},
+		{Key: "review", Name: "Review", Description: "Staff-authored reviews with a 1 to 5 rating and optional item link.", Definition: models.PostType{
+			Label: "Review", Plural: "Reviews", Key: "reviews", Kind: "collection", Fields: []models.Field{
+				{Key: "title", Label: "Title", Kind: "text", Required: true},
+				{Key: "reviewed_item_name", Label: "Reviewed item name", Kind: "text", Required: true},
+				{Key: "reviewer_display_name", Label: "Reviewer display name", Kind: "text", Required: true},
+				{Key: "rating", Label: "Rating", Kind: "integer", Required: true, Constraints: &models.Constraints{Min: int64Ptr(1), Max: int64Ptr(5), Step: int64Ptr(1)}},
+				{Key: "review_text", Label: "Review text", Kind: "textarea", Required: true},
+				{Key: "reviewed_item_url", Label: "Reviewed item URL", Kind: "url"},
+			},
+		}},
 		{Key: "faq", Name: "FAQ", Description: "Answer common questions.", Definition: models.PostType{
 			Label: "FAQ", Plural: "FAQs", Key: "faqs", Kind: "collection", Fields: []models.Field{
 				{Key: "question", Label: "Question", Kind: "text", Required: true},
 				{Key: "answer", Label: "Answer", Kind: "textarea", Required: true},
+			},
+		}},
+		{Key: "event", Name: "Event", Description: "Schedule events with timezone-aware start and end times.", Definition: models.PostType{
+			Label: "Event", Plural: "Events", Key: "events", Kind: "collection", Fields: []models.Field{
+				{Key: "name", Label: "Event name", Kind: "text", Required: true},
+				{Key: "starts_at", Label: "Start date and time", Kind: "datetime", Required: true},
+				{Key: "venue_name", Label: "Venue name", Kind: "text", Required: true},
+				{Key: "description", Label: "Description", Kind: "textarea"},
+				{Key: "ends_at", Label: "End date and time", Kind: "datetime", Constraints: &models.Constraints{NotBeforeField: "starts_at"}},
+				{Key: "event_url", Label: "Event URL", Kind: "url"},
 			},
 		}},
 	}
