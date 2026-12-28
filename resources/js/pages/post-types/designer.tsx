@@ -13,6 +13,7 @@ import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { HStack } from "@/components/ui/hstack"
+import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
   Select,
@@ -292,18 +293,22 @@ export function DesignerFieldRow({
   return (
     <Stack>
       <Text>Field {index + 1}</Text>
-      <InstallationField
-        label="Field label"
-        name={`field-label-${localId}`}
-        value={field.label}
-        onChange={changeLabel}
-      />
-      <InstallationField
-        label="Field key"
-        name={`field-key-${localId}`}
-        value={field.key}
-        onChange={changeKey}
-      />
+      <Stack>
+        <Label htmlFor={`field-label-${localId}`}>Field label</Label>
+        <Input
+          id={`field-label-${localId}`}
+          value={field.label}
+          onChange={changeLabel}
+        />
+      </Stack>
+      <Stack>
+        <Label htmlFor={`field-key-${localId}`}>Field key</Label>
+        <Input
+          id={`field-key-${localId}`}
+          value={field.key}
+          onChange={changeKey}
+        />
+      </Stack>
       <Stack>
         <Label htmlFor={`field-kind-${localId}`}>Field type</Label>
         <Select value={field.kind} onValueChange={changeKind}>
