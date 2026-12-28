@@ -36,6 +36,41 @@ function reportItemKey(item: ACFImportItem): string {
   return "item"
 }
 
+export function SchemaImportPanel() {
+  return (
+    <Box render={<section {...stylex.props(styles.panel)} />}>
+      <Stack>
+        <Heading render={<h3>Import Halo CMS schema JSON</h3>} />
+        <Text tone="muted" size="small">
+          Paste a portable schema package exported from Halo CMS to load its
+          fields into the designer without saving.
+        </Text>
+        <Form action="/dashboard/post-types/imports/schema" method="post">
+          {({ errors, processing }) => (
+            <Stack>
+              <FormErrors errors={errors} />
+              <Stack>
+                <Label htmlFor="schema-json-input">Schema package JSON</Label>
+                <Textarea
+                  id="schema-json-input"
+                  name="schemaJson"
+                  placeholder='{"schemaVersion":1,"postType":{...}}'
+                  aria-invalid={errors.schemaJson ? true : undefined}
+                />
+              </Stack>
+              <Box>
+                <Button type="submit" variant="outline" disabled={processing}>
+                  Load schema JSON
+                </Button>
+              </Box>
+            </Stack>
+          )}
+        </Form>
+      </Stack>
+    </Box>
+  )
+}
+
 export function ACFImportPanel({ report }: { report?: ACFImportItem[] }) {
   return (
     <Box render={<section {...stylex.props(styles.panel)} />}>

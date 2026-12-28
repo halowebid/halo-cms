@@ -12,7 +12,11 @@ import { Text } from "@/components/ui/text"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { fieldKindLabel } from "@/lib/field-kinds"
 
-import { type ACFImportItem, ACFImportPanel } from "./acf-import-panel"
+import {
+  type ACFImportItem,
+  ACFImportPanel,
+  SchemaImportPanel,
+} from "./acf-import-panel"
 import { PostTypeDesigner } from "./designer"
 
 interface Starter {
@@ -128,6 +132,7 @@ export function CreatePostType({
             </Stack>
           </Box>
         )}
+        <SchemaImportPanel />
         <ACFImportPanel report={importReport} />
       </Stack>
     </Box>

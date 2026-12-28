@@ -115,6 +115,11 @@ func Edit(r *web.Request) *web.Response {
 		}
 		props["activePostType"] = active
 	}
+	preview, err := posttypes.MigrationPreview(r, id)
+	if err != nil {
+		return failure(err)
+	}
+	props["migrationPreview"] = preview
 	return inertia.Render("post-types/edit", props)
 }
 

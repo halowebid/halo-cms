@@ -51,6 +51,44 @@ func TestSchemaExportAndDuplicateTemplate(t *testing.T) {
 		t.Fatalf("duplicate template must clear persisted IDs: %+v", dup)
 	}
 	client.AssertDatabaseCount("post_types", 1)
+
+	// Importing the exported schema JSON previews cleanly with cleared IDs and no DB write.
+	var imported models.PostType
+	client.Post(postTypesPath+"/imports/schema", url.Values{"schemaJson": {firstExport.Body}}).
+		AssertOK().
+		AssertInertia("post-types/create").
+		AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Where("importedDefinition", func(value models.PostType) bool { imported = value; return value.Key == "properties" }).Etc()
+		})
+	if imported.ID != "" || imported.Fields[0].ID != "" {
+		t.Fatalf("imported schema must clear persisted IDs: %+v", imported)
+	}
+	client.AssertDatabaseCount("post_types", 1)
+
+	// Unsupported schemaVersion is rejected.
+	client.From(postTypesPath+"/create").Post(postTypesPath+"/imports/schema", url.Values{
+		"schemaJson": {`{"schemaVersion":99,"postType":{"label":"X","plural":"Xs","key":"xs","kind":"collection","fields":[]}}`},
+	}).AssertInvalid("schemaJson")
+
+	// Activate, create an entry, add an optional field, and verify migration preview.
+	client.Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{"candidateId": {pt.CandidateID}, "activeId": {""}}).AssertValid()
+	entryPayload, _ := json.Marshal(map[string]any{pt.Fields[0].ID: "Villa"})
+	client.Post("/dashboard/content/"+pt.ID, url.Values{
+		"schemaRevision": {pt.CandidateID}, "operationId": {"villaMigration0000001"}, "changesJson": {string(entryPayload)}, "clearJson": {"[]"},
+	}).AssertValid()
+
+	updatedFields, _ := json.Marshal(append(pt.Fields, models.Field{Key: "summary", Label: "Summary", Kind: "textarea"}))
+	client.Patch(postTypesPath+"/"+pt.ID, url.Values{
+		"label": {"Property"}, "plural": {"Properties"}, "key": {"properties"}, "kind": {"collection"},
+		"candidateId": {pt.CandidateID}, "activeId": {pt.CandidateID}, "fieldsJson": {string(updatedFields)},
+	}).AssertValid()
+
+	client.Get(postTypesPath+"/"+pt.ID+"/edit").AssertOK().
+		AssertProp("migrationPreview.hasPendingChanges", true).
+		AssertProp("migrationPreview.compatible", true).
+		AssertProp("migrationPreview.affectedEntries", 1).
+		AssertProp("migrationPreview.changes.0.fieldKey", "summary").
+		AssertProp("migrationPreview.changes.0.change", "added")
 }
 
 func TestACFJSONImportPreviewAndSave(t *testing.T) {

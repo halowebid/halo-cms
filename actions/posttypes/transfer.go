@@ -3,12 +3,14 @@ package posttypes
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/halowebid/halo-cms/models"
+	"go.laravel.com/db"
 )
 
 type SchemaPackage struct {
@@ -25,6 +27,146 @@ func Export(ctx context.Context, id string) (SchemaPackage, error) {
 	pt.CandidateID = ""
 	pt.ActiveID = ""
 	return SchemaPackage{SchemaVersion: 1, PostType: pt}, nil
+}
+
+func ParseSchemaPackage(raw []byte) (models.PostType, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || len(trimmed) > 262144 {
+		return models.PostType{}, invalid("Provide a valid Halo CMS schema JSON package.")
+	}
+	var pkg SchemaPackage
+	if err := jsonv2.Unmarshal([]byte(trimmed), &pkg, jsonv2.RejectUnknownMembers(true)); err != nil {
+		return models.PostType{}, invalid("Provide a valid Halo CMS schema JSON package.")
+	}
+	if pkg.SchemaVersion != 1 {
+		return models.PostType{}, invalid("Unsupported schema package version.")
+	}
+	pt := pkg.PostType
+	pt.ID, pt.CandidateID, pt.ActiveID = "", "", ""
+	pt.Fields = clearFieldIDs(pt.Fields)
+	check := pt
+	check.Fields = assignPreviewIDs(pt.Fields, "preview")
+	if err := validate(check); err != nil {
+		return models.PostType{}, err
+	}
+	return pt, nil
+}
+
+func assignPreviewIDs(fields []models.Field, prefix string) []models.Field {
+	result := make([]models.Field, len(fields))
+	for i, f := range fields {
+		f.ID = fmt.Sprintf("%s-%d", prefix, i)
+		if len(f.Fields) > 0 {
+			f.Fields = assignPreviewIDs(f.Fields, f.ID)
+		}
+		if len(f.Layouts) > 0 {
+			layouts := make([]models.FieldLayout, len(f.Layouts))
+			for j, l := range f.Layouts {
+				l.ID = fmt.Sprintf("%s-l-%d", f.ID, j)
+				l.Fields = assignPreviewIDs(l.Fields, l.ID)
+				layouts[j] = l
+			}
+			f.Layouts = layouts
+		}
+		result[i] = f
+	}
+	return result
+}
+
+type SchemaChange struct {
+	FieldKey string `json:"fieldKey"`
+	Change   string `json:"change"`
+	Detail   string `json:"detail"`
+}
+
+type MigrationReport struct {
+	HasPendingChanges bool           `json:"hasPendingChanges"`
+	Compatible        bool           `json:"compatible"`
+	AffectedEntries   int            `json:"affectedEntries"`
+	Changes           []SchemaChange `json:"changes"`
+}
+
+func MigrationPreview(ctx context.Context, id string) (MigrationReport, error) {
+	row, err := loadType(ctx, id)
+	if err != nil {
+		return MigrationReport{}, err
+	}
+	affected, err := db.Table("documents").WhereEq("type_id", id).Count(ctx)
+	if err != nil {
+		return MigrationReport{}, err
+	}
+	report := MigrationReport{
+		HasPendingChanges: row.CandidateID != row.ActiveID,
+		Compatible:        true,
+		AffectedEntries:   affected,
+		Changes:           []SchemaChange{},
+	}
+	if row.ActiveID == "" {
+		report.Changes = append(report.Changes, SchemaChange{
+			FieldKey: row.Key,
+			Change:   "added",
+			Detail:   "First activation makes this post type available for private drafts.",
+		})
+		return report, nil
+	}
+	if row.CandidateID == row.ActiveID {
+		return report, nil
+	}
+	active, _, err := loadRevision(ctx, id, row.ActiveID)
+	if err != nil {
+		return MigrationReport{}, err
+	}
+	candidate, _, err := loadRevision(ctx, id, row.CandidateID)
+	if err != nil {
+		return MigrationReport{}, err
+	}
+	if err := compatible(active, candidate); err != nil {
+		report.Compatible = false
+		report.Changes = append(report.Changes, SchemaChange{
+			FieldKey: row.Key,
+			Change:   "incompatible",
+			Detail:   err.Error(),
+		})
+	}
+	if active.Label != candidate.Label || active.Plural != candidate.Plural {
+		report.Changes = append(report.Changes, SchemaChange{
+			FieldKey: row.Key,
+			Change:   "label_changed",
+			Detail:   fmt.Sprintf("Labels updated to %q / %q.", candidate.Label, candidate.Plural),
+		})
+	}
+	activeByID := make(map[string]models.Field, len(active.Fields))
+	activePos := make(map[string]int, len(active.Fields))
+	for i, f := range active.Fields {
+		activeByID[f.ID] = f
+		activePos[f.ID] = i
+	}
+	for i, f := range candidate.Fields {
+		prev, existed := activeByID[f.ID]
+		if !existed {
+			report.Changes = append(report.Changes, SchemaChange{
+				FieldKey: f.Key,
+				Change:   "added",
+				Detail:   fmt.Sprintf("Added optional %s field %q.", f.Kind, f.Label),
+			})
+			continue
+		}
+		if prev.Label != f.Label || prev.Help != f.Help || prev.Tab != f.Tab {
+			report.Changes = append(report.Changes, SchemaChange{
+				FieldKey: f.Key,
+				Change:   "label_changed",
+				Detail:   fmt.Sprintf("Updated presentation settings for %q.", f.Label),
+			})
+		}
+		if activePos[f.ID] != i {
+			report.Changes = append(report.Changes, SchemaChange{
+				FieldKey: f.Key,
+				Change:   "reordered",
+				Detail:   fmt.Sprintf("Moved %q from position %d to %d.", f.Label, activePos[f.ID]+1, i+1),
+			})
+		}
+	}
+	return report, nil
 }
 
 func DuplicateTemplate(ctx context.Context, id string) (models.PostType, error) {

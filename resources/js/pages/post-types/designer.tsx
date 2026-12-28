@@ -5,7 +5,13 @@ import * as stylex from "@stylexjs/stylex"
 import { nanoid } from "nanoid"
 import { useRef, useState } from "react"
 
-import type { Field, FieldKind, PostType, TypeOption } from "@/types/content"
+import type {
+  Field,
+  FieldKind,
+  MigrationReport,
+  PostType,
+  TypeOption,
+} from "@/types/content"
 
 import { FormErrors } from "@/components/content-page"
 import { FieldControl } from "@/components/fields/field-control"
@@ -63,6 +69,7 @@ export function PostTypeDesigner({
   postType,
   activePostType,
   availableTypes,
+  migrationPreview,
   startingPoint,
   chooser,
   onDirtyChange,
@@ -70,6 +77,7 @@ export function PostTypeDesigner({
   postType?: PostType
   activePostType?: PostType
   availableTypes?: TypeOption[]
+  migrationPreview?: MigrationReport
   startingPoint?: PostType
   chooser?: ReactNode
   onDirtyChange?: (dirty: boolean) => void
@@ -337,7 +345,11 @@ export function PostTypeDesigner({
           )}
         </Form>
         {postType?.candidateId && (
-          <ActivationForm postType={postType} dirty={dirty} />
+          <ActivationForm
+            postType={postType}
+            migrationPreview={migrationPreview}
+            dirty={dirty}
+          />
         )}
         {postType?.activeId && (
           <Button
@@ -354,9 +366,11 @@ export function PostTypeDesigner({
 
 export function ActivationForm({
   postType,
+  migrationPreview,
   dirty,
 }: {
   postType: PostType
+  migrationPreview?: MigrationReport
   dirty: boolean
 }) {
   return (
@@ -378,10 +392,38 @@ export function ActivationForm({
             Activation changes the form used for draft edits. It does not
             publish content. Save your changes before activating.
           </Text>
+          {migrationPreview?.hasPendingChanges && (
+            <Box render={<section {...stylex.props(styles.panel)} />}>
+              <Stack>
+                <Heading render={<h3>Migration preview</h3>} />
+                <Text tone="muted" size="small">
+                  Affected entries: {migrationPreview.affectedEntries} ·{" "}
+                  {migrationPreview.compatible
+                    ? "Compatible with existing entries"
+                    : "Incompatible change requires review"}
+                </Text>
+                {migrationPreview.changes.length > 0 && (
+                  <Box render={<ul />}>
+                    {migrationPreview.changes.map((item) => (
+                      <Box
+                        key={`${item.fieldKey}-${item.change}-${item.detail}`}
+                        render={<li />}
+                      >
+                        <Text size="small">{item.detail}</Text>
+                      </Box>
+                    ))}
+                  </Box>
+                )}
+              </Stack>
+            </Box>
+          )}
           <Button
             type="submit"
             disabled={
-              processing || dirty || postType.candidateId === postType.activeId
+              processing ||
+              dirty ||
+              postType.candidateId === postType.activeId ||
+              migrationPreview?.compatible === false
             }
           >
             Activate definition

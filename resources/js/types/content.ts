@@ -150,3 +150,16 @@ export interface TypeOption {
   label: string
   plural: string
 }
+
+export interface SchemaChange {
+  fieldKey: string
+  change: string
+  detail: string
+}
+
+export interface MigrationReport {
+  hasPendingChanges: boolean
+  compatible: boolean
+  affectedEntries: number
+  changes: SchemaChange[]
+}
