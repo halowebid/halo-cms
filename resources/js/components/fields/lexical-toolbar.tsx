@@ -1,0 +1,601 @@
+import type { ChangeEvent } from "react"
+
+import { Link } from "@inertiajs/react"
+import { $createCodeNode } from "@lexical/code"
+import { TOGGLE_LINK_COMMAND } from "@lexical/link"
+import {
+  INSERT_ORDERED_LIST_COMMAND,
+  INSERT_UNORDERED_LIST_COMMAND,
+} from "@lexical/list"
+import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext"
+import { $createHeadingNode, $createQuoteNode } from "@lexical/rich-text"
+import { $setBlocksType } from "@lexical/selection"
+import { INSERT_TABLE_COMMAND } from "@lexical/table"
+import * as stylex from "@stylexjs/stylex"
+import {
+  $createParagraphNode,
+  $getSelection,
+  $insertNodes,
+  $isRangeSelection,
+  FORMAT_TEXT_COMMAND,
+  REDO_COMMAND,
+  UNDO_COMMAND,
+} from "lexical"
+import {
+  BoldIcon,
+  CodeIcon,
+  ImageIcon,
+  ItalicIcon,
+  Link2Icon,
+  ListIcon,
+  ListOrderedIcon,
+  Redo2Icon,
+  StrikethroughIcon,
+  TableIcon,
+  UnderlineIcon,
+  Undo2Icon,
+  UnlinkIcon,
+} from "lucide-react"
+import { useState } from "react"
+
+import type { MediaAsset } from "@/types/content"
+
+import { Box } from "@/components/ui/box"
+import { Button } from "@/components/ui/button"
+import { HStack } from "@/components/ui/hstack"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Popover, PopoverPopup, PopoverTrigger } from "@/components/ui/popover"
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Stack } from "@/components/ui/stack"
+import { Text } from "@/components/ui/text"
+import { useEventCallback } from "@/hooks/use-event-callback"
+import { tokens } from "@/styles/tokens.stylex"
+
+import {
+  type ActiveFormatState,
+  type BlockType,
+  createImageNode,
+} from "./lexical-nodes"
+
+const blockLabels = new Map<BlockType, string>([
+  ["paragraph", "Paragraph"],
+  ["h2", "Heading 2"],
+  ["h3", "Heading 3"],
+  ["quote", "Quote"],
+  ["code", "Code block"],
+  ["ul", "Bulleted list"],
+  ["ol", "Numbered list"],
+])
+
+export function LexicalToolbar({
+  preset,
+  mediaAssets,
+  activeFormat,
+}: {
+  preset: "compact" | "article" | "page"
+  mediaAssets: MediaAsset[]
+  activeFormat: ActiveFormatState
+}) {
+  return (
+    <Box
+      render={
+        <div
+          role="toolbar"
+          aria-label="Rich text formatting"
+          {...stylex.props(styles.toolbar)}
+        />
+      }
+    >
+      <HistoryControls />
+      <ToolbarDivider />
+      {preset !== "compact" && (
+        <>
+          <BlockTypeSelect blockType={activeFormat.blockType} />
+          <ToolbarDivider />
+        </>
+      )}
+      <InlineMarkControls activeFormat={activeFormat} />
+      <ToolbarDivider />
+      <LinkPopoverControl isLink={activeFormat.isLink} />
+      {preset !== "compact" && (
+        <>
+          <ToolbarDivider />
+          <BlockInsertControls
+            blockType={activeFormat.blockType}
+            mediaAssets={mediaAssets}
+          />
+        </>
+      )}
+    </Box>
+  )
+}
+
+export function ToolbarDivider() {
+  return <Box render={<span aria-hidden {...stylex.props(styles.divider)} />} />
+}
+
+export function HistoryControls() {
+  const [editor] = useLexicalComposerContext()
+
+  const undo = useEventCallback(() => {
+    editor.dispatchCommand(UNDO_COMMAND, undefined)
+  })
+
+  const redo = useEventCallback(() => {
+    editor.dispatchCommand(REDO_COMMAND, undefined)
+  })
+
+  return (
+    <Box render={<div {...stylex.props(styles.group)} />}>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Undo"
+        title="Undo (Ctrl+Z)"
+        onClick={undo}
+      >
+        <Undo2Icon size={15} aria-hidden />
+      </Button>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Redo"
+        title="Redo (Ctrl+Shift+Z)"
+        onClick={redo}
+      >
+        <Redo2Icon size={15} aria-hidden />
+      </Button>
+    </Box>
+  )
+}
+
+export function BlockTypeSelect({ blockType }: { blockType: BlockType }) {
+  const [editor] = useLexicalComposerContext()
+
+  const changeBlock = useEventCallback((next: string | null) => {
+    if (!next) return
+
+    if (next === "ul") {
+      editor.dispatchCommand(INSERT_UNORDERED_LIST_COMMAND, undefined)
+
+      return
+    }
+
+    if (next === "ol") {
+      editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined)
+
+      return
+    }
+
+    editor.update(() => {
+      const selection = $getSelection()
+
+      if (!$isRangeSelection(selection)) return
+
+      if (next === "h2") {
+        $setBlocksType(selection, () => $createHeadingNode("h2"))
+      } else if (next === "h3") {
+        $setBlocksType(selection, () => $createHeadingNode("h3"))
+      } else if (next === "quote") {
+        $setBlocksType(selection, () => $createQuoteNode())
+      } else if (next === "code") {
+        $setBlocksType(selection, () => $createCodeNode())
+      } else {
+        $setBlocksType(selection, () => $createParagraphNode())
+      }
+    })
+  })
+
+  return (
+    <Box render={<div {...stylex.props(styles.blockSelect)} />}>
+      <Select value={blockType} onValueChange={changeBlock}>
+        <SelectTrigger size="sm" aria-label="Text style">
+          <SelectValue>{blockLabels.get(blockType) ?? "Paragraph"}</SelectValue>
+        </SelectTrigger>
+        <SelectPopup>
+          <SelectItem value="paragraph">Paragraph</SelectItem>
+          <SelectItem value="h2">Heading 2</SelectItem>
+          <SelectItem value="h3">Heading 3</SelectItem>
+          <SelectItem value="quote">Quote</SelectItem>
+          <SelectItem value="code">Code block</SelectItem>
+          <SelectItem value="ul">Bulleted list</SelectItem>
+          <SelectItem value="ol">Numbered list</SelectItem>
+        </SelectPopup>
+      </Select>
+    </Box>
+  )
+}
+
+export function InlineMarkControls({
+  activeFormat,
+}: {
+  activeFormat: ActiveFormatState
+}) {
+  const [editor] = useLexicalComposerContext()
+
+  const formatBold = useEventCallback(() => {
+    editor.dispatchCommand(FORMAT_TEXT_COMMAND, "bold")
+  })
+
+  const formatItalic = useEventCallback(() => {
+    editor.dispatchCommand(FORMAT_TEXT_COMMAND, "italic")
+  })
+
+  const formatUnderline = useEventCallback(() => {
+    editor.dispatchCommand(FORMAT_TEXT_COMMAND, "underline")
+  })
+
+  const formatStrike = useEventCallback(() => {
+    editor.dispatchCommand(FORMAT_TEXT_COMMAND, "strikethrough")
+  })
+
+  const formatCode = useEventCallback(() => {
+    editor.dispatchCommand(FORMAT_TEXT_COMMAND, "code")
+  })
+
+  return (
+    <Box render={<div {...stylex.props(styles.group)} />}>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant={activeFormat.bold ? "secondary" : "ghost"}
+        aria-label="Bold"
+        aria-pressed={activeFormat.bold}
+        title="Bold (Ctrl+B)"
+        onClick={formatBold}
+      >
+        <BoldIcon size={15} aria-hidden />
+      </Button>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant={activeFormat.italic ? "secondary" : "ghost"}
+        aria-label="Italic"
+        aria-pressed={activeFormat.italic}
+        title="Italic (Ctrl+I)"
+        onClick={formatItalic}
+      >
+        <ItalicIcon size={15} aria-hidden />
+      </Button>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant={activeFormat.underline ? "secondary" : "ghost"}
+        aria-label="Underline"
+        aria-pressed={activeFormat.underline}
+        title="Underline (Ctrl+U)"
+        onClick={formatUnderline}
+      >
+        <UnderlineIcon size={15} aria-hidden />
+      </Button>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant={activeFormat.strikethrough ? "secondary" : "ghost"}
+        aria-label="Strikethrough"
+        aria-pressed={activeFormat.strikethrough}
+        title="Strikethrough"
+        onClick={formatStrike}
+      >
+        <StrikethroughIcon size={15} aria-hidden />
+      </Button>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant={activeFormat.code ? "secondary" : "ghost"}
+        aria-label="Inline code"
+        aria-pressed={activeFormat.code}
+        title="Inline code"
+        onClick={formatCode}
+      >
+        <CodeIcon size={15} aria-hidden />
+      </Button>
+    </Box>
+  )
+}
+
+export function LinkPopoverControl({ isLink }: { isLink: boolean }) {
+  const [editor] = useLexicalComposerContext()
+  const [open, setOpen] = useState(false)
+  const [url, setUrl] = useState("")
+
+  const handleUrlChange = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      setUrl(event.target.value)
+    },
+  )
+
+  const applyLink = useEventCallback(() => {
+    const trimmed = url.trim()
+
+    editor.dispatchCommand(
+      TOGGLE_LINK_COMMAND,
+      trimmed.length > 0 ? trimmed : null,
+    )
+    setOpen(false)
+    setUrl("")
+  })
+
+  const removeLink = useEventCallback(() => {
+    editor.dispatchCommand(TOGGLE_LINK_COMMAND, null)
+    setOpen(false)
+    setUrl("")
+  })
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            size="icon-sm"
+            variant={isLink ? "secondary" : "ghost"}
+            aria-label="Insert or edit link"
+            aria-pressed={isLink}
+            title="Link"
+          />
+        }
+      >
+        <Link2Icon size={15} aria-hidden />
+      </PopoverTrigger>
+      <PopoverPopup align="start">
+        <Box render={<div {...stylex.props(styles.popoverBody)} />}>
+          <Stack>
+            <Label htmlFor="halo-rt-link-url">Link URL</Label>
+            <Input
+              id="halo-rt-link-url"
+              size="sm"
+              value={url}
+              placeholder="https://example.com or /about"
+              onChange={handleUrlChange}
+            />
+            <HStack>
+              <Button type="button" size="sm" onClick={applyLink}>
+                Apply link
+              </Button>
+              {isLink && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={removeLink}
+                >
+                  <UnlinkIcon size={14} aria-hidden />
+                  Remove
+                </Button>
+              )}
+            </HStack>
+          </Stack>
+        </Box>
+      </PopoverPopup>
+    </Popover>
+  )
+}
+
+export function BlockInsertControls({
+  blockType,
+  mediaAssets,
+}: {
+  blockType: BlockType
+  mediaAssets: MediaAsset[]
+}) {
+  const [editor] = useLexicalComposerContext()
+
+  const insertBullets = useEventCallback(() => {
+    editor.dispatchCommand(INSERT_UNORDERED_LIST_COMMAND, undefined)
+  })
+
+  const insertNumbers = useEventCallback(() => {
+    editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined)
+  })
+
+  const insertTable = useEventCallback(() => {
+    editor.dispatchCommand(INSERT_TABLE_COMMAND, {
+      columns: "3",
+      rows: "3",
+      includeHeaders: true,
+    })
+  })
+
+  return (
+    <Box render={<div {...stylex.props(styles.group)} />}>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant={blockType === "ul" ? "secondary" : "ghost"}
+        aria-label="Bulleted list"
+        aria-pressed={blockType === "ul"}
+        title="Bulleted list"
+        onClick={insertBullets}
+      >
+        <ListIcon size={15} aria-hidden />
+      </Button>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant={blockType === "ol" ? "secondary" : "ghost"}
+        aria-label="Numbered list"
+        aria-pressed={blockType === "ol"}
+        title="Numbered list"
+        onClick={insertNumbers}
+      >
+        <ListOrderedIcon size={15} aria-hidden />
+      </Button>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Insert table"
+        title="Insert 3x3 table"
+        onClick={insertTable}
+      >
+        <TableIcon size={15} aria-hidden />
+      </Button>
+      <ImagePopoverControl mediaAssets={mediaAssets} />
+    </Box>
+  )
+}
+
+export function ImagePopoverControl({
+  mediaAssets,
+}: {
+  mediaAssets: MediaAsset[]
+}) {
+  const [editor] = useLexicalComposerContext()
+  const [open, setOpen] = useState(false)
+  const images = mediaAssets.filter((asset) => asset.isImage)
+
+  const pickImage = useEventCallback((asset: MediaAsset) => {
+    editor.update(() => {
+      const node = createImageNode(
+        asset.id,
+        asset.altText.length > 0 ? asset.altText : asset.name,
+        asset.caption,
+      )
+
+      $insertNodes([node])
+    })
+    setOpen(false)
+  })
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Insert image from media library"
+            title="Insert image"
+          />
+        }
+      >
+        <ImageIcon size={15} aria-hidden />
+      </PopoverTrigger>
+      <PopoverPopup align="end">
+        <Box render={<div {...stylex.props(styles.popoverBody)} />}>
+          <Stack>
+            <Text variant="label" size="small">
+              Media library images
+            </Text>
+            {images.length > 0 ? (
+              <Box render={<div {...stylex.props(styles.imageList)} />}>
+                {images.map((asset) => (
+                  <ImagePickerItem
+                    key={asset.id}
+                    asset={asset}
+                    onPick={pickImage}
+                  />
+                ))}
+              </Box>
+            ) : (
+              <Text size="small" tone="muted">
+                No images uploaded yet.{" "}
+                <Link href="/dashboard/media">Open Media library</Link>
+              </Text>
+            )}
+          </Stack>
+        </Box>
+      </PopoverPopup>
+    </Popover>
+  )
+}
+
+export function ImagePickerItem({
+  asset,
+  onPick,
+}: {
+  asset: MediaAsset
+  onPick: (asset: MediaAsset) => void
+}) {
+  const handleClick = useEventCallback(() => onPick(asset))
+
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      onClick={handleClick}
+      render={<button {...stylex.props(styles.imageOption)} />}
+    >
+      <img
+        src={asset.url}
+        alt={asset.altText.length > 0 ? asset.altText : asset.name}
+        width={32}
+        height={32}
+        {...stylex.props(styles.thumb)}
+      />
+      <Box render={<span {...stylex.props(styles.imageName)} />}>
+        {asset.name}
+      </Box>
+    </Button>
+  )
+}
+
+const styles = stylex.create({
+  toolbar: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: `calc(${tokens["--spacing"]} * 1.5)`,
+    backgroundColor: tokens["--muted"],
+    borderBlockEndColor: tokens["--border"],
+    borderBlockEndStyle: "solid",
+    borderBlockEndWidth: 1,
+    paddingBlock: `calc(${tokens["--spacing"]} * 1.5)`,
+    paddingInline: `calc(${tokens["--spacing"]} * 2)`,
+  },
+  group: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "2px",
+  },
+  divider: {
+    display: "inline-block",
+    inlineSize: "1px",
+    blockSize: "1.25rem",
+    backgroundColor: tokens["--border"],
+    marginInline: `calc(${tokens["--spacing"]} * 0.5)`,
+  },
+  blockSelect: {
+    inlineSize: "9.25rem",
+  },
+  popoverBody: {
+    inlineSize: "min(20rem, 80vw)",
+  },
+  imageList: {
+    display: "grid",
+    gap: `calc(${tokens["--spacing"]} * 1)`,
+    maxBlockSize: "14rem",
+    overflowY: "auto",
+  },
+  imageOption: {
+    justifyContent: "flex-start",
+    inlineSize: "100%",
+  },
+  thumb: {
+    inlineSize: "2rem",
+    blockSize: "2rem",
+    objectFit: "cover",
+    borderRadius: tokens["--radius-sm"],
+    borderColor: tokens["--border"],
+    borderStyle: "solid",
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  imageName: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+})

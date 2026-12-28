@@ -2,6 +2,8 @@ import type {
   DOMConversionMap,
   DOMExportOutput,
   EditorConfig,
+  EditorState,
+  EditorThemeClasses,
   Klass,
   LexicalNode,
   NodeKey,
@@ -10,17 +12,85 @@ import type {
 } from "lexical"
 import type { ReactElement } from "react"
 
-import { CodeHighlightNode, CodeNode } from "@lexical/code"
-import { LinkNode } from "@lexical/link"
-import { ListItemNode, ListNode } from "@lexical/list"
-import { HeadingNode, QuoteNode } from "@lexical/rich-text"
+import { $isCodeNode, CodeHighlightNode, CodeNode } from "@lexical/code"
+import { $isLinkNode, LinkNode } from "@lexical/link"
+import { $isListNode, ListItemNode, ListNode } from "@lexical/list"
+import {
+  $isHeadingNode,
+  $isQuoteNode,
+  HeadingNode,
+  QuoteNode,
+} from "@lexical/rich-text"
 import { TableCellNode, TableNode, TableRowNode } from "@lexical/table"
-import { DecoratorNode } from "lexical"
+import { $getSelection, $isRangeSelection, DecoratorNode } from "lexical"
 import { createElement } from "react"
 
 import type { FieldValue } from "@/types/content"
 
 import { isString } from "@/lib/stylex"
+
+export type BlockType =
+  | "paragraph"
+  | "h2"
+  | "h3"
+  | "quote"
+  | "code"
+  | "ul"
+  | "ol"
+
+export interface ActiveFormatState {
+  bold: boolean
+  italic: boolean
+  underline: boolean
+  strikethrough: boolean
+  code: boolean
+  isLink: boolean
+  blockType: BlockType
+}
+
+export const defaultFormatState: ActiveFormatState = {
+  bold: false,
+  italic: false,
+  underline: false,
+  strikethrough: false,
+  code: false,
+  isLink: false,
+  blockType: "paragraph",
+}
+
+export const lexicalTheme: EditorThemeClasses = {
+  paragraph: "halo-rt-p",
+  heading: {
+    h1: "halo-rt-h1",
+    h2: "halo-rt-h2",
+    h3: "halo-rt-h3",
+    h4: "halo-rt-h4",
+    h5: "halo-rt-h5",
+    h6: "halo-rt-h6",
+  },
+  quote: "halo-rt-quote",
+  list: {
+    ul: "halo-rt-ul",
+    ol: "halo-rt-ol",
+    listitem: "halo-rt-li",
+    nested: {
+      listitem: "halo-rt-nested-li",
+    },
+  },
+  code: "halo-rt-code",
+  link: "halo-rt-link",
+  table: "halo-rt-table",
+  tableCell: "halo-rt-td",
+  tableCellHeader: "halo-rt-th",
+  text: {
+    bold: "halo-rt-text-bold",
+    italic: "halo-rt-text-italic",
+    underline: "halo-rt-text-underline",
+    strikethrough: "halo-rt-text-strikethrough",
+    underlineStrikethrough: "halo-rt-text-underline-strikethrough",
+    code: "halo-rt-text-code",
+  },
+}
 
 export type SerializedImageNode = Spread<
   {
@@ -85,7 +155,7 @@ export class ImageNode extends DecoratorNode<ReactElement> {
   createDOM(_config: EditorConfig): HTMLElement {
     const figure = document.createElement("figure")
 
-    figure.style.margin = "0.75rem 0"
+    figure.className = "halo-rt-figure"
 
     return figure
   }
@@ -100,7 +170,7 @@ export class ImageNode extends DecoratorNode<ReactElement> {
     const img = createElement("img", {
       src,
       alt: this.__alt,
-      style: { maxWidth: "100%", height: "auto", borderRadius: "0.375rem" },
+      className: "halo-rt-img",
     })
 
     if (this.__caption.length > 0) {
@@ -108,7 +178,11 @@ export class ImageNode extends DecoratorNode<ReactElement> {
         "span",
         null,
         img,
-        createElement("figcaption", null, this.__caption),
+        createElement(
+          "figcaption",
+          { className: "halo-rt-figcaption" },
+          this.__caption,
+        ),
       )
     }
 
@@ -154,6 +228,52 @@ export function serializeInitialEditorState(
   if (!("root" in value)) return undefined
 
   return JSON.stringify(value)
+}
+
+export function readActiveSelectionState(
+  editorState: EditorState,
+): ActiveFormatState {
+  let state = defaultFormatState
+
+  editorState.read(() => {
+    const selection = $getSelection()
+
+    if (!$isRangeSelection(selection)) return
+
+    const anchorNode = selection.anchor.getNode()
+    const parent = anchorNode.getParent()
+
+    const topElement =
+      anchorNode.getKey() === "root"
+        ? anchorNode
+        : anchorNode.getTopLevelElementOrThrow()
+
+    let blockType: BlockType = "paragraph"
+
+    if ($isHeadingNode(topElement)) {
+      const tag = topElement.getTag()
+
+      blockType = tag === "h3" ? "h3" : "h2"
+    } else if ($isQuoteNode(topElement)) {
+      blockType = "quote"
+    } else if ($isCodeNode(topElement)) {
+      blockType = "code"
+    } else if ($isListNode(topElement)) {
+      blockType = topElement.getListType() === "number" ? "ol" : "ul"
+    }
+
+    state = {
+      bold: selection.hasFormat("bold"),
+      italic: selection.hasFormat("italic"),
+      underline: selection.hasFormat("underline"),
+      strikethrough: selection.hasFormat("strikethrough"),
+      code: selection.hasFormat("code"),
+      isLink: $isLinkNode(anchorNode) || $isLinkNode(parent),
+      blockType,
+    }
+  })
+
+  return state
 }
 
 export function extractPlainWords(value: FieldValue | undefined): number {
