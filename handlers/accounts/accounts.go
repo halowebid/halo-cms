@@ -74,8 +74,9 @@ func Check(r *web.Request, next web.Next) *web.Response {
 	s := r.Session()
 	_, _, signedIn := currentIdentity(r)
 	signedOut, _ := s.Value[bool](signedOutKey)
+	_, awaitingAccess := s.Value[string](oidcRequestKey)
 	destination := documentDestination(r)
-	if destination != "" && !signedIn && !signedOut {
+	if destination != "" && !signedIn && !signedOut && !awaitingAccess {
 		guestReturn, _ := s.Value[string](guestReturnKey)
 		pending, exists := s.Value[pendingLogin](pendingKey)
 		if guestReturn == destination {
@@ -177,15 +178,21 @@ func Callback(r *web.Request) *web.Response {
 	if status != 0 {
 		return failure(status)
 	}
+	accessKey := ""
 	if setup {
 		if err := (models.Installation{AuthMode: models.AuthOIDC, OIDCSubject: &account.Subject}).Save(r, login.Site); err != nil {
 			return installationError(err)
 		}
-	} else if installed.OIDCSubject == nil || *installed.OIDCSubject != account.Subject {
-		return failure(http.StatusForbidden)
+	} else if !isInstallationAdmin(installed, account.Subject) {
+		var response *web.Response
+		accessKey, response = oidcMemberSignIn(r, login, account.Subject)
+		if response != nil {
+			return response
+		}
 	}
 	r.Session().Regenerate()
-	r.Session().Forget(signedOutKey, guestReturnKey)
+	r.Session().Forget(signedOutKey, guestReturnKey, oidcRequestKey)
+	r.Session().Put(oidcMemberKey, accessKey)
 	r.Session().Put(subjectKey, account.Subject)
 	r.Session().Put(profileKey, account.Profile)
 	if setup {
@@ -248,7 +255,7 @@ func currentIdentity(r *web.Request) (string, profile, bool) {
 		}
 	case models.AuthOIDC:
 		subject, ok := r.Session().Value[string](subjectKey)
-		if ok && installed.OIDCSubject != nil && subject == *installed.OIDCSubject {
+		if ok && oidcIdentityAllowed(r, installed, subject) {
 			identity, _ := r.Session().Value[profile](profileKey)
 			return subject, identity, true
 		}

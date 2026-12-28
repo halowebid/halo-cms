@@ -53,8 +53,8 @@ func ShowUsers(r *web.Request) *web.Response {
 	}
 	return RequireAdmin(r, func(r *web.Request) *web.Response {
 		installed := installation(r)
-		if installed.AuthMode != models.AuthLaravel {
-			return private(inertia.Render("dashboard", inertia.Props{"section": "users"}))
+		if installed.AuthMode == models.AuthOIDC {
+			return showOIDCMembers(r)
 		}
 		members, err := db.Table("users").LeftJoin("cms_password_members", "users.id", "=", "cms_password_members.user_id").
 			Select("users.id", "users.name", "users.email", "cms_password_members.status").OrderBy("users.email").

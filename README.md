@@ -100,8 +100,22 @@ an unrecognized database with existing tables. Set the site name, language,
 and time zone. The public URL comes from `APP_URL` and is read-only. Enter
 the token again and choose authentication. `AUTH_MODE` selects the initial
 option. After setup, changing `AUTH_MODE` does not change the installed mode.
-Open `/dashboard` for the overview, Settings, and Users page shells. Settings
-and Users do not display records or accept changes.
+Open `/dashboard` for the overview. The first administrator can change the
+site name, language, and time zone in Settings. Change `APP_URL` on the server
+to change the public URL.
+
+- **Laravel login:** The first administrator can create, edit, deactivate,
+  and reactivate users. Give initial passwords to users through a secure
+  channel. Existing users without a CMS access grant remain unchanged.
+- **Accounts OIDC:** A person signs in to request access, then gives the
+  request reference to the first administrator. The administrator confirms
+  the reference before granting access. The person signs in again to enter
+  the CMS. The administrator can revoke access from Users.
+- **Authentication off:** Settings and Users do not allow changes. Users
+  does not show account records.
+
+Members can open Overview and their own Account page. Only the first
+administrator can manage Settings and Users. There is no public registration.
 
 | Mode | Behavior |
 | --- | --- |

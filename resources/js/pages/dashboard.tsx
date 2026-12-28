@@ -1,6 +1,7 @@
 import { Head, Link } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 
+import { type OIDCMemberPage, OIDCMembers } from "@/components/oidc-members"
 import { type MemberPage, PasswordMembers } from "@/components/password-members"
 import {
   SiteSettingsForm,
@@ -42,6 +43,7 @@ interface DashboardProps {
   menuSignedIn: boolean
   menuManageCMS: boolean
   members?: MemberPage
+  oidcMembers?: OIDCMemberPage
   adminID?: string
   appURL?: string
   site?: SiteSettings
@@ -54,6 +56,7 @@ export function Dashboard({
   menuSignedIn,
   menuManageCMS,
   members,
+  oidcMembers,
   adminID,
   appURL,
   site,
@@ -117,26 +120,52 @@ export function Dashboard({
                   </h1>
                 }
               />
-              {section === "settings" && site && appURL ? (
-                <SiteSettingsForm
-                  appURL={appURL}
-                  site={site}
-                  status={siteStatus}
-                />
-              ) : section === "users" && members && adminID ? (
-                <PasswordMembers members={members} adminID={adminID} />
-              ) : (
-                <Text tone="muted">
-                  {section === "overview" && !menuManageCMS
-                    ? "Your CMS is ready."
-                    : active.description}
-                </Text>
-              )}
+              <DashboardContent
+                section={section}
+                menuManageCMS={menuManageCMS}
+                appURL={appURL}
+                site={site}
+                siteStatus={siteStatus}
+                members={members}
+                adminID={adminID}
+                oidcMembers={oidcMembers}
+              />
             </Stack>
           </Box>
         </Box>
       </Box>
     </>
+  )
+}
+
+export function DashboardContent({
+  section,
+  menuManageCMS,
+  appURL,
+  site,
+  siteStatus,
+  members,
+  adminID,
+  oidcMembers,
+}: Omit<DashboardProps, "name" | "menuSignedIn">) {
+  if (section === "settings" && site && appURL) {
+    return <SiteSettingsForm appURL={appURL} site={site} status={siteStatus} />
+  }
+
+  if (section === "users" && members && adminID) {
+    return <PasswordMembers members={members} adminID={adminID} />
+  }
+
+  if (section === "users" && oidcMembers) {
+    return <OIDCMembers members={oidcMembers} />
+  }
+
+  return (
+    <Text tone="muted">
+      {section === "overview" && !menuManageCMS
+        ? "Your CMS is ready."
+        : sections[section].description}
+    </Text>
   )
 }
 
@@ -185,6 +214,7 @@ const styles = stylex.create({
     borderRadius: tokens["--radius-lg"],
     borderStyle: "solid",
     borderWidth: 1,
+    overflowWrap: "anywhere",
     padding: "clamp(1rem, 4vw, 2rem)",
   },
 })

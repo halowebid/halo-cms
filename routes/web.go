@@ -28,6 +28,8 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Get("/dashboard/users", accounts.ShowUsers)
 	route.Post("/dashboard/users", accounts.StorePasswordMember).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/users/{user}", accounts.UpdatePasswordMember).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/users/requests/{request}", accounts.UpdateOIDCMemberAccess).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Get("/auth/access-request", accounts.ShowAccessRequest)
 	route.Get("/setup/complete", accounts.SetupComplete)
 	route.Get("/setup", accounts.Setup)
 	route.Post("/setup/site", accounts.SetupSite).Middleware(middleware.ThrottlePerMinute(12).WithBucket("cms-setup-site"))
