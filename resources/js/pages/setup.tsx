@@ -58,14 +58,14 @@ export function DatabaseStep({
 }: Extract<SetupProps, { step: "database" }>) {
   return (
     <InstallationLayout
-      description="Halo CMS uses the database in DATABASE_URL. Enter your setup token to apply pending migrations."
+      description="Enter the setup token from your server’s SETUP_TOKEN setting. You’ll need it again to finish setup."
       step="database"
       title="Prepare the database"
     >
       <Text>
         {upgrade
-          ? "Existing database detected. Back up your records before applying pending migrations."
-          : "Use an empty database configured on the server. The wizard does not collect database credentials."}
+          ? "Existing database detected. Back up your records before you apply pending migrations."
+          : "Halo CMS will create tables in the empty database specified by DATABASE_URL."}
       </Text>
       {message && (
         <Text role="alert" tone="destructive">
@@ -86,7 +86,6 @@ export function DatabaseStep({
               />
               {upgrade && (
                 <Stack>
-                  <Text>Back up the database before you upgrade Halo CMS.</Text>
                   <Label>
                     <Checkbox name="backup_confirmed" required />
                     I completed the database backup.
@@ -98,9 +97,6 @@ export function DatabaseStep({
                   {processing ? "Preparing database…" : "Prepare database"}
                 </Button>
               </HStack>
-              <Text size="small" tone="muted">
-                Keep the token for the authentication step.
-              </Text>
             </Stack>
           )}
         </Form>
@@ -194,7 +190,7 @@ export function AuthenticationStep({
 
   return (
     <InstallationLayout
-      description="Choose how operators sign in. Setup keeps existing user records."
+      description="Choose how your team will access the dashboard. Existing accounts stay unchanged."
       step="authentication"
       title="Choose authentication"
     >
@@ -311,14 +307,12 @@ export function AuthenticationStep({
                       ? "Continue to Accounts"
                       : "Finish setup"}
                 </Button>
-              </HStack>
-              <HStack>
                 <Button
                   type="button"
                   variant="outline"
                   render={<Link href="/setup?step=site" />}
                 >
-                  Back to site settings
+                  Back
                 </Button>
               </HStack>
             </Stack>
