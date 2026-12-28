@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react"
+import type { ReactNode } from "react"
 
 import { Link, router, usePage } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
@@ -44,12 +44,10 @@ export interface AccountProfile {
 export function UserMenu({
   authEnabled,
   identity: accountIdentity,
-  trigger,
   children,
 }: {
   authEnabled?: boolean
   identity?: AccountProfile
-  trigger?: ReactElement
   children?: ReactNode
 }) {
   const { menuAuthEnabled, menuSignedIn, menuIdentity } = usePage<{
@@ -75,21 +73,13 @@ export function UserMenu({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <Menu>
-        {trigger ? (
-          <MenuTrigger
-            ref={triggerRef}
-            aria-label="User menu"
-            render={trigger}
-          />
-        ) : (
-          <MenuTrigger
-            ref={triggerRef}
-            aria-label="User menu"
-            render={<Button size="icon" variant="ghost" />}
-          >
-            <UserRoundIcon size={16} aria-hidden="true" />
-          </MenuTrigger>
-        )}
+        <MenuTrigger
+          ref={triggerRef}
+          aria-label="User menu"
+          render={<Button size="icon" variant="ghost" />}
+        >
+          <UserRoundIcon size={16} aria-hidden="true" />
+        </MenuTrigger>
         <MenuPopup align="end" sideOffset={4} xstyle={styles.panel}>
           <MenuGroup>
             {signedIn && (

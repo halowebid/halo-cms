@@ -5,43 +5,50 @@ import * as stylex from "@stylexjs/stylex"
 import {
   ArrowUpRightIcon,
   ChevronRightIcon,
-  ChevronsUpDownIcon,
-  CircleUserRoundIcon,
   FileTextIcon,
   LayoutDashboardIcon,
   LayersIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
   PlusIcon,
   SettingsIcon,
   UsersIcon,
 } from "lucide-react"
+import { useState, useSyncExternalStore } from "react"
 
 import { BrandLogo } from "@/components/brand-logo"
 import { Box } from "@/components/ui/box"
+import { Button } from "@/components/ui/button"
 import { Heading } from "@/components/ui/heading"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarInset,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarMenuText,
-  SidebarProvider,
-  SidebarRail,
-  SidebarSeparator,
-  SidebarTrigger,
-  sidebarSlotStyles,
-  useSidebar,
-} from "@/components/ui/sidebar"
+  Sheet,
+  SheetPopup,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet"
 import { Stack } from "@/components/ui/stack"
-import { Text } from "@/components/ui/text"
 import { UserMenu } from "@/components/user-menu"
 import { useEventCallback } from "@/hooks/use-event-callback"
-import { tokens } from "@/styles/tokens.stylex"
+
+import { styles } from "./workspace.styles"
+
+const narrow = "(max-width: 720px)"
+
+function subscribe(change: () => void) {
+  const media = matchMedia(narrow)
+  media.addEventListener("change", change)
+
+  return () => media.removeEventListener("change", change)
+}
+
+function phone() {
+  return matchMedia(narrow).matches
+}
+
+function desktop() {
+  return false
+}
 
 export function Workspace({
   title,
@@ -54,25 +61,83 @@ export function Workspace({
     props: { name },
   } = usePage<{ name: string }>()
 
+  const mobile = useSyncExternalStore(subscribe, phone, desktop)
+  const [collapsed, setCollapsed] = useState(false)
+  const [open, setOpen] = useState(false)
+  const close = useEventCallback(() => setOpen(false))
+  const toggle = useEventCallback(() => setCollapsed(!collapsed))
+  const Toggle = collapsed ? PanelLeftOpenIcon : PanelLeftCloseIcon
+
   return (
     <>
       <Head title={`${title} | ${name}`}>
         <meta name="robots" content="noindex, nofollow" />
       </Head>
-      <SidebarProvider>
-        <WorkspaceSidebar />
-        <SidebarInset>
-          <Box render={<header {...stylex.props(styles.header)} />}>
-            <SidebarTrigger />
-            <Box render={<span {...stylex.props(styles.crumb)} />}>
-              Workspace
-            </Box>
-            <ChevronRightIcon size={14} aria-hidden />
-            <Text size="small" variant="label">
-              {title}
-            </Text>
+      <Box
+        render={
+          <div {...stylex.props(styles.shell, collapsed && styles.collapsed)} />
+        }
+      >
+        {!mobile && !collapsed && (
+          <Box
+            render={
+              <aside id="workspace-sidebar" {...stylex.props(styles.sidebar)} />
+            }
+          >
+            <WorkspaceNavigation onNavigate={close} />
           </Box>
-          <Box render={<div {...stylex.props(styles.main)} />}>
+        )}
+        <Box render={<main {...stylex.props(styles.main)} />}>
+          <Box render={<header {...stylex.props(styles.toolbar)} />}>
+            <Box render={<div {...stylex.props(styles.location)} />}>
+              {mobile ? (
+                <Sheet open={open} onOpenChange={setOpen}>
+                  <SheetTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Open navigation"
+                      />
+                    }
+                  >
+                    <PanelLeftOpenIcon size={18} aria-hidden />
+                  </SheetTrigger>
+                  <SheetPopup
+                    side="left"
+                    frameTitle={<SheetTitle>Navigation</SheetTitle>}
+                    xstyle={styles.drawer}
+                  >
+                    <WorkspaceNavigation onNavigate={close} />
+                  </SheetPopup>
+                </Sheet>
+              ) : (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label={
+                    collapsed ? "Open navigation" : "Collapse navigation"
+                  }
+                  aria-expanded={!collapsed}
+                  aria-controls={collapsed ? undefined : "workspace-sidebar"}
+                  onClick={toggle}
+                >
+                  <Toggle size={18} aria-hidden />
+                </Button>
+              )}
+              {!mobile && (
+                <>
+                  <Box render={<span {...stylex.props(styles.name)} />}>
+                    {name}
+                  </Box>
+                  <ChevronRightIcon size={15} aria-hidden />
+                </>
+              )}
+              <strong {...stylex.props(styles.current)}>{title}</strong>
+            </Box>
+            <UserMenu />
+          </Box>
+          <Box render={<div {...stylex.props(styles.body)} />}>
             <Stack>
               <Heading
                 render={
@@ -84,150 +149,139 @@ export function Workspace({
               {children}
             </Stack>
           </Box>
-        </SidebarInset>
-      </SidebarProvider>
+        </Box>
+      </Box>
     </>
   )
 }
 
-export function WorkspaceSidebar() {
+export function WorkspaceNavigation({
+  onNavigate,
+}: {
+  onNavigate: () => void
+}) {
   const {
     url,
-    props: { name, menuManageCMS, menuSignedIn, contentNavigation },
+    props: { menuManageCMS, contentNavigation },
   } = usePage<{
-    name: string
     menuManageCMS: boolean
-    menuSignedIn: boolean
     contentNavigation?: { id: string; plural: string }[]
   }>()
 
-  const { setOpenMobile, state, isMobile } = useSidebar()
-  const close = useEventCallback(() => setOpenMobile(false))
   const path = url.split("?")[0] ?? url
-  const compact = !isMobile && state === "collapsed"
 
   return (
-    <Sidebar variant="inset" collapsible="icon">
-      <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              size="lg"
-              tooltip={name}
-              render={
-                <Link aria-label={name} href="/dashboard" onClick={close} />
-              }
-            >
-              <BrandLogo />
-              {!compact && <SidebarMenuText>{name}</SidebarMenuText>}
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarHeader>
-      <SidebarContent>
-        <Box render={<nav aria-label="CMS workspace" />}>
-          <SidebarGroup>
-            <SidebarMenu>
+    <ScrollArea aria-label="Sidebar" overscrollContain>
+      <Box render={<div {...stylex.props(styles.content)} />}>
+        <Box render={<div {...stylex.props(styles.brand)} />}>
+          <BrandLogo />
+          <strong {...stylex.props(styles.brandName)}>Halo CMS</strong>
+        </Box>
+        <Box render={<nav aria-label="Workspace" />}>
+          <Box render={<div {...stylex.props(styles.topActions)} />}>
+            {menuManageCMS && (
+              <Button
+                variant="outline"
+                render={
+                  <Link
+                    href="/dashboard/post-types/create"
+                    onClick={onNavigate}
+                  />
+                }
+              >
+                <PlusIcon size={18} aria-hidden />
+                New post type
+              </Button>
+            )}
+            <WorkspaceLink
+              href="/"
+              title="View site"
+              icon={ArrowUpRightIcon}
+              active={false}
+              onNavigate={onNavigate}
+            />
+          </Box>
+          <Box render={<div {...stylex.props(styles.items)} />}>
+            <WorkspaceLink
+              href="/dashboard"
+              title="Overview"
+              icon={LayoutDashboardIcon}
+              active={path === "/dashboard"}
+              onNavigate={onNavigate}
+            />
+            {menuManageCMS && (
               <WorkspaceLink
-                href="/dashboard"
-                title="Overview"
-                icon={LayoutDashboardIcon}
-                active={path === "/dashboard"}
+                href="/dashboard/post-types"
+                title="Post types"
+                icon={LayersIcon}
+                active={path.startsWith("/dashboard/post-types")}
+                onNavigate={onNavigate}
               />
-              {menuManageCMS && (
-                <WorkspaceLink
-                  href="/dashboard/post-types/create"
-                  title="New post type"
-                  icon={PlusIcon}
-                  active={path === "/dashboard/post-types/create"}
-                />
-              )}
-            </SidebarMenu>
-          </SidebarGroup>
+            )}
+          </Box>
           {menuManageCMS && (
             <>
-              <SidebarGroup>
-                <SidebarGroupLabel>Content</SidebarGroupLabel>
-                <SidebarMenu>
-                  <WorkspaceLink
-                    href="/dashboard/post-types"
-                    title="Post types"
-                    icon={LayersIcon}
-                    active={
-                      path.startsWith("/dashboard/post-types") &&
-                      !path.endsWith("/create")
+              <Box
+                render={<div {...stylex.props(styles.items, styles.section)} />}
+              >
+                <Box render={<div {...stylex.props(styles.sectionHeader)} />}>
+                  <strong>Content</strong>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Add post type"
+                    render={
+                      <Link
+                        href="/dashboard/post-types/create"
+                        onClick={onNavigate}
+                      />
                     }
-                  />
-                  {contentNavigation?.map(({ id, plural }) => (
-                    <WorkspaceLink
-                      key={id}
-                      href={`/dashboard/content/${id}`}
-                      title={plural}
-                      icon={FileTextIcon}
-                      active={path.startsWith(`/dashboard/content/${id}`)}
-                    />
-                  ))}
-                </SidebarMenu>
-              </SidebarGroup>
-              <SidebarGroup>
-                <SidebarGroupLabel>Administration</SidebarGroupLabel>
-                <SidebarMenu>
+                  >
+                    <PlusIcon aria-hidden size={16} />
+                  </Button>
+                </Box>
+                {contentNavigation?.map(({ id, plural }) => (
                   <WorkspaceLink
-                    href="/dashboard/users"
-                    title="Users"
-                    icon={UsersIcon}
-                    active={path === "/dashboard/users"}
+                    key={id}
+                    href={`/dashboard/content/${id}`}
+                    title={plural}
+                    icon={FileTextIcon}
+                    active={path.startsWith(`/dashboard/content/${id}`)}
+                    onNavigate={onNavigate}
                   />
-                  <WorkspaceLink
-                    href="/dashboard/settings"
-                    title="Settings"
-                    icon={SettingsIcon}
-                    active={path === "/dashboard/settings"}
-                  />
-                </SidebarMenu>
-              </SidebarGroup>
+                ))}
+                {!contentNavigation?.length && (
+                  <Box render={<div {...stylex.props(styles.empty)} />}>
+                    No active post types
+                  </Box>
+                )}
+              </Box>
+              <Box
+                render={<div {...stylex.props(styles.items, styles.section)} />}
+              >
+                <Box render={<div {...stylex.props(styles.sectionHeader)} />}>
+                  <strong>Administration</strong>
+                </Box>
+                <WorkspaceLink
+                  href="/dashboard/users"
+                  title="Users"
+                  icon={UsersIcon}
+                  active={path === "/dashboard/users"}
+                  onNavigate={onNavigate}
+                />
+                <WorkspaceLink
+                  href="/dashboard/settings"
+                  title="Settings"
+                  icon={SettingsIcon}
+                  active={path === "/dashboard/settings"}
+                  onNavigate={onNavigate}
+                />
+              </Box>
             </>
           )}
         </Box>
-      </SidebarContent>
-      <SidebarFooter>
-        <SidebarMenu>
-          <WorkspaceLink
-            href="/"
-            title="View site"
-            icon={ArrowUpRightIcon}
-            active={false}
-          />
-        </SidebarMenu>
-        <SidebarSeparator />
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <UserMenu
-              trigger={
-                <SidebarMenuButton size="lg">
-                  <CircleUserRoundIcon
-                    {...stylex.props(sidebarSlotStyles.icon)}
-                    aria-hidden
-                  />
-                  {!compact && (
-                    <>
-                      <SidebarMenuText>
-                        {menuSignedIn ? "My account" : "Preferences"}
-                      </SidebarMenuText>
-                      <ChevronsUpDownIcon
-                        {...stylex.props(sidebarSlotStyles.icon)}
-                        aria-hidden
-                      />
-                    </>
-                  )}
-                </SidebarMenuButton>
-              }
-            />
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
-      <SidebarRail />
-    </Sidebar>
+      </Box>
+    </ScrollArea>
   )
 }
 
@@ -236,54 +290,27 @@ export function WorkspaceLink({
   title,
   icon: Icon,
   active,
+  onNavigate,
 }: {
   href: string
   title: string
   icon: typeof FileTextIcon
   active: boolean
+  onNavigate: () => void
 }) {
-  const { setOpenMobile } = useSidebar()
-  const close = useEventCallback(() => setOpenMobile(false))
-
   return (
-    <SidebarMenuItem>
-      <SidebarMenuButton
-        tooltip={title}
-        isActive={active}
-        render={
-          <Link
-            href={href}
-            aria-label={title}
-            onClick={close}
-            aria-current={active ? "page" : undefined}
-          />
-        }
-      >
-        <Icon {...stylex.props(sidebarSlotStyles.icon)} aria-hidden />
-        <SidebarMenuText>{title}</SidebarMenuText>
-      </SidebarMenuButton>
-    </SidebarMenuItem>
+    <Button
+      variant={active ? "secondary" : "ghost"}
+      render={
+        <Link
+          href={href}
+          onClick={onNavigate}
+          aria-current={active ? "page" : undefined}
+        />
+      }
+    >
+      <Icon size={17} aria-hidden />
+      <Box render={<span {...stylex.props(styles.itemName)} />}>{title}</Box>
+    </Button>
   )
 }
-
-const styles = stylex.create({
-  header: {
-    display: "flex",
-    alignItems: "center",
-    gap: `calc(${tokens["--spacing"]} * 3)`,
-    minBlockSize: "3.5rem",
-    paddingInline: `calc(${tokens["--spacing"]} * 4)`,
-    borderBlockEndStyle: "solid",
-    borderBlockEndColor: tokens["--border"],
-    borderBlockEndWidth: 1,
-    overflowWrap: "anywhere",
-  },
-  crumb: { fontSize: "0.875rem", color: tokens["--muted-foreground"] },
-  main: {
-    padding: "clamp(1rem,4vw,3rem)",
-    inlineSize: "100%",
-    maxInlineSize: "68rem",
-    marginInline: "auto",
-    overflowWrap: "anywhere",
-  },
-})
