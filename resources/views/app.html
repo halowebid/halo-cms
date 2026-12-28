@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="color-scheme" content="light dark">
+        <script data-cfasync="false" nonce="{{cspNonce}}">
+            (() => {
+                let preference
+                try {
+                    preference = localStorage.getItem("halo-cms-theme")
+                } catch {
+                    preference = "system"
+                }
+                const dark = preference === "dark" ||
+                    (preference !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)
+                document.documentElement.dataset.theme = dark ? "dark" : "light"
+            })()
+        </script>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        {{template "icons" .}}
+
+        {{viteReactRefresh}}
+        {{vite "resources/js/app.tsx" (print "resources/js/pages/" .Component ".tsx")}}
+        {{.Head}}
+    </head>
+    <body>
+        <a class="skip-link" href="#page-heading">Skip to main content</a>
+        {{.Body}}
+        <div id="page-announcement" class="page-announcement" role="status" aria-atomic="true"></div>
+    </body>
+</html>

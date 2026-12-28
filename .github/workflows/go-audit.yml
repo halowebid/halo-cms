@@ -1,0 +1,12 @@
+name: Go dependency audit
+on:
+  workflow_call:
+jobs:
+  go-audit:
+    name: Go dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-go
+      - name: Audit dependencies
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...

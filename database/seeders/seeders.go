@@ -1,0 +1,24 @@
+package seeders
+
+import (
+	"context"
+
+	laravel "go.laravel.com"
+
+	"github.com/yopem/halo-cms/database/factories"
+	"github.com/yopem/halo-cms/models"
+)
+
+var All = []laravel.Seeder{
+	{Name: "database", Run: database, WithoutEvents: true},
+}
+
+func database(ctx context.Context) error {
+
+	_, err := factories.User.Create(ctx, func(user *models.User) {
+		user.Name = "Test User"
+		user.Email = "test@example.com"
+	})
+
+	return err
+}

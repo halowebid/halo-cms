@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master, 0.x]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  frontend:
+    uses: ./.github/workflows/frontend.yml
+  go:
+    uses: ./.github/workflows/go.yml
+  go-audit:
+    uses: ./.github/workflows/go-audit.yml
