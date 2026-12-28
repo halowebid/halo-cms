@@ -1,0 +1,116 @@
+package feature_test
+
+import (
+	"encoding/json"
+	"net/url"
+	"testing"
+
+	"github.com/halowebid/halo-cms/models"
+	"github.com/halowebid/halo-cms/tests"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
+	"go.laravel.com/webtest"
+)
+
+type starterProps struct {
+	Key         string          `json:"key"`
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Definition  models.PostType `json:"definition"`
+}
+
+func TestPostTypeStarters(t *testing.T) {
+	client := tests.New(t)
+	var starters []starterProps
+	client.Get(postTypesPath + "/create").AssertOK().AssertInertia("post-types/create").AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("starters", func(value []starterProps) bool { starters = value; return len(value) == 2 }).Etc()
+	})
+	client.AssertDatabaseCount("post_types", 0)
+	if starters[0].Key != "blog_post" || starters[1].Key != "faq" {
+		t.Fatalf("unexpected starter keys: %+v", starters)
+	}
+	for _, starter := range starters {
+		if starter.Name == "" || starter.Description == "" || starter.Definition.Kind != "collection" {
+			t.Fatalf("invalid starter: %+v", starter)
+		}
+		for _, field := range starter.Definition.Fields {
+			if field.ID != "" {
+				t.Fatal("starter field contains a persisted ID")
+			}
+		}
+	}
+	blog := starters[0].Definition
+	if len(blog.Fields) != 3 || blog.Fields[0].Key != "title" || blog.Fields[1].Key != "body" || blog.Fields[2].Key != "summary" || !blog.Fields[0].Required || !blog.Fields[1].Required || blog.Fields[2].Required {
+		t.Fatalf("invalid blog starter: %+v", blog.Fields)
+	}
+	faq := starters[1].Definition
+	if len(faq.Fields) != 2 || faq.Fields[0].Key != "question" || faq.Fields[1].Key != "answer" || !faq.Fields[0].Required || !faq.Fields[1].Required {
+		t.Fatalf("invalid FAQ starter: %+v", faq.Fields)
+	}
+	var saved []models.PostType
+	for _, key := range []string{"news", "articles"} {
+		blog.Label, blog.Plural, blog.Key = "News item", "News items", key
+		blog.Fields[0].Label = "Headline"
+		fields, err := json.Marshal(blog.Fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		form := url.Values{"label": {blog.Label}, "plural": {blog.Plural}, "key": {blog.Key}, "kind": {blog.Kind}, "fieldsJson": {string(fields)}}
+		client.Post(postTypesPath, form).AssertValid().AssertInertia("post-types/edit")
+		client.From(postTypesPath+"/create").Post(postTypesPath, form).AssertInvalid("form")
+		client.Get(postTypesPath).AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Where("types", func(value []models.PostType) bool { saved = value; return true }).Etc()
+		})
+	}
+	if len(saved) != 2 || saved[0].ActiveID != "" || saved[1].ActiveID != "" || saved[0].Fields[0].ID == "" || saved[0].Fields[0].ID == saved[1].Fields[0].ID || saved[0].Fields[0].Label != "Headline" {
+		t.Fatalf("invalid saved definitions: %+v", saved)
+	}
+	client.AssertDatabaseCount("post_types", 2)
+	client.AssertDatabaseCount("documents", 0)
+	client.Get("/news").AssertStatus(404)
+
+	fields, err := json.Marshal(faq.Fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Post(postTypesPath, url.Values{"label": {faq.Label}, "plural": {faq.Plural}, "key": {faq.Key}, "kind": {faq.Kind}, "fieldsJson": {string(fields)}}).AssertValid().AssertInertia("post-types/edit")
+	var definitions []models.PostType
+	client.Get(postTypesPath).AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types", func(value []models.PostType) bool { definitions = value; return len(value) == 3 }).Etc()
+	})
+	var savedFAQ models.PostType
+	for _, definition := range definitions {
+		if definition.Key == faq.Key {
+			savedFAQ = definition
+		}
+	}
+	if savedFAQ.ID == "" || len(savedFAQ.Fields) != 2 {
+		t.Fatalf("missing FAQ: %+v", savedFAQ)
+	}
+	workspace := "/dashboard/content/" + savedFAQ.ID
+	client.Get(workspace + "/create").AssertStatus(404)
+	client.Post(postTypesPath+"/"+savedFAQ.ID+"/activations", url.Values{"candidateId": {savedFAQ.CandidateID}, "activeId": {""}}).AssertValid().AssertRedirect(workspace)
+	client.Get(workspace+"/create").AssertOK().AssertProp("postType.fields.0.label", "Question").AssertProp("postType.fields.1.label", "Answer")
+	entry := url.Values{"schemaRevision": {savedFAQ.CandidateID}, "operationId": {"createFAQExample00001"}, "changesJson": {`{"` + savedFAQ.Fields[0].ID + `":42}`}, "clearJson": {"[]"}}
+	client.From(workspace+"/create").Post(workspace, entry).AssertInvalid("form")
+	client.AssertDatabaseCount("documents", 0)
+	entry.Set("changesJson", `{"`+savedFAQ.Fields[0].ID+`":"What is Halo?","`+savedFAQ.Fields[1].ID+`":"A CMS."}`)
+	client.Post(workspace, entry).AssertValid().AssertInertia("entries/edit").AssertProp("entry.values."+savedFAQ.Fields[0].ID, "What is Halo?")
+	client.AssertDatabaseCount("documents", 1)
+}
+
+func TestPostTypeStarterAccess(t *testing.T) {
+	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}))
+	client.Get(postTypesPath + "/create").AssertRedirect("/setup")
+	const password = "sufficiently long password"
+	client.Post("/setup", url.Values{"setup_token": {setupToken}, "mode": {"on"}, "name": {"CMS Admin"}, "email": {"admin@example.com"}, "password": {password}, "password_confirmation": {password}, "site_name": {"Studio CMS"}, "site_language": {"en"}, "site_timezone": {"UTC"}}).AssertRedirect("/setup/complete")
+	client.Get(postTypesPath + "/create").AssertRedirect("/auth/login")
+	admin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.ActingAs(&admin).Post("/dashboard/users", url.Values{"name": {"Member"}, "email": {"member@example.com"}, "password": {password}}).AssertRedirect("/dashboard/users")
+	member := client.NewBrowser()
+	member.Post("/auth/login", url.Values{"email": {"member@example.com"}, "password": {password}}).AssertRedirect("/dashboard")
+	member.Get(postTypesPath + "/create").AssertStatus(403)
+}

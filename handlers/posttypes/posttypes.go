@@ -48,7 +48,11 @@ func Index(r *web.Request) *web.Response {
 }
 
 func Create(*web.Request) *web.Response {
-	return inertia.Render("post-types/create", inertia.Props{})
+	starters, err := posttypes.Starters()
+	if err != nil {
+		return failure(err)
+	}
+	return inertia.Render("post-types/create", inertia.Props{"starters": starters})
 }
 
 func Edit(r *web.Request) *web.Response {
