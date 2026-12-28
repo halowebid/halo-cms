@@ -92,8 +92,14 @@ func Check(r *web.Request, next web.Next) *web.Response {
 }
 
 func Actor(r *web.Request) string {
-	subject, _, _ := currentIdentity(r)
-	return subject
+	if installation(r).AuthMode == models.AuthOff {
+		return "scope:trusted-network"
+	}
+	subject, _, ok := currentIdentity(r)
+	if !ok {
+		return ""
+	}
+	return "staff:" + subject
 }
 
 func RequireDashboard(r *web.Request, next web.Next) *web.Response {
