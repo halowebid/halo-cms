@@ -91,6 +91,11 @@ func Check(r *web.Request, next web.Next) *web.Response {
 	return next(r).WithHeader("Cache-Control", "no-store")
 }
 
+func Actor(r *web.Request) string {
+	subject, _, _ := currentIdentity(r)
+	return subject
+}
+
 func RequireDashboard(r *web.Request, next web.Next) *web.Response {
 	if installation(r).AuthMode == models.AuthOff {
 		return private(next(r))

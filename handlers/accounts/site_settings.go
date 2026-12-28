@@ -10,6 +10,14 @@ import (
 	"go.laravel.com/web"
 )
 
+func RequireContentAdmin(r *web.Request, next web.Next) *web.Response {
+	if installation(r).AuthMode == models.AuthOff {
+		inertia.WithoutSSR(r)
+		return private(next(r))
+	}
+	return RequireAdmin(r, next)
+}
+
 func RequireAdmin(r *web.Request, next web.Next) *web.Response {
 	if installation(r).AuthMode == models.AuthOff {
 		return private(web.Abort(http.StatusForbidden))
