@@ -78,6 +78,9 @@ func TestSetupUpgradesAnInstalledDatabaseWithoutChangingItsRecords(t *testing.T)
 	form.Set("backup_confirmed", "on")
 	operator.Post("/setup/database", form).AssertRedirect("/setup")
 	client.AssertDatabaseHas("cms_installation", db.Values{"id": "cms", "auth_mode": "off"})
+	for _, table := range []string{"post_types", "type_revisions", "documents", "document_variants", "content_revisions", "entry_operations"} {
+		client.AssertDatabaseCount(table, 0)
+	}
 	client.Get("/setup/database").AssertStatus(404)
 }
 

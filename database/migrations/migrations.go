@@ -14,4 +14,10 @@ var All = []db.Migration{
 	{Name: "2026_12_02_000000_add_site_settings", Run: addSiteSettings},
 	{Name: "2026_12_03_000000_create_cms_password_members", Run: createCMSPasswordMembers},
 	{Name: "2026_12_04_000000_create_cms_oidc_members", Run: createCMSOIDCMembers},
+	{Name: "2026_12_05_000000_create_post_types", Run: createPostTypes},
+	{Name: "2026_12_05_000001_create_type_revisions", Run: createTypeRevisions},
+	{Name: "2026_12_05_000002_create_documents", Run: createDocuments},
+	{Name: "2026_12_05_000003_create_document_variants", Run: createDocumentVariants},
+	{Name: "2026_12_05_000004_create_content_revisions", Run: createContentRevisions},
+	{Name: "2026_12_05_000005_create_entry_operations", Run: createEntryOperations},
 }
