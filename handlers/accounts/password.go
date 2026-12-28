@@ -44,5 +44,5 @@ func PasswordLogin(r *web.Request) *web.Response {
 	if err := auth.Attempt(r, input.Email, input.Password, false); err != nil {
 		return installationFormError(r, "/auth/login", err)
 	}
-	return private(web.Redirect("/account").WithStatus(http.StatusSeeOther))
+	return private(web.Redirect("/dashboard").WithStatus(http.StatusSeeOther))
 }

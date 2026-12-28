@@ -13,9 +13,16 @@ import { Text } from "@/components/ui/text"
 interface LayoutProps {
   children: ReactNode
   description: string
-  step?: "database" | "authentication"
+  step?: "database" | "site" | "authentication" | "complete"
   title: string
 }
+
+const installationSteps = [
+  { id: "database", label: "Database" },
+  { id: "site", label: "Site settings" },
+  { id: "authentication", label: "Authentication" },
+  { id: "complete", label: "Finish" },
+]
 
 export function InstallationLayout({
   children,
@@ -34,29 +41,18 @@ export function InstallationLayout({
           {step && (
             <Box render={<nav aria-label="Installation progress" />}>
               <Box render={<ol />}>
-                <Box
-                  render={
-                    <li
-                      aria-current={step === "database" ? "step" : undefined}
-                    />
-                  }
-                >
-                  <Text tone="muted">
-                    1.{" "}
-                    {step === "authentication" ? "Database ready" : "Database"}
-                  </Text>
-                </Box>
-                <Box
-                  render={
-                    <li
-                      aria-current={
-                        step === "authentication" ? "step" : undefined
-                      }
-                    />
-                  }
-                >
-                  <Text tone="muted">2. Authentication</Text>
-                </Box>
+                {installationSteps.map(({ id, label }, index) => (
+                  <Box
+                    key={id}
+                    render={
+                      <li aria-current={step === id ? "step" : undefined} />
+                    }
+                  >
+                    <Text tone="muted">
+                      {index + 1}. {label}
+                    </Text>
+                  </Box>
+                ))}
               </Box>
             </Box>
           )}

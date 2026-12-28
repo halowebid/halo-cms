@@ -26,8 +26,8 @@ func TestSetupPreparesAnEmptyDatabase(t *testing.T) {
 
 	operator.Post("/setup/database", form).AssertRedirect("/setup")
 	assertSetupTable(t, client, true)
-	client.Get("/setup").AssertOK().AssertInertia("setup").AssertProp("step", "authentication")
-	client.Post("/setup", url.Values{"setup_token": {setupToken}, "mode": {"off"}}).AssertRedirect("/")
+	client.Get("/setup").AssertOK().AssertInertia("setup").AssertProp("step", "site")
+	client.Post("/setup", url.Values{"setup_token": {setupToken}, "mode": {"off"}, "site_name": {"Studio CMS"}, "site_language": {"id"}, "site_timezone": {"Asia/Jakarta"}}).AssertRedirect("/setup/complete")
 	client.Get("/setup/database").AssertStatus(404)
 	operator.Post("/setup/database", form).AssertStatus(404)
 }
@@ -53,11 +53,11 @@ func TestSetupRequiresBackupConfirmationBeforeUpgrading(t *testing.T) {
 	form := url.Values{"setup_token": {setupToken}}
 	client.Get("/setup/database").AssertOK().AssertInertia("setup").AssertProp("upgrade", true)
 	operator.Post("/setup/database", form).AssertStatus(422).AssertSee("Confirm the backup")
-	assertSetupTable(t, client, false)
+	assertSiteSettingsColumn(t, client, false)
 
 	form.Set("backup_confirmed", "on")
 	operator.Post("/setup/database", form).AssertRedirect("/setup")
-	assertSetupTable(t, client, true)
+	assertSiteSettingsColumn(t, client, true)
 	client.AssertDatabaseHas("users", db.Values{"id": "legacy", "password": "unchanged"})
 }
 
@@ -87,5 +87,14 @@ func assertSetupTable(t *testing.T, client *laraveltest.Client, want bool) {
 	got, err := db.From(ctx).Schema().HasTable(ctx, "cms_installation")
 	if err != nil || got != want {
 		t.Fatalf("cms_installation exists = %t, want %t; error: %v", got, want, err)
+	}
+}
+
+func assertSiteSettingsColumn(t *testing.T, client *laraveltest.Client, want bool) {
+	t.Helper()
+	ctx := client.Context()
+	got, err := db.From(ctx).Schema().HasColumn(ctx, "cms_installation", "site_settings")
+	if err != nil || got != want {
+		t.Fatalf("site_settings exists = %t, want %t; error: %v", got, want, err)
 	}
 }

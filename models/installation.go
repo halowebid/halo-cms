@@ -2,6 +2,7 @@ package models
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"go.laravel.com/db"
@@ -28,21 +29,61 @@ func ParseAuthMode(value string) (AuthMode, error) {
 	}
 }
 
+type SiteSettings struct {
+	Name     string `json:"name"`
+	Language string `json:"language"`
+	Timezone string `json:"timezone"`
+}
+
 type Installation struct {
-	AuthMode    AuthMode `db:"auth_mode"`
-	AdminUserID *string  `db:"admin_user_id"`
-	OIDCSubject *string  `db:"oidc_subject"`
+	SiteSettingsJSON *string  `db:"site_settings"`
+	AuthMode         AuthMode `db:"auth_mode"`
+	AdminUserID      *string  `db:"admin_user_id"`
+	OIDCSubject      *string  `db:"oidc_subject"`
 }
 
 const installationID = "cms"
 
 func InstalledCMS(ctx context.Context) (Installation, error) {
-	return db.Table("cms_installation").Where("id", "=", installationID).First[Installation](ctx)
+	query := db.Table("cms_installation").Where("id", "=", installationID)
+	installed, err := query.First[Installation](ctx)
+	if err == nil || db.IsNotFound(err) {
+		return installed, err
+	}
+	// Installations created before site settings remain accessible before migration.
+	ready, checkErr := db.From(ctx).Writer().Schema().HasColumn(ctx, "cms_installation", "site_settings")
+	if checkErr != nil || ready {
+		return installed, err
+	}
+	legacy, legacyErr := query.First[struct {
+		AuthMode    AuthMode `db:"auth_mode"`
+		AdminUserID *string  `db:"admin_user_id"`
+		OIDCSubject *string  `db:"oidc_subject"`
+	}](ctx)
+	return Installation{AuthMode: legacy.AuthMode, AdminUserID: legacy.AdminUserID, OIDCSubject: legacy.OIDCSubject}, legacyErr
 }
 
-func (i Installation) Save(ctx context.Context) error {
-	return db.Table("cms_installation").Insert(ctx, db.Values{
+func (i Installation) Settings() SiteSettings {
+	var site SiteSettings
+	if i.SiteSettingsJSON != nil {
+		if json.Unmarshal([]byte(*i.SiteSettingsJSON), &site) != nil {
+			return SiteSettings{}
+		}
+	}
+	return site
+}
+
+func (i Installation) Save(ctx context.Context, site ...SiteSettings) error {
+	values := db.Values{
 		"id": installationID, "auth_mode": i.AuthMode,
 		"admin_user_id": i.AdminUserID, "oidc_subject": i.OIDCSubject,
-	})
+	}
+	if len(site) > 0 {
+		encoded, err := json.Marshal(site[0])
+		if err != nil {
+			return err
+		}
+		values["site_settings"] = string(encoded)
+	}
+	return db.Table("cms_installation").Insert(ctx, values)
 }

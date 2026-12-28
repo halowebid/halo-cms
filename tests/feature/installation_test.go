@@ -17,11 +17,18 @@ func TestInstallationRequiresOperatorAndCanOnlyFinishOnce(t *testing.T) {
 	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken}))
 	client.Get("/").AssertRedirect("/setup")
 	client.Get("/account").AssertRedirect("/setup")
-	client.Get("/setup").AssertOK().AssertInertia("setup").AssertProp("step", "authentication").AssertHeader("Cache-Control", "no-store")
-	client.Post("/setup", url.Values{"setup_token": {"wrong"}, "mode": {"off"}}).AssertStatus(403)
+	client.Get("/dashboard").AssertRedirect("/setup")
+	client.Get("/setup").AssertOK().AssertInertia("setup").AssertProp("step", "site").AssertHeader("Cache-Control", "no-store")
+	client.Post("/setup", url.Values{"setup_token": {"wrong"}, "mode": {"off"}, "site_name": {"Studio CMS"}, "site_language": {"id"}, "site_timezone": {"Asia/Jakarta"}}).AssertStatus(403)
 	client.AssertDatabaseMissing("cms_installation", db.Values{"id": "cms"})
-	client.Post("/setup", url.Values{"setup_token": {setupToken}, "mode": {"off"}}).AssertRedirect("/")
-	client.AssertDatabaseHas("cms_installation", db.Values{"auth_mode": "off"})
+	form := url.Values{"setup_token": {setupToken}, "mode": {"off"}, "site_name": {"Studio CMS"}, "site_language": {"id"}, "site_timezone": {"Nowhere/Invalid"}}
+	client.Post("/setup", form).AssertRedirect("/setup?step=site").AssertInvalid("site_timezone")
+	client.AssertDatabaseMissing("cms_installation", db.Values{"id": "cms"})
+	form.Set("site_timezone", "Asia/Jakarta")
+	client.Post("/setup", form).AssertRedirect("/setup/complete")
+	client.AssertDatabaseHas("cms_installation", db.Values{"auth_mode": "off", "site_settings": `{"name":"Studio CMS","language":"id","timezone":"Asia/Jakarta"}`})
+	client.Get("/dashboard/settings").AssertOK().AssertInertia("dashboard").AssertProp("section", "settings")
+	client.Get("/dashboard/users").AssertOK().AssertInertia("dashboard").AssertProp("section", "users")
 	client.Get("/").AssertOK().AssertInertia("welcome").AssertProp("signInEnabled", false)
 	client.Get("/setup").AssertStatus(404)
 	client.Post("/setup", url.Values{"setup_token": {setupToken}, "mode": {"on"}}).AssertStatus(404)
@@ -37,14 +44,16 @@ func TestInstallationUpgradePreservesUsersAndOnlyNewAdminCanSignIn(t *testing.T)
 	form := url.Values{
 		"setup_token": {setupToken}, "mode": {"on"}, "name": {"CMS Admin"},
 		"email": {"legacy@example.com"}, "password": {"sufficiently long password"},
+		"password_confirmation": {"sufficiently long password"}, "site_name": {"Studio CMS"}, "site_language": {"id"}, "site_timezone": {"Asia/Jakarta"},
 	}
 	client.Post("/setup", form).AssertRedirect("/setup").AssertInvalid("email").AssertSessionMissingInput("setup_token")
 	client.AssertDatabaseMissing("cms_installation", db.Values{"id": "cms"})
 	form.Set("email", "admin@example.com")
-	client.Post("/setup", form).AssertRedirect("/auth/login")
+	client.Post("/setup", form).AssertRedirect("/setup/complete")
 	client.AssertDatabaseHas("users", db.Values{"email": "Legacy@example.com", "name": "Legacy"})
 	client.AssertDatabaseMissing("users", db.Values{"email": "admin@example.com", "password": "sufficiently long password"})
 	client.Get("/account").AssertRedirect("/auth/login")
+	client.Get("/dashboard/users").AssertRedirect("/auth/login")
 	client.Post("/auth/login", url.Values{
 		"email": {"legacy@example.com"}, "password": {"legacy password"},
 	}).AssertRedirect("/auth/login").AssertInvalid("email")
@@ -53,10 +62,11 @@ func TestInstallationUpgradePreservesUsersAndOnlyNewAdminCanSignIn(t *testing.T)
 	}).AssertRedirect("/auth/login").AssertInvalid("email").AssertSessionMissingInput("password")
 	client.Post("/auth/login", url.Values{
 		"email": {"admin@example.com"}, "password": {"sufficiently long password"},
-	}).AssertRedirect("/account")
+	}).AssertRedirect("/dashboard")
 	client.Get("/account").AssertOK().AssertInertia("account").AssertProp("profile.name", "CMS Admin")
 	client.Post("/auth/logout", nil).AssertRedirect("/signed-out")
 	client.Get("/account").AssertRedirect("/auth/login")
+	client.Get("/dashboard/users").AssertRedirect("/auth/login")
 }
 
 func TestOIDCSetupDoesNotInstallBeforeVerification(t *testing.T) {
@@ -65,7 +75,7 @@ func TestOIDCSetupDoesNotInstallBeforeVerification(t *testing.T) {
 		"AUTH_MODE": "true", "OIDC_CLIENTS_CLIENT_ID": "cms-test-client",
 		"OIDC_CLIENTS_CLIENT_SECRET": "test-client-secret",
 	}))
-	response := client.WithHeader("X-Inertia", "true").Post("/setup", url.Values{"setup_token": {setupToken}, "mode": {"oidc"}}).AssertStatus(409)
+	response := client.WithHeader("X-Inertia", "true").Post("/setup", url.Values{"setup_token": {setupToken}, "mode": {"oidc"}, "site_name": {"Studio CMS"}, "site_language": {"id"}, "site_timezone": {"Asia/Jakarta"}}).AssertStatus(409)
 	redirect, err := url.Parse(response.Header.Get("X-Inertia-Location"))
 	if err != nil || redirect.Host != "accounts.yopem.com" || redirect.Query().Get("state") == "" {
 		t.Fatalf("expected an Accounts authorization redirect: %v", err)

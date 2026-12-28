@@ -36,6 +36,9 @@ export function Account({ account, profile }: Props) {
           }
         />
         <Text>You are signed in.</Text>
+        <Link href="/dashboard" {...stylex.props(styles.link)}>
+          Open dashboard
+        </Link>
         <Text tone="muted">Account ID: {account.subject}</Text>
       </Box>
     </>

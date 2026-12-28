@@ -40,6 +40,10 @@ async function install(page: Page, url: string, token: string) {
 
   await setupToken.fill(token)
   await page.getByRole("button", { name: "Prepare database" }).click()
+  await page.getByRole("heading", { name: "Set up your site" }).waitFor()
+  await scan(page, "Site settings")
+  await page.getByLabel("Site name").fill("Studio CMS")
+  await page.getByRole("button", { name: "Continue to authentication" }).click()
   await page.getByRole("heading", { name: "Choose authentication" }).waitFor()
   assert.equal(new URL(page.url()).pathname, "/setup")
   await scan(page, "Authentication setup")
@@ -55,6 +59,25 @@ async function install(page: Page, url: string, token: string) {
 
   await setupToken.fill(token)
   await page.getByRole("button", { name: "Finish setup" }).click()
+  await page.getByRole("heading", { name: "Setup complete" }).waitFor()
+  await scan(page, "Setup complete")
+  const viewport = page.viewportSize()
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.getByRole("link", { name: "Open dashboard" }).click()
+  await page.getByRole("heading", { name: "Overview", exact: true }).waitFor()
+  await page.getByText("Studio CMS", { exact: true }).waitFor()
+  assert.ok(
+    await page.evaluate(() => document.documentElement.scrollWidth <= 320),
+    "The dashboard must not scroll horizontally at 320 CSS pixels",
+  )
+  await page.getByRole("link", { name: "Settings", exact: true }).click()
+  await page.getByRole("heading", { name: "Settings", exact: true }).waitFor()
+  await page.getByRole("link", { name: "Users", exact: true }).click()
+  await page.getByRole("heading", { name: "Users", exact: true }).waitFor()
+  await scan(page, "Users dashboard shell")
+
+  if (viewport) await page.setViewportSize(viewport)
+  await page.goto(url)
   await page.waitForURL(`${url}/`)
   assert.equal((await page.request.get(`${url}/setup`)).status(), 404)
   console.info("Fresh database installed from the browser")

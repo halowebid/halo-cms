@@ -54,7 +54,7 @@ func Options() laravel.Options {
 		},
 		Views:      resources.Views,
 		Drivers:    []db.Driver{postgres.Driver, mysql.Driver, sqlite.Driver},
-		Errors:     web.Errors{DontFlash: []string{"setup_token"}},
+		Errors:     web.Errors{DontFlash: []string{"setup_token", "password_confirmation"}},
 		Migrations: migrations.All,
 		Schema:     schema.Dumps,
 		Seeders:    seeders.All,

@@ -39,6 +39,7 @@ type pendingLogin struct {
 	Return     string
 	ExpiresAt  time.Time
 	SetupProof string
+	Site       models.SiteSettings
 }
 
 type profile struct {
@@ -55,6 +56,9 @@ func Share(r *web.Request) inertia.Props {
 	enabled := Enabled(r)
 	_, identity, signedIn := currentIdentity(r)
 	props := inertia.Props{"menuAuthEnabled": enabled, "menuSignedIn": signedIn}
+	if site := installation(r).Settings(); site.Name != "" {
+		props["name"] = site.Name
+	}
 	if signedIn && r.URL.Path == "/" {
 		props["menuIdentity"] = inertia.Defer(func(context.Context) (profile, error) {
 			return identity, nil
@@ -84,6 +88,13 @@ func Check(r *web.Request, next web.Next) *web.Response {
 		}
 	}
 	return next(r).WithHeader("Cache-Control", "no-store")
+}
+
+func RequireDashboard(r *web.Request, next web.Next) *web.Response {
+	if installation(r).AuthMode == models.AuthOff {
+		return private(next(r))
+	}
+	return Require(r, next)
 }
 
 func Require(r *web.Request, next web.Next) *web.Response {
@@ -167,7 +178,7 @@ func Callback(r *web.Request) *web.Response {
 		return failure(status)
 	}
 	if setup {
-		if err := (models.Installation{AuthMode: models.AuthOIDC, OIDCSubject: &account.Subject}).Save(r); err != nil {
+		if err := (models.Installation{AuthMode: models.AuthOIDC, OIDCSubject: &account.Subject}).Save(r, login.Site); err != nil {
 			return installationError(err)
 		}
 	} else if installed.OIDCSubject == nil || *installed.OIDCSubject != account.Subject {
@@ -177,6 +188,9 @@ func Callback(r *web.Request) *web.Response {
 	r.Session().Forget(signedOutKey, guestReturnKey)
 	r.Session().Put(subjectKey, account.Subject)
 	r.Session().Put(profileKey, account.Profile)
+	if setup {
+		return installationComplete(r)
+	}
 	destination := login.Return
 	if destination == "" {
 		destination = "/account"
@@ -234,7 +248,7 @@ func currentIdentity(r *web.Request) (string, profile, bool) {
 	return "", profile{}, false
 }
 
-func begin(r *web.Request, settings *Settings, destination, setupProof string) *web.Response {
+func begin(r *web.Request, settings *Settings, destination, setupProof string, site ...models.SiteSettings) *web.Response {
 	config, ok := settings.oauthConfig()
 	if !ok {
 		return failure(http.StatusServiceUnavailable)
@@ -252,7 +266,11 @@ func begin(r *web.Request, settings *Settings, destination, setupProof string) *
 	if destination != "" {
 		options = append(options, oauth2.SetAuthURLParam("prompt", "none"))
 	}
-	r.Session().Put(pendingKey, pendingLogin{State: state, Nonce: nonce, Verifier: verifier, Return: destination, SetupProof: setupProof, ExpiresAt: time.Now().Add(loginLifetime)})
+	pending := pendingLogin{State: state, Nonce: nonce, Verifier: verifier, Return: destination, SetupProof: setupProof, ExpiresAt: time.Now().Add(loginLifetime)}
+	if len(site) > 0 {
+		pending.Site = site[0]
+	}
+	r.Session().Put(pendingKey, pending)
 	location := config.AuthCodeURL(state, options...)
 	if r.Header.Get("X-Inertia") != "" {
 		return private(inertia.Location(location))

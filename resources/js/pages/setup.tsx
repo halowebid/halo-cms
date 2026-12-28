@@ -31,11 +31,18 @@ type SetupProps =
       upgrade: boolean
     }
   | {
-      step: "authentication"
+      step: "site" | "authentication"
+      appURL: string
+      siteName: string
+      siteLanguage: string
+      siteTimezone: string
       defaultMode: AuthMode
       oidcAvailable: boolean
       locked: boolean
     }
+  | { step: "complete"; siteName: string; needsSignIn: boolean }
+
+const sensitiveFields = ["setup_token", "password", "password_confirmation"]
 
 const authModes = [
   { label: "Laravel email and password", value: "on" },
@@ -54,6 +61,11 @@ export function DatabaseStep({
       step="database"
       title="Prepare the database"
     >
+      <Text>
+        {upgrade
+          ? "Existing database detected. Back up your records before applying pending migrations."
+          : "Use an empty database configured on the server. The wizard does not collect database credentials."}
+      </Text>
       {message && (
         <Text role="alert" tone="destructive">
           {message}
@@ -102,17 +114,104 @@ export function DatabaseStep({
   )
 }
 
+type ConfigurationProps = Extract<
+  SetupProps,
+  { step: "site" | "authentication" }
+>
+
+export function SiteStep({
+  appURL,
+  locked,
+  siteName,
+  siteLanguage,
+  siteTimezone,
+}: ConfigurationProps) {
+  return (
+    <InstallationLayout
+      description="The database is ready. Set the name, language, and time zone for your site."
+      step="site"
+      title="Set up your site"
+    >
+      {locked ? (
+        <Text role="alert" tone="destructive">
+          Set SETUP_TOKEN on the server to unlock setup.
+        </Text>
+      ) : (
+        <Form
+          action="/setup/site"
+          method="post"
+          onError={focusInvalidInstallationField}
+        >
+          {({ errors, processing }) => (
+            <Stack>
+              <InstallationField
+                label="Site name"
+                name="site_name"
+                required
+                maxLength={120}
+                error={errors.site_name}
+                defaultValue={siteName}
+              />
+              <InstallationField
+                label="Public URL (read-only)"
+                name="public_url"
+                readOnly
+                value={appURL}
+              />
+              <Text size="small" tone="muted">
+                Change APP_URL on the server to change this address.
+              </Text>
+              <InstallationField
+                label="Site language"
+                name="site_language"
+                required
+                maxLength={35}
+                pattern="[a-z]{2,3}(-[A-Za-z0-9]{2,8})*"
+                error={errors.site_language}
+                defaultValue={siteLanguage}
+              />
+              <Text size="small" tone="muted">
+                Use a language code, such as en or id. This does not translate
+                the dashboard.
+              </Text>
+              <InstallationField
+                label="Site time zone"
+                name="site_timezone"
+                required
+                maxLength={64}
+                error={errors.site_timezone}
+                defaultValue={siteTimezone}
+              />
+              <Text size="small" tone="muted">
+                Use UTC or an IANA time zone, such as Asia/Jakarta.
+              </Text>
+              <HStack>
+                <Button disabled={processing} type="submit">
+                  Continue to authentication
+                </Button>
+              </HStack>
+            </Stack>
+          )}
+        </Form>
+      )}
+    </InstallationLayout>
+  )
+}
+
 export function AuthenticationStep({
   defaultMode,
   locked,
   oidcAvailable,
-}: Extract<SetupProps, { step: "authentication" }>) {
+  siteName,
+  siteLanguage,
+  siteTimezone,
+}: ConfigurationProps) {
   const [choice, setMode] = useState<AuthMode | null>(null)
   const mode = choice ?? defaultMode
 
   return (
     <InstallationLayout
-      description="The database is ready. Choose how operators sign in. Setup keeps existing user records."
+      description="Choose how operators sign in. Setup keeps existing user records."
       step="authentication"
       title="Choose authentication"
     >
@@ -125,9 +224,13 @@ export function AuthenticationStep({
           action="/setup"
           method="post"
           onError={focusInvalidInstallationField}
+          resetOnError={sensitiveFields}
         >
           {({ errors, processing }) => (
             <Stack>
+              <input type="hidden" name="site_name" value={siteName} />
+              <input type="hidden" name="site_language" value={siteLanguage} />
+              <input type="hidden" name="site_timezone" value={siteTimezone} />
               <InstallationField
                 autoComplete="off"
                 error={errors.setup_token}
@@ -207,6 +310,14 @@ export function AuthenticationStep({
                     required
                     type="password"
                   />
+                  <InstallationField
+                    autoComplete="new-password"
+                    error={errors.password_confirmation}
+                    label="Confirm password"
+                    name="password_confirmation"
+                    required
+                    type="password"
+                  />
                 </Stack>
               )}
               <HStack>
@@ -218,9 +329,15 @@ export function AuthenticationStep({
                       : "Finish setup"}
                 </Button>
               </HStack>
-              <Text size="small" tone="muted">
-                After setup, remove SETUP_TOKEN from the server environment.
-              </Text>
+              <HStack>
+                <Button
+                  type="button"
+                  variant="outline"
+                  render={<Link href="/setup?step=site" />}
+                >
+                  Back to site settings
+                </Button>
+              </HStack>
             </Stack>
           )}
         </Form>
@@ -230,11 +347,36 @@ export function AuthenticationStep({
 }
 
 export function Setup(props: SetupProps) {
-  return props.step === "database" ? (
-    <DatabaseStep {...props} />
-  ) : (
-    <AuthenticationStep {...props} />
-  )
+  switch (props.step) {
+    case "database":
+      return <DatabaseStep {...props} />
+    case "site":
+      return <SiteStep {...props} />
+    case "authentication":
+      return <AuthenticationStep {...props} />
+    case "complete":
+      return (
+        <InstallationLayout
+          title="Setup complete"
+          step="complete"
+          description={`${props.siteName} is ready to use.`}
+        >
+          <Text>
+            The database is ready and your site settings are saved. Remove
+            SETUP_TOKEN from the server environment.
+          </Text>
+          <HStack>
+            <Button
+              render={
+                <Link href={props.needsSignIn ? "/auth/login" : "/dashboard"} />
+              }
+            >
+              {props.needsSignIn ? "Sign in to continue" : "Open dashboard"}
+            </Button>
+          </HStack>
+        </InstallationLayout>
+      )
+  }
 }
 
 export { Setup as default }

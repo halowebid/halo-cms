@@ -5,6 +5,7 @@ import (
 
 	"github.com/halowebid/halo-cms/handlers/accounts"
 	"github.com/halowebid/halo-cms/handlers/analytics"
+	"github.com/halowebid/halo-cms/handlers/dashboard"
 	"github.com/halowebid/halo-cms/handlers/readiness"
 	"github.com/halowebid/halo-cms/handlers/serviceworker"
 	"github.com/halowebid/halo-cms/handlers/siteindex"
@@ -21,7 +22,12 @@ func Web(route *routing.Router, _ *config.Config) {
 		middleware.ThrottlePerMinute(60).WithBucket("welcome"), web.MiddlewareFunc(accounts.Check),
 	)
 	route.Get("/account", accounts.Show).Middleware(web.MiddlewareFunc(accounts.Require))
+	route.Get("/dashboard", dashboard.Show).Middleware(web.MiddlewareFunc(accounts.RequireDashboard))
+	route.Get("/dashboard/settings", dashboard.Show).Middleware(web.MiddlewareFunc(accounts.RequireDashboard))
+	route.Get("/dashboard/users", dashboard.Show).Middleware(web.MiddlewareFunc(accounts.RequireDashboard))
+	route.Get("/setup/complete", accounts.SetupComplete)
 	route.Get("/setup", accounts.Setup)
+	route.Post("/setup/site", accounts.SetupSite).Middleware(middleware.ThrottlePerMinute(12).WithBucket("cms-setup-site"))
 	route.Post("/setup", accounts.Install).Middleware(middleware.ThrottlePerMinute(8).WithBucket("cms-setup"))
 	route.Post("/auth/login", accounts.PasswordLogin).Middleware(middleware.ThrottlePerMinute(12).WithBucket("password-login"))
 	route.Get("/auth/login", accounts.Login).Middleware(middleware.ThrottlePerMinute(12).WithBucket("oidc-login"))

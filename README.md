@@ -96,10 +96,12 @@ create tables.
 
 Open `/setup` at the configured `APP_URL`. Enter `SETUP_TOKEN` to prepare
 the database. The wizard runs only pending migrations and will not prepare
-an unrecognized database with existing tables. Enter the token again, then
-choose authentication. `AUTH_MODE` selects the initial option.
-The wizard saves the final choice in the database. After setup, changing
-`AUTH_MODE` does not change the installed mode.
+an unrecognized database with existing tables. Set the site name, language,
+and time zone. The public URL comes from `APP_URL` and is read-only. Enter
+the token again and choose authentication. `AUTH_MODE` selects the initial
+option. After setup, changing `AUTH_MODE` does not change the installed mode.
+Open `/dashboard` for the overview, Settings, and Users page shells. Settings
+and Users do not display records or accept changes.
 
 | Mode | Behavior |
 | --- | --- |
@@ -123,7 +125,9 @@ also apply reviewed migrations with `go run . migrate`.
 For Laravel login, use an email not already in `users`. To keep Accounts,
 select OIDC and sign in with the intended admin identity. Legacy
 `AUTH_MODE=true` selects OIDC in the wizard; use `oidc` in new configuration.
-Previous sessions do not grant access to the upgraded CMS.
+Previous sessions do not grant access to the upgraded CMS. If the database
+already has an installation record, apply pending migrations with
+`go run . migrate`. The wizard does not reopen or change existing access.
 
 ### Analytics
 

@@ -94,7 +94,13 @@ func inspectSetupDatabase(ctx context.Context) (setupDatabasePage, *web.Response
 		case err == nil:
 			return page, web.Abort(http.StatusNotFound)
 		case db.IsNotFound(err):
-			return page, web.Redirect("/setup").WithStatus(http.StatusSeeOther)
+			siteReady, checkErr := conn.Schema().HasColumn(ctx, "cms_installation", "site_settings")
+			if checkErr != nil {
+				return page, setupDatabaseUnavailable()
+			}
+			if siteReady {
+				return page, web.Redirect("/setup").WithStatus(http.StatusSeeOther)
+			}
 		default:
 			return page, setupDatabaseUnavailable()
 		}
