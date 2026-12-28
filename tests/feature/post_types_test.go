@@ -29,6 +29,7 @@ func TestPostTypeAccess(t *testing.T) {
 	client.ActingAs(&admin).Post("/dashboard/users", url.Values{"name": {"Member"}, "email": {"member@example.com"}, "password": {password}}).AssertRedirect("/dashboard/users")
 	member := client.NewBrowser()
 	member.Post("/auth/login", url.Values{"email": {"member@example.com"}, "password": {password}}).AssertRedirect("/dashboard")
+	member.Get("/dashboard").AssertOK().AssertPropMissing("contentNavigation")
 	member.Get(postTypesPath).AssertStatus(403)
 	member.Post(postTypesPath, nil).AssertStatus(403)
 	member.Post(postTypesPath+"/properties/activations", nil).AssertStatus(403)
@@ -61,6 +62,7 @@ func TestPostTypePrivateDraft(t *testing.T) {
 	designer := postTypesPath + "/" + id
 	workspace := "/dashboard/content/" + id
 	client.Get(workspace).AssertStatus(404)
+	client.Get("/dashboard").AssertPropMissing("contentNavigation.0")
 	loadType := func() models.PostType {
 		t.Helper()
 		var result models.PostType
@@ -80,6 +82,8 @@ func TestPostTypePrivateDraft(t *testing.T) {
 	client.PostJSON(designer+"/activations", map[string]string{"candidateId": pt.CandidateID, "publish": "yes"}).AssertStatus(422).AssertInvalid("form")
 	client.Get(workspace).AssertStatus(404)
 	activate(pt)
+	client.Get("/dashboard").AssertOK().AssertProp("contentNavigation.0.id", id).AssertProp("contentNavigation.0.plural", "Properties").AssertPropMissing("contentNavigation.0.fields")
+	client.Get("/").AssertPropMissing("contentNavigation")
 	client.Get(workspace + "/create").AssertInertia("entries/create")
 	title, featured := pt.Fields[0].ID, pt.Fields[1].ID
 	save := url.Values{"schemaRevision": {pt.CandidateID}, "operationId": {"createGardenHouse0001"}, "changesJson": {`{"` + title + `":"Garden House","` + featured + `":false}`}, "clearJson": {"[]"}}

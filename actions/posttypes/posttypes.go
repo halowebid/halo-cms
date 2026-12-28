@@ -56,6 +56,27 @@ func loadRevision(ctx context.Context, typeID, id string) (models.PostType, stri
 	return result, row.BaseID, nil
 }
 
+type NavigationItem struct {
+	ID     string `json:"id"`
+	Plural string `json:"plural"`
+}
+
+func Navigation(ctx context.Context) ([]NavigationItem, error) {
+	rows, err := db.Table("post_types").Join("type_revisions", "type_revisions.id", "=", "post_types.active_id").
+		WhereColumn("type_revisions.type_id", "=", "post_types.id").WhereEq("post_types.status", "active").
+		Select("type_revisions.definition").OrderBy("post_types.type_key").Limit(12).Get[revisionRow](ctx)
+	if err != nil {
+		return nil, err
+	}
+	links := make([]NavigationItem, len(rows))
+	for i, row := range rows {
+		if err := json.Unmarshal([]byte(row.Definition), &links[i]); err != nil {
+			return nil, err
+		}
+	}
+	return links, nil
+}
+
 func List(ctx context.Context) ([]models.PostType, error) {
 	rows, err := db.Table("post_types").OrderBy("type_key").Get[typeRow](ctx)
 	if err != nil {

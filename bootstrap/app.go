@@ -5,6 +5,7 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/commands"
 	"github.com/halowebid/halo-cms/database/migrations"
 	"github.com/halowebid/halo-cms/database/schema"
@@ -66,6 +67,9 @@ func Options() laravel.Options {
 func share(r *web.Request) (inertia.Props, error) {
 	props := inertia.Props{"name": config.From(r).App.Name, "status": r.Session().Get("status")}
 	maps.Copy(props, accounts.Share(r))
+	if props["menuManageCMS"] == true && (r.URL.Path == "/dashboard" || strings.HasPrefix(r.URL.Path, "/dashboard/")) {
+		props["contentNavigation"] = inertia.Lazy(posttypes.Navigation)
+	}
 	return props, nil
 }
 
