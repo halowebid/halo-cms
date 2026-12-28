@@ -1,0 +1,122 @@
+package entries
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/halowebid/halo-cms/actions/entries"
+	"github.com/halowebid/halo-cms/actions/posttypes"
+	"github.com/halowebid/halo-cms/handlers/accounts"
+	"github.com/halowebid/halo-cms/models"
+	"go.laravel.com/inertia"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+	"go.laravel.com/web"
+)
+
+type filters struct {
+	Search string `json:"search"`
+	Page   int    `json:"page"`
+}
+
+func (f *filters) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Search, rule.Max(255)), rule.Field(&f.Page, rule.Min(1)))
+}
+
+type input struct {
+	SchemaRevision string `json:"schemaRevision"`
+	ExpectedDraft  string `json:"expectedDraft"`
+	OperationID    string `json:"operationId"`
+	ChangesJSON    string `json:"changesJson"`
+	ClearJSON      string `json:"clearJson"`
+}
+
+func (f *input) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.SchemaRevision, rule.Required, rule.Max(255)),
+		rule.Field(&f.ExpectedDraft, rule.Max(255)),
+		rule.Field(&f.OperationID, rule.Required, rule.Max(255)),
+		rule.Field(&f.ChangesJSON, rule.Max(262144)),
+		rule.Field(&f.ClearJSON, rule.Max(262144)),
+	)
+}
+
+func Index(r *web.Request) *web.Response {
+	query, err := r.Query[filters]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	if query.Page < 1 {
+		query.Page = 1
+	}
+	id := r.PathValue("type")
+	postType, err := posttypes.Get(r, id, true)
+	if err != nil {
+		return failure(err)
+	}
+	items, hasMore, err := entries.List(r, id, query.Search, query.Page)
+	if err != nil {
+		return failure(err)
+	}
+	if items == nil {
+		items = []models.Entry{}
+	}
+	return inertia.Render("entries/index", inertia.Props{"postType": postType, "entries": items, "search": query.Search, "page": query.Page, "hasMore": hasMore})
+}
+
+func Create(r *web.Request) *web.Response {
+	postType, err := posttypes.Get(r, r.PathValue("type"), true)
+	if err != nil {
+		return failure(err)
+	}
+	return inertia.Render("entries/create", inertia.Props{"postType": postType})
+}
+
+func Edit(r *web.Request) *web.Response {
+	typeID := r.PathValue("type")
+	postType, err := posttypes.Get(r, typeID, true)
+	if err != nil {
+		return failure(err)
+	}
+	entry, err := entries.Get(r, typeID, r.PathValue("document"))
+	if err != nil {
+		return failure(err)
+	}
+	return inertia.Render("entries/edit", inertia.Props{"postType": postType, "entry": entry})
+}
+
+func Store(r *web.Request) *web.Response     { return write(r, "create") }
+func Update(r *web.Request) *web.Response    { return write(r, "update") }
+func Duplicate(r *web.Request) *web.Response { return write(r, "duplicate") }
+func Trash(r *web.Request) *web.Response     { return write(r, "trash") }
+func Restore(r *web.Request) *web.Response   { return write(r, "restore") }
+
+func write(r *web.Request, operation string) *web.Response {
+	form, err := r.Validate[input]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	typeID := r.PathValue("type")
+	id, err := entries.Write(r, accounts.Actor(r), typeID, r.PathValue("document"), operation, entries.Input{
+		SchemaRevision: form.SchemaRevision, ExpectedDraft: form.ExpectedDraft, OperationID: form.OperationID,
+		ChangesJSON: form.ChangesJSON, ClearJSON: form.ClearJSON,
+	})
+	if err != nil {
+		return failure(err)
+	}
+	path := "/dashboard/content/" + typeID
+	if operation != "trash" && operation != "restore" {
+		path += "/" + id + "/edit"
+	}
+	return web.Redirect(path).WithStatus(http.StatusSeeOther)
+}
+
+func failure(err error) *web.Response {
+	if errors.Is(err, models.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	}
+	if errors.Is(err, models.ErrInvalid) {
+		return web.Invalid("form", err.Error())
+	}
+	return web.Fail(err)
+}
