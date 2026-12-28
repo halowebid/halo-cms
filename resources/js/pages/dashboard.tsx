@@ -14,12 +14,12 @@ const sections = {
     href: "/dashboard",
     title: "Overview",
     description:
-      "Your CMS is ready. Settings and Users are available in the workspace navigation.",
+      "Your CMS is ready. Open Settings or Users from the workspace navigation.",
   },
   settings: {
     href: "/dashboard/settings",
     title: "Settings",
-    description: "There are no editable settings in this dashboard yet.",
+    description: "Settings editing is not available yet.",
   },
   users: {
     href: "/dashboard/users",
@@ -46,34 +46,42 @@ export function Dashboard({ section, name, menuSignedIn }: DashboardProps) {
         <meta name="robots" content="noindex, nofollow" />
       </Head>
       <Box render={<div {...stylex.props(styles.workspace)} />}>
-        <Stack>
-          <Box render={<header />}>
-            <Stack>
-              <Text variant="label">{name}</Text>
-              <Box
+        <Box render={<header {...stylex.props(styles.header)} />}>
+          <Text variant="label">{name}</Text>
+          <HStack>
+            <Button render={<Link href="/" />} variant="outline">
+              View site
+            </Button>
+            {menuSignedIn && (
+              <Button render={<Link href="/account" />} variant="outline">
+                Account
+              </Button>
+            )}
+          </HStack>
+        </Box>
+        <Box render={<div {...stylex.props(styles.body)} />}>
+          <Box
+            render={
+              <nav
+                aria-label="CMS workspace"
+                {...stylex.props(styles.navigation)}
+              />
+            }
+          >
+            {Object.values(sections).map(({ href, title }) => (
+              <Button
+                key={href}
                 render={
-                  <nav
-                    aria-label="CMS workspace"
-                    {...stylex.props(styles.navigation)}
+                  <Link
+                    aria-current={href === active.href ? "page" : undefined}
+                    href={href}
                   />
                 }
+                variant={href === active.href ? "default" : "outline"}
               >
-                {Object.values(sections).map(({ href, title }) => (
-                  <Button
-                    key={href}
-                    render={
-                      <Link
-                        aria-current={href === active.href ? "page" : undefined}
-                        href={href}
-                      />
-                    }
-                    variant={href === active.href ? "default" : "outline"}
-                  >
-                    {title}
-                  </Button>
-                ))}
-              </Box>
-            </Stack>
+                {title}
+              </Button>
+            ))}
           </Box>
           <Box render={<main {...stylex.props(styles.panel)} />}>
             <Stack>
@@ -87,17 +95,7 @@ export function Dashboard({ section, name, menuSignedIn }: DashboardProps) {
               <Text tone="muted">{active.description}</Text>
             </Stack>
           </Box>
-          <HStack>
-            <Button render={<Link href="/" />} variant="outline">
-              View site
-            </Button>
-            {menuSignedIn && (
-              <Button render={<Link href="/account" />} variant="outline">
-                Account
-              </Button>
-            )}
-          </HStack>
-        </Stack>
+        </Box>
       </Box>
     </>
   )
@@ -106,11 +104,37 @@ export function Dashboard({ section, name, menuSignedIn }: DashboardProps) {
 export { Dashboard as default }
 
 const styles = stylex.create({
+  header: {
+    display: "grid",
+    alignItems: "center",
+    borderBottomColor: tokens["--border"],
+    borderBottomStyle: "solid",
+    borderBottomWidth: 1,
+    gap: `calc(${tokens["--spacing"]} * 3)`,
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr)",
+      "@media (min-width: 48rem)": "minmax(0, 1fr) auto",
+    },
+    marginBlockEnd: `calc(${tokens["--spacing"]} * 5)`,
+    overflowWrap: "anywhere",
+    paddingBlockEnd: `calc(${tokens["--spacing"]} * 4)`,
+  },
+  body: {
+    alignItems: "start",
+    display: "grid",
+    gap: `calc(${tokens["--spacing"]} * 4)`,
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr)",
+      "@media (min-width: 48rem)": "10rem minmax(0, 1fr)",
+    },
+  },
   navigation: {
     display: "grid",
     gap: `calc(${tokens["--spacing"]} * 2)`,
-    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 7rem), 1fr))",
-    maxInlineSize: "34rem",
+    gridTemplateColumns: {
+      default: "repeat(auto-fit, minmax(min(100%, 7rem), 1fr))",
+      "@media (min-width: 48rem)": "minmax(0, 1fr)",
+    },
   },
   workspace: {
     marginInline: "auto",
@@ -119,7 +143,7 @@ const styles = stylex.create({
   },
   panel: {
     borderColor: tokens["--border"],
-    borderRadius: "1rem",
+    borderRadius: tokens["--radius-lg"],
     borderStyle: "solid",
     borderWidth: 1,
     padding: "clamp(1rem, 4vw, 2rem)",

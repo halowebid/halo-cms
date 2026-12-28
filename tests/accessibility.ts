@@ -70,10 +70,16 @@ async function install(page: Page, url: string, token: string) {
     await page.evaluate(() => document.documentElement.scrollWidth <= 320),
     "The dashboard must not scroll horizontally at 320 CSS pixels",
   )
-  await page.getByRole("link", { name: "Settings", exact: true }).click()
+  const navigation = page.getByRole("navigation", { name: "CMS workspace" })
+  const settings = navigation.getByRole("link", { name: "Settings" })
+  await settings.press("Enter")
   await page.getByRole("heading", { name: "Settings", exact: true }).waitFor()
-  await page.getByRole("link", { name: "Users", exact: true }).click()
+  assert.equal(await settings.getAttribute("aria-current"), "page")
+  const users = navigation.getByRole("link", { name: "Users" })
+  await users.press("Enter")
   await page.getByRole("heading", { name: "Users", exact: true }).waitFor()
+  assert.equal(await users.getAttribute("aria-current"), "page")
+  assert.equal(await settings.getAttribute("aria-current"), null)
   await scan(page, "Users dashboard shell")
 
   if (viewport) await page.setViewportSize(viewport)
