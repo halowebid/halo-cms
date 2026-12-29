@@ -67,10 +67,10 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 		t.Fatalf("expected 1 migration site, got err=%v len=%d", err, len(sites))
 	}
 	siteID := sites[0].ID
+	path := "/dashboard/migrations/wordpress/" + siteID
 
 	// Execute initial import.
-	auth.Post("/dashboard/migrations/wordpress/"+siteID+"/run", url.Values{}).
-		AssertRedirect("/dashboard/migrations/wordpress/" + siteID)
+	auth.Post(path+"/run", previewApproval(t, auth, path)).AssertRedirect(path)
 
 	rec1, err := wpactions.ReconcileSite(client.Context(), siteID)
 	if err != nil {
@@ -109,8 +109,7 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	}
 
 	// Re-run import -> delta applied (1 created, 1 updated, 1 skipped).
-	auth.Post("/dashboard/migrations/wordpress/"+siteID+"/run", url.Values{}).
-		AssertRedirect("/dashboard/migrations/wordpress/" + siteID)
+	auth.Post(path+"/run", previewApproval(t, auth, path)).AssertRedirect(path)
 
 	detail, _ := wpactions.GetSiteDetail(client.Context(), siteID)
 	if detail.LastReport == nil || detail.LastReport.CreatedCount != 1 || detail.LastReport.UpdatedCount != 1 || detail.LastReport.SkippedCount != 1 {
