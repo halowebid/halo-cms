@@ -30,7 +30,8 @@ func TestInstallationRequiresOperatorAndCanOnlyFinishOnce(t *testing.T) {
 	client.Get("/dashboard/settings").AssertOK().AssertInertia("dashboard").AssertProp("section", "settings")
 	client.Get("/dashboard/users").AssertOK().AssertInertia("dashboard").AssertProp("section", "users")
 	client.Get("/").AssertOK().AssertInertia("welcome").AssertProp("signInEnabled", false)
-	client.Get("/setup").AssertStatus(404)
+	client.Get("/setup").AssertRedirect("/dashboard").AssertHeader("Cache-Control", "no-store")
+	client.Get("/dashboard").AssertOK()
 	client.Post("/setup", url.Values{"setup_token": {setupToken}, "mode": {"on"}}).AssertStatus(404)
 }
 
@@ -50,6 +51,8 @@ func TestInstallationUpgradePreservesUsersAndOnlyNewAdminCanSignIn(t *testing.T)
 	client.AssertDatabaseMissing("cms_installation", db.Values{"id": "cms"})
 	form.Set("email", "admin@example.com")
 	client.Post("/setup", form).AssertRedirect("/setup/complete")
+	client.Get("/setup?step=site").AssertRedirect("/dashboard")
+	client.Get("/dashboard").AssertRedirect("/auth/login")
 	client.AssertDatabaseHas("users", db.Values{"email": "Legacy@example.com", "name": "Legacy"})
 	client.AssertDatabaseMissing("users", db.Values{"email": "admin@example.com", "password": "sufficiently long password"})
 	client.Get("/account").AssertRedirect("/auth/login")
@@ -63,6 +66,8 @@ func TestInstallationUpgradePreservesUsersAndOnlyNewAdminCanSignIn(t *testing.T)
 	client.Post("/auth/login", url.Values{
 		"email": {"admin@example.com"}, "password": {"sufficiently long password"},
 	}).AssertRedirect("/dashboard")
+	client.Get("/setup").AssertRedirect("/dashboard")
+	client.Get("/dashboard").AssertOK()
 	client.Get("/account").AssertOK().AssertInertia("account").AssertProp("profile.name", "CMS Admin")
 	client.Post("/auth/logout", nil).AssertRedirect("/signed-out")
 	client.Get("/account").AssertRedirect("/auth/login")

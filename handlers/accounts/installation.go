@@ -133,7 +133,7 @@ func validateSiteTimezone(_ context.Context, field validation.Field) error {
 
 func Setup(r *web.Request) *web.Response {
 	if installation(r).AuthMode != "" {
-		return private(web.Abort(http.StatusNotFound))
+		return private(web.Redirect("/dashboard"))
 	}
 	settings := laravel.ServicesOf[*Settings](r)
 	_, oidcAvailable := settings.oauthConfig()
