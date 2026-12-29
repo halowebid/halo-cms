@@ -362,17 +362,6 @@ export interface WPSiteDetail {
   runs: WPMigrationRun[]
 }
 
-export interface Term {
-  id: string
-  taxonomyId: string
-  parentId: string
-  name: string
-  slug: string
-  description: string
-  sortOrder: number
-  usageCount: number
-}
-
 export interface MenuItem {
   id: string
   label: string
