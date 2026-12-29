@@ -29,6 +29,7 @@ type NormalizedSnapshot struct {
 	ACFFieldKeys       []string                    `json:"acfFieldKeys,omitempty"`
 	Taxonomies         map[string][]string         `json:"taxonomies,omitempty"`
 	CustomTables       map[string][]map[string]any `json:"customTables,omitempty"`
+	MediaReferences    []MediaReference            `json:"mediaReferences,omitempty"`
 }
 
 type NormalizedPost struct {
@@ -116,6 +117,7 @@ type rawSnapshotFile struct {
 		ACFFieldKeys       []string                    `json:"acf_field_keys"`
 		Taxonomies         map[string][]string         `json:"taxonomies"`
 		CustomTables       map[string][]map[string]any `json:"custom_tables"`
+		MediaReferences    []MediaReference            `json:"media_references"`
 		Posts              []struct {
 			ID            any            `json:"id"`
 			Type          string         `json:"type"`
@@ -180,6 +182,7 @@ func parseJSONSnapshot(data []byte) (NormalizedSnapshot, error) {
 		ACFFieldKeys:       site.ACFFieldKeys,
 		Taxonomies:         site.Taxonomies,
 		CustomTables:       site.CustomTables,
+		MediaReferences:    site.MediaReferences,
 		Posts:              make([]NormalizedPost, 0, len(site.Posts)),
 	}
 	for _, p := range site.Posts {
