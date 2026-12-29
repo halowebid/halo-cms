@@ -53,12 +53,11 @@ type BackupMedia struct {
 }
 
 type BackupBundle struct {
-	Media      []BackupMedia       `json:"media"`
-	Version    string              `json:"version"`
-	ExportedAt string              `json:"exportedAt"`
-	PostTypes  []PostType          `json:"postTypes"`
-	Taxonomies []TaxonomyWithTerms `json:"taxonomies"`
-	Menus      []SiteMenu          `json:"menus"`
-	Redirects  []SiteRedirect      `json:"redirects"`
-	Documents  []BackupDocument    `json:"documents"`
+	Media      []BackupMedia    `json:"media"`
+	Version    string           `json:"version"`
+	ExportedAt string           `json:"exportedAt"`
+	PostTypes  []PostType       `json:"postTypes"`
+	Menus      []SiteMenu       `json:"menus"`
+	Redirects  []SiteRedirect   `json:"redirects"`
+	Documents  []BackupDocument `json:"documents"`
 }

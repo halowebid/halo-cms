@@ -152,6 +152,7 @@ func TestEditorialWorkflowCommentsRevisionDiffAndBackupExport(t *testing.T) {
 	for _, invalid := range []string{"{", `{"version":"2.0"}`, `{"version":"1.0"}`} {
 		auth.Post(preview, url.Values{"bundleJson": {invalid}}).AssertInvalid("bundleJson")
 	}
+	export.AssertDontSee(`"taxonomies"`)
 	var bundle models.BackupBundle
 	if err := json.Unmarshal([]byte(export.Body), &bundle); err != nil {
 		t.Fatal(err)

@@ -13,7 +13,6 @@ import (
 	mediaactions "github.com/halowebid/halo-cms/actions/media"
 	"github.com/halowebid/halo-cms/actions/posttypes"
 	siteactions "github.com/halowebid/halo-cms/actions/site"
-	"github.com/halowebid/halo-cms/actions/taxonomies"
 	"github.com/halowebid/halo-cms/models"
 	nanoid "github.com/matoous/go-nanoid/v2"
 	"go.laravel.com/date"
@@ -321,10 +320,6 @@ func BuildBackupBundle(ctx context.Context) (models.BackupBundle, error) {
 	if err != nil {
 		return models.BackupBundle{}, err
 	}
-	taxList, err := taxonomies.List(ctx)
-	if err != nil {
-		return models.BackupBundle{}, err
-	}
 	menus, err := siteactions.ListMenus(ctx)
 	if err != nil {
 		return models.BackupBundle{}, err
@@ -351,7 +346,6 @@ func BuildBackupBundle(ctx context.Context) (models.BackupBundle, error) {
 		Version:    "1.0",
 		ExportedAt: date.Now(ctx).UTC().Format(time.RFC3339),
 		PostTypes:  allTypes,
-		Taxonomies: taxList,
 		Menus:      menus,
 		Redirects:  redirects,
 		Documents:  exportedDocs,
