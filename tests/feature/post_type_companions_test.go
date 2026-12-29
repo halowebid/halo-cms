@@ -30,7 +30,10 @@ func TestStarterCompanionDrafts(t *testing.T) {
 				Label  string `json:"label"`
 				Plural string `json:"plural"`
 			} `json:"companions"`
-		}) bool { starters = value; return len(value) == 5 }).Etc()
+		}) bool {
+			starters = value
+			return len(value) == 5
+		}).Etc()
 	})
 	for _, starter := range starters {
 		if len(starter.Companions) == 0 {
