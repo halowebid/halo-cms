@@ -3,6 +3,7 @@ package feature_test
 import (
 	"encoding/json"
 	"net/url"
+	"reflect"
 	"testing"
 
 	"github.com/halowebid/halo-cms/models"
@@ -182,6 +183,20 @@ func TestGroupsRepeatersFlexibleLayoutsAndConditions(t *testing.T) {
 		props.Where("entry", func(value models.Entry) bool { created = value; return value.ID != "" }).Etc()
 	})
 
+	type roomRow struct {
+		ID     string                     `json:"id"`
+		Values map[string]json.RawMessage `json:"values"`
+	}
+	readRooms := func(entry models.Entry) []roomRow {
+		t.Helper()
+		var rows []roomRow
+		if err := json.Unmarshal(entry.Values[rooms.ID], &rows); err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	originalRows := readRooms(created)
+
 	// Reorder rows and require orientation only for the row with a window.
 	invalidRows, err := json.Marshal(map[string]any{
 		rooms.ID: []map[string]any{
@@ -212,7 +227,7 @@ func TestGroupsRepeatersFlexibleLayoutsAndConditions(t *testing.T) {
 	}).AssertInvalid("rooms").AssertInvalidMessage("rooms", "unique ID")
 	client.Get(workspace + "/" + created.ID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("entry", func(value models.Entry) bool {
-			return value.DraftID == created.DraftID && string(value.Values[rooms.ID]) == string(created.Values[rooms.ID])
+			return value.DraftID == created.DraftID && reflect.DeepEqual(readRooms(value), originalRows)
 		}).Etc()
 	})
 
@@ -234,13 +249,7 @@ func TestGroupsRepeatersFlexibleLayoutsAndConditions(t *testing.T) {
 	client.Get(workspace + "/" + created.ID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("entry", func(value models.Entry) bool { reordered = value; return value.ID != "" }).Etc()
 	})
-	var savedRows []struct {
-		ID     string                     `json:"id"`
-		Values map[string]json.RawMessage `json:"values"`
-	}
-	if err := json.Unmarshal(reordered.Values[rooms.ID], &savedRows); err != nil {
-		t.Fatal(err)
-	}
+	savedRows := readRooms(reordered)
 	if len(savedRows) != 2 || savedRows[0].ID != "room_closet" || savedRows[1].ID != "room_study" ||
 		string(savedRows[1].Values[childID(rooms, "orientation")]) != `"north"` {
 		t.Fatalf("reordered rows or hidden value not saved: %s", reordered.Values[rooms.ID])
