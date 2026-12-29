@@ -3,8 +3,11 @@ package entries
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 
+	mediaactions "github.com/halowebid/halo-cms/actions/media"
 	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/models"
 	nanoid "github.com/matoous/go-nanoid/v2"
@@ -97,6 +100,26 @@ func Publish(ctx context.Context, scope models.AccessScope, typeID, docID string
 		}
 		if input.ExpectedDraft != "" && input.ExpectedDraft != v.DraftID {
 			return conflict("The draft has changed.")
+		}
+		if hasMediaField(pt.Fields) {
+			values, err := loadRevisionValues(ctx, v.ID, v.DraftID)
+			if err != nil {
+				return err
+			}
+			_, refs, err := validateAndCollectReferences(ctx, scope, pt.Fields, values)
+			if err != nil {
+				return err
+			}
+			hashes := make(map[string]string, len(refs))
+			for _, ref := range refs {
+				hashes[ref.AssetID] = ref.SHA256
+			}
+			// Lock shared assets in the same order for concurrent publications.
+			for _, id := range slices.Sorted(maps.Keys(hashes)) {
+				if err := mediaactions.VerifyForPublication(ctx, id, hashes[id]); err != nil {
+					return err
+				}
+			}
 		}
 		count, err := db.Table("document_variants").
 			WhereEq("id", v.ID).

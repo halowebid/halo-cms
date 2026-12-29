@@ -20,7 +20,11 @@ func VerifyBackupFile(ctx context.Context, expected models.BackupMedia) (bool, b
 	if err != nil {
 		return false, false, err
 	}
-	file, err := storage.From(ctx).ReadStream(ctx, asset.StoragePath)
+	return verifyFile(ctx, asset.StoragePath, expected.SizeBytes, expected.SHA256)
+}
+
+func verifyFile(ctx context.Context, path string, sizeBytes int64, sha string) (bool, bool, error) {
+	file, err := storage.From(ctx).ReadStream(ctx, path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, false, nil
 	}
@@ -30,11 +34,11 @@ func VerifyBackupFile(ctx context.Context, expected models.BackupMedia) (bool, b
 	defer file.Close()
 
 	hash := sha256.New()
-	size, err := io.Copy(hash, io.LimitReader(file, expected.SizeBytes))
+	size, err := io.Copy(hash, io.LimitReader(file, sizeBytes))
 	if err != nil {
 		return false, false, err
 	}
-	if size != expected.SizeBytes {
+	if size != sizeBytes {
 		return true, false, nil
 	}
 	var extra [1]byte
@@ -42,5 +46,5 @@ func VerifyBackupFile(ctx context.Context, expected models.BackupMedia) (bool, b
 	if err != nil && !errors.Is(err, io.EOF) {
 		return false, false, err
 	}
-	return true, errors.Is(err, io.EOF) && hex.EncodeToString(hash.Sum(nil)) == expected.SHA256, nil
+	return true, errors.Is(err, io.EOF) && hex.EncodeToString(hash.Sum(nil)) == sha, nil
 }

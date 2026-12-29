@@ -313,9 +313,28 @@ func TestPublishedMediaCannotBeReplacedOrDeleted(t *testing.T) {
 	client.Get(workspace).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("entries.0", func(value models.Entry) bool { entry = value; return value.ID != "" }).Etc()
 	})
-	client.Post(workspace+"/"+entry.ID+"/publish", url.Values{
-		"schemaRevision": {pt.CandidateID}, "expectedDraft": {entry.DraftID},
-	}).AssertValid()
+	publish := url.Values{"schemaRevision": {pt.CandidateID}, "expectedDraft": {entry.DraftID}}
+	path := workspace + "/" + entry.ID
+	stored, err := mediaactions.GetAsset(client.Context(), asset.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk := storage.From(client.Context())
+	if err := disk.Delete(client.Context(), stored.StoragePath); err != nil {
+		t.Fatal(err)
+	}
+	client.Post(path+"/publish", publish).AssertInvalid("form")
+	corrupt := bytes.Clone(original)
+	corrupt[0] ^= 1
+	if err := disk.Put(client.Context(), stored.StoragePath, corrupt); err != nil {
+		t.Fatal(err)
+	}
+	client.Post(path+"/publish", publish).AssertInvalid("form")
+	client.Get(path+"/edit").AssertProp("entry.publicationState", "draft").AssertProp("entry.draftId", entry.DraftID)
+	if err := disk.Put(client.Context(), stored.StoragePath, original); err != nil {
+		t.Fatal(err)
+	}
+	client.Post(path+"/publish", publish).AssertValid()
 
 	assertProtected := func() {
 		t.Helper()

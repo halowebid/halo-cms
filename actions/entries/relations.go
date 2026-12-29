@@ -35,6 +35,7 @@ type mediaReferenceRecord struct {
 	FieldID  string
 	Position int
 	AssetID  string
+	SHA256   string
 }
 
 type targetTypeRow struct {
@@ -159,6 +160,7 @@ func collectReferencesScope(
 					FieldID:  field.ID,
 					Position: pos,
 					AssetID:  asset.ID,
+					SHA256:   asset.SHA256,
 				})
 			}
 		case "richtext":
@@ -179,6 +181,7 @@ func collectReferencesScope(
 					FieldID:  field.ID,
 					Position: pos,
 					AssetID:  asset.ID,
+					SHA256:   asset.SHA256,
 				})
 			}
 		case "group":

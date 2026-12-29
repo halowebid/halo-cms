@@ -383,14 +383,38 @@ func UpdateMetadata(ctx context.Context, assetID string, input UpdateMetadataInp
 	return GetAsset(ctx, assetID)
 }
 
-func ReplaceFile(ctx context.Context, assetID string, file *web.Upload) (models.MediaAsset, error) {
-	existing, err := GetAsset(ctx, assetID)
+func lockAsset(ctx context.Context, id string) (models.MediaAsset, error) {
+	asset, err := db.Table("media_assets").Select("id", "storage_path", "size_bytes", "sha256").
+		WhereEq("id", id).LockForUpdate().First[models.MediaAsset](ctx)
+	if db.IsNotFound(err) {
+		return models.MediaAsset{}, models.ErrNotFound
+	}
+	return asset, err
+}
+
+// Hold the asset lock until the published revision pointer commits.
+func VerifyForPublication(ctx context.Context, id, expectedHash string) error {
+	asset, err := lockAsset(ctx, id)
+	if err == models.ErrNotFound {
+		return invalid("A media asset was deleted. Review the draft before publishing.")
+	}
 	if err != nil {
-		return models.MediaAsset{}, err
+		return err
 	}
-	if err := protectPublishedAsset(ctx, assetID); err != nil {
-		return models.MediaAsset{}, err
+	if asset.SHA256 != expectedHash {
+		return invalid("A media asset changed. Review the draft before publishing.")
 	}
+	_, matches, err := verifyFile(ctx, asset.StoragePath, asset.SizeBytes, asset.SHA256)
+	if err != nil {
+		return err
+	}
+	if !matches {
+		return invalid("A media file is missing or damaged. Restore it before publishing.")
+	}
+	return nil
+}
+
+func ReplaceFile(ctx context.Context, assetID string, file *web.Upload) (models.MediaAsset, error) {
 	inspected, err := inspectUpload(file)
 	if err != nil {
 		return models.MediaAsset{}, err
@@ -411,22 +435,34 @@ func ReplaceFile(ctx context.Context, assetID string, file *web.Upload) (models.
 	if len(filename) > 255 {
 		filename = filename[:255]
 	}
-	_, err = db.Table("media_assets").WhereEq("id", assetID).Update(ctx, db.Values{
-		"filename":     filename,
-		"storage_path": newPath,
-		"mime_type":    inspected.mimeType,
-		"size_bytes":   int64(len(inspected.data)),
-		"sha256":       inspected.sha256,
-		"width":        inspected.width,
-		"height":       inspected.height,
-		"updated_at":   date.Now(ctx).UTC(),
+	var oldPath string
+	err = db.Transaction(ctx, func(ctx context.Context) error {
+		existing, err := lockAsset(ctx, assetID)
+		if err != nil {
+			return err
+		}
+		if err := protectPublishedAsset(ctx, assetID); err != nil {
+			return err
+		}
+		oldPath = existing.StoragePath
+		_, err = db.Table("media_assets").WhereEq("id", assetID).Update(ctx, db.Values{
+			"filename":     filename,
+			"storage_path": newPath,
+			"mime_type":    inspected.mimeType,
+			"size_bytes":   int64(len(inspected.data)),
+			"sha256":       inspected.sha256,
+			"width":        inspected.width,
+			"height":       inspected.height,
+			"updated_at":   date.Now(ctx).UTC(),
+		})
+		return err
 	})
 	if err != nil {
 		_ = disk.Delete(ctx, newPath)
 		return models.MediaAsset{}, err
 	}
-	if existing.StoragePath != "" && existing.StoragePath != newPath {
-		_ = disk.Delete(ctx, existing.StoragePath)
+	if oldPath != "" && oldPath != newPath {
+		_ = disk.Delete(ctx, oldPath)
 	}
 	return GetAsset(ctx, assetID)
 }
@@ -446,25 +482,33 @@ func protectPublishedAsset(ctx context.Context, assetID string) error {
 }
 
 func DeleteAsset(ctx context.Context, assetID string) error {
-	existing, err := GetAsset(ctx, assetID)
+	var oldPath string
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		existing, err := lockAsset(ctx, assetID)
+		if err != nil {
+			return err
+		}
+		if err := protectPublishedAsset(ctx, assetID); err != nil {
+			return err
+		}
+		if _, err := db.Table("revision_media_references").WhereEq("asset_id", assetID).Delete(ctx); err != nil {
+			return err
+		}
+		count, err := db.Table("media_assets").WhereEq("id", assetID).Delete(ctx)
+		if err != nil {
+			return err
+		}
+		if count == 0 {
+			return models.ErrNotFound
+		}
+		oldPath = existing.StoragePath
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	if err := protectPublishedAsset(ctx, assetID); err != nil {
-		return err
-	}
-	if _, err := db.Table("revision_media_references").WhereEq("asset_id", assetID).Delete(ctx); err != nil {
-		return err
-	}
-	count, err := db.Table("media_assets").WhereEq("id", assetID).Delete(ctx)
-	if err != nil {
-		return err
-	}
-	if count == 0 {
-		return models.ErrNotFound
-	}
-	if existing.StoragePath != "" {
-		_ = storage.From(ctx).Delete(ctx, existing.StoragePath)
+	if oldPath != "" {
+		_ = storage.From(ctx).Delete(ctx, oldPath)
 	}
 	return nil
 }
