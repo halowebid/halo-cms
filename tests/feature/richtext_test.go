@@ -97,6 +97,36 @@ func TestRichTextLexicalValidationPresetsAndHTMLRender(t *testing.T) {
 		"schemaRevision": {pt.CandidateID}, "operationId": {"rtBadLink000000000001"}, "changesJson": {string(payload3)}, "clearJson": {"[]"},
 	}).AssertInvalid("body")
 
+	var invalidChanges map[string]json.RawMessage
+	if err := json.Unmarshal(payload3, &invalidChanges); err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range []entries.LexicalNode{
+		{Type: "paragraph", Version: 99},
+		{Type: "root"},
+		{Type: "unknown"},
+		{Type: "paragraph", Children: []entries.LexicalNode{{Type: "text", Text: "Bad mark", Format: 1.5}}},
+		{Type: "paragraph", Children: []entries.LexicalNode{{Type: "text", Text: "Bad mark", Format: 1024}}},
+		{Type: "paragraph", Children: []entries.LexicalNode{{Type: "text", Text: "Hidden", Children: compactOK.Root.Children}}},
+		{Type: "table", Children: compactOK.Root.Children},
+		{Type: "listitem", Children: compactOK.Root.Children},
+	} {
+		body := entries.LexicalDocument{Root: entries.LexicalNode{Type: "root", Children: []entries.LexicalNode{compactOK.Root.Children[0], node}}}
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		invalidChanges[ids["body"]] = encoded
+		changes, err := json.Marshal(invalidChanges)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client.ActingAs(&admin).Post(workspace, url.Values{
+			"schemaRevision": {pt.CandidateID}, "operationId": {"invalidRichNode000001"}, "changesJson": {string(changes)}, "clearJson": {"[]"},
+		}).AssertInvalid("body")
+	}
+	client.AssertDatabaseCount("content_revisions", 0)
+
 	// Rich article with heading, list, quote, link, code, table, and image saves cleanly and tracks media reference.
 	richBody := entries.LexicalDocument{Root: entries.LexicalNode{
 		Type: "root",

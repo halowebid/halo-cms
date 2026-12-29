@@ -99,10 +99,20 @@ func validateLexicalNode(node LexicalNode, preset string, depth int, count *int)
 	if *count > maxRichTextNodes {
 		return "Rich text content exceeds maximum node limit."
 	}
+	if node.Version < 0 || node.Version > 1 {
+		return "This editor does not support the node version."
+	}
 	if !allowedRichTextNode(preset, node.Type) {
 		return fmt.Sprintf("Rich text node %q is not allowed by the %s preset.", node.Type, preset)
 	}
 	switch node.Type {
+	case "text", "code-highlight":
+		if node.Format != nil {
+			bits, ok := node.Format.(float64)
+			if !ok || bits < 0 || bits > 31 || bits != float64(int(bits)) {
+				return "This editor does not support the text format."
+			}
+		}
 	case "heading":
 		switch node.Tag {
 		case "h1", "h2", "h3", "h4", "h5", "h6":
@@ -123,6 +133,9 @@ func validateLexicalNode(node LexicalNode, preset string, depth int, count *int)
 		}
 	}
 	for _, child := range node.Children {
+		if !validLexicalChild(node.Type, child.Type) {
+			return fmt.Sprintf("A %s node cannot contain a %s node.", node.Type, child.Type)
+		}
 		if msg := validateLexicalNode(child, preset, depth+1, count); msg != "" {
 			return msg
 		}
@@ -148,6 +161,36 @@ func lexicalNodeHasContent(node LexicalNode) bool {
 	for _, child := range node.Children {
 		if lexicalNodeHasContent(child) {
 			return true
+		}
+	}
+	return false
+}
+
+func validLexicalChild(parent, child string) bool {
+	switch parent {
+	case "root", "tablecell":
+		switch child {
+		case "paragraph", "heading", "quote", "code", "list", "image", "horizontalrule":
+			return true
+		case "table":
+			return parent == "root"
+		}
+	case "table":
+		return child == "tablerow"
+	case "tablerow":
+		return child == "tablecell"
+	case "list":
+		return child == "listitem"
+	case "code":
+		return child == "code-highlight" || child == "text" || child == "linebreak"
+	case "listitem", "paragraph", "heading", "quote", "link":
+		switch child {
+		case "text", "linebreak", "image":
+			return true
+		case "link":
+			return parent != "link"
+		case "list":
+			return parent == "listitem"
 		}
 	}
 	return false
