@@ -191,14 +191,15 @@ func SyncSnapshot(ctx context.Context, siteID string, rawSource []byte) (Migrati
 		return MigrationInventory{}, err
 	}
 	if _, err := db.Table("wp_migration_sites").WhereEq("id", siteID).Update(ctx, db.Values{
-		"source_kind":    snap.SourceKind,
-		"installation":   snap.Installation,
-		"prefix":         snap.Prefix,
-		"timezone":       snap.Timezone,
-		"status":         "synced_pending",
-		"inventory_json": string(invRaw),
-		"snapshot_json":  string(snapRaw),
-		"updated_at":     date.Now(ctx).UTC(),
+		"source_kind":      snap.SourceKind,
+		"installation":     snap.Installation,
+		"prefix":           snap.Prefix,
+		"timezone":         snap.Timezone,
+		"status":           "synced_pending",
+		"inventory_json":   string(invRaw),
+		"snapshot_json":    string(snapRaw),
+		"last_report_json": "",
+		"updated_at":       date.Now(ctx).UTC(),
 	}); err != nil {
 		return MigrationInventory{}, err
 	}

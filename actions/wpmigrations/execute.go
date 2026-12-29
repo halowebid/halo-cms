@@ -212,9 +212,10 @@ func SaveMapping(ctx context.Context, siteID string, mapping MigrationMapping) e
 		return err
 	}
 	_, err = db.Table("wp_migration_sites").WhereEq("id", siteID).Update(ctx, db.Values{
-		"mapping_json": string(encoded),
-		"status":       "mapped",
-		"updated_at":   date.Now(ctx).UTC(),
+		"mapping_json":     string(encoded),
+		"last_report_json": "",
+		"status":           "mapped",
+		"updated_at":       date.Now(ctx).UTC(),
 	})
 	return err
 }

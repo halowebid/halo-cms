@@ -149,6 +149,21 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 	if rerunDetail.LastReport.CreatedCount != 0 || rerunDetail.LastReport.SkippedCount != 4 {
 		t.Fatalf("expected idempotent rerun (0 created, 4 skipped), got %+v", rerunDetail.LastReport)
 	}
+
+	path := "/dashboard/migrations/wordpress/" + siteID
+	assertReportCleared := func(runCount int) {
+		t.Helper()
+		client.ActingAs(&admin).Get(path).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Where("detail", func(detail wpmigrations.SiteDetail) bool {
+				return detail.LastReport == nil && len(detail.Runs) == runCount
+			}).Etc()
+		})
+	}
+	client.ActingAs(&admin).Post(path+"/sync", url.Values{"sourceText": {string(snapshotBytes)}}).AssertRedirect(path)
+	assertReportCleared(len(rerunDetail.Runs))
+	client.ActingAs(&admin).Post(path+"/preview", nil).AssertRedirect(path)
+	client.ActingAs(&admin).Patch(path+"/mapping", url.Values{"mappingJson": {`{"types":[]}`}}).AssertRedirect(path)
+	assertReportCleared(len(rerunDetail.Runs) + 1)
 }
 
 func TestWordPressWXRGutenbergToLexicalMigration(t *testing.T) {
