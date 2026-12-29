@@ -20,6 +20,7 @@ export interface InverseRelation {
   sourceLabel: string
   sourcePlural: string
   cardinality: "one" | "many"
+  sourceCardinality: "one" | "many"
   options: { id: string; title: string }[]
   selectedIds: string[]
 }
@@ -80,6 +81,12 @@ export function InverseRelationForm({
   )
 
   const toggle = useEventCallback((id: string, checked: boolean) => {
+    if (checked && relation.cardinality === "one") {
+      setSelected([id])
+
+      return
+    }
+
     setSelected((previous) =>
       checked ? [...previous, id] : previous.filter((item) => item !== id),
     )
@@ -97,10 +104,11 @@ export function InverseRelationForm({
             }
           />
           <Text size="small" tone="muted">
-            Select {relation.sourcePlural} that link to this entry using{" "}
-            {relation.key}.
+            {relation.cardinality === "one"
+              ? `Choose up to one ${relation.sourceLabel}.`
+              : `Choose the ${relation.sourcePlural} that link to this entry.`}
           </Text>
-          {relation.cardinality === "one" && (
+          {relation.sourceCardinality === "one" && (
             <Text size="small" tone="muted">
               Each {relation.sourceLabel} can link to one entry through this
               field. Selecting one may replace its existing link.
