@@ -87,6 +87,11 @@ function cleanConstraints(
 
   if (next.cardinality) result.cardinality = next.cardinality
 
+  if (next.inverseKey !== undefined) result.inverseKey = next.inverseKey
+
+  if (next.inverseCardinality)
+    result.inverseCardinality = next.inverseCardinality
+
   if (next.mediaKinds && next.mediaKinds.length > 0)
     result.mediaKinds = next.mediaKinds
 
@@ -191,15 +196,17 @@ export function FieldConstraintSettings({
           <Label htmlFor={`unique-${localId}`}>Unique value</Label>
         </HStack>
       )}
-      <ScalarConstraintSection
-        localId={localId}
-        field={field}
-        constraints={constraints}
-        allFields={allFields}
-        availableTypes={availableTypes}
-        activeField={activeField}
-        onPatch={patchConstraints}
-      />
+      {field.kind !== "relation" && (
+        <ScalarConstraintSection
+          localId={localId}
+          field={field}
+          constraints={constraints}
+          allFields={allFields}
+          availableTypes={availableTypes}
+          activeField={activeField}
+          onPatch={patchConstraints}
+        />
+      )}
       <NestedConstraintSection
         localId={localId}
         field={field}

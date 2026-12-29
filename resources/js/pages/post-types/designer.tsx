@@ -23,6 +23,7 @@ import { useRef, useState } from "react"
 import type {
   Field,
   FieldKind,
+  FieldConstraints,
   JsonValue,
   MigrationReport,
   PostType,
@@ -65,6 +66,7 @@ import { tokens } from "@/styles/tokens.stylex"
 
 import { FieldConstraintSettings } from "./field-constraints"
 import { FieldKindSelect } from "./nested-constraints"
+import { RelationConstraints, relationPatterns } from "./structured-constraints"
 
 function suggestKey(label: string) {
   return label
@@ -289,6 +291,38 @@ export function PostTypeDesigner({
     moveField,
   } = useDesignerFields(initial, markDirty)
 
+  const [relationPattern, setRelationPattern] = useState<
+    (typeof relationPatterns)[number] | null
+  >(null)
+
+  const relationTypes = [...(availableTypes ?? [])]
+
+  if (key && !relationTypes.some((type) => type.key === key)) {
+    relationTypes.push({
+      key,
+      label: label || key,
+      plural: plural || label || key,
+    })
+  }
+
+  const openRelation = useEventCallback(() => {
+    setRelationPattern(null)
+    addRelation()
+  })
+
+  const openRelationPattern = useEventCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      const pattern = relationPatterns.find(
+        (item) => item.label === event.currentTarget.value,
+      )
+
+      if (!pattern) return
+
+      setRelationPattern(pattern)
+      addRelation()
+    },
+  )
+
   const base = "/dashboard/post-types"
 
   const changeLabel = useEventCallback(
@@ -425,12 +459,26 @@ export function PostTypeDesigner({
                     </Button>
                     <Button
                       variant="outline"
-                      onClick={addRelation}
+                      onClick={openRelation}
                       aria-haspopup="dialog"
                     >
                       <Link2Icon size={16} aria-hidden />
                       Add relation
                     </Button>
+                  </Box>
+                  <Box render={<div {...stylex.props(styles.tools)} />}>
+                    {relationPatterns.map((pattern) => (
+                      <Button
+                        key={pattern.label}
+                        variant="ghost"
+                        size="sm"
+                        value={pattern.label}
+                        onClick={openRelationPattern}
+                        aria-haspopup="dialog"
+                      >
+                        {pattern.label}
+                      </Button>
+                    ))}
                   </Box>
                   <Box
                     aria-live="polite"
@@ -472,7 +520,8 @@ export function PostTypeDesigner({
           <FieldEditor
             editing={editing}
             allFields={fields}
-            availableTypes={availableTypes}
+            availableTypes={relationTypes}
+            relationPattern={relationPattern}
             activeFields={activeFields}
             hasActiveType={hasActiveType}
             hasLocales={hasLocales}
@@ -966,10 +1015,13 @@ export function DesignerFieldRow({
   )
 }
 
+const emptyRelationConstraints: FieldConstraints = {}
+
 interface FieldEditorProps {
   editing: DesignerField | "new" | "relation"
   allFields: DesignerField[]
   availableTypes?: TypeOption[]
+  relationPattern?: (typeof relationPatterns)[number] | null
   activeFields: Map<string, Field>
   hasActiveType: boolean
   hasLocales: boolean
@@ -990,11 +1042,30 @@ export function FieldEditor(props: FieldEditorProps) {
   const [draft, setDraft] = useState(() => {
     if (editing === "new") return null
 
-    return editing === "relation" ? newField("relation") : editing
+    if (editing === "relation") {
+      const item = newField("relation")
+      const pattern = props.relationPattern ?? relationPatterns[0]
+      item.field.constraints = {
+        cardinality: pattern.cardinality,
+        inverseCardinality: pattern.inverseCardinality,
+        inverseKey: "",
+      }
+
+      return item
+    }
+
+    return editing
   })
 
   const choose = useEventCallback((kind: FieldKind) => {
     const item = newField(kind)
+
+    if (kind === "relation")
+      item.field.constraints = {
+        cardinality: "one",
+        inverseCardinality: "one",
+        inverseKey: "",
+      }
     setDraft(item)
     requestAnimationFrame(() =>
       document.getElementById(`field-label-${item.localId}`)?.focus(),
@@ -1064,6 +1135,10 @@ export function FieldSettings({
     setField((current) => ({ ...current, ...change }))
   })
 
+  const patchRelation = useEventCallback((patch: Partial<FieldConstraints>) => {
+    patchField({ constraints: { ...field.constraints, ...patch } })
+  })
+
   const changeLabel = useEventCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
       patchField({
@@ -1082,7 +1157,11 @@ export function FieldSettings({
     if (value !== null)
       patchField({
         kind: value,
-        constraints: undefined,
+        constraints:
+          value === "relation"
+            ? { cardinality: "one", inverseCardinality: "one", inverseKey: "" }
+            : undefined,
+        localized: value === "relation" ? undefined : field.localized,
         unique: undefined,
       })
   })
@@ -1144,30 +1223,39 @@ export function FieldSettings({
             />
             <Label htmlFor={`required-${localId}`}>Required</Label>
           </HStack>
-          {hasLocales && (
-            <HStack>
-              <Checkbox
-                id={`localized-${localId}`}
-                checked={Boolean(field.localized)}
-                disabled={locked}
-                onCheckedChange={changeLocalized}
-              />
-              <Label htmlFor={`localized-${localId}`}>
-                Translate per locale (unchecked shares one value across locales)
-              </Label>
-            </HStack>
+          {hasLocales &&
+            !(
+              field.kind === "relation" && field.constraints?.inverseCardinality
+            ) && (
+              <HStack>
+                <Checkbox
+                  id={`localized-${localId}`}
+                  checked={Boolean(field.localized)}
+                  disabled={locked}
+                  onCheckedChange={changeLocalized}
+                />
+                <Label htmlFor={`localized-${localId}`}>
+                  Translate per locale (unchecked shares one value across
+                  locales)
+                </Label>
+              </HStack>
+            )}
+          {field.kind === "relation" && (
+            <RelationConstraints
+              localId={localId}
+              field={field}
+              constraints={field.constraints ?? emptyRelationConstraints}
+              availableTypes={availableTypes}
+              locked={locked}
+              onPatch={patchRelation}
+            />
           )}
           <details
             open={
               isChoiceKind(field.kind) ||
-              [
-                "relation",
-                "group",
-                "repeater",
-                "flexible",
-                "computed",
-                "slug",
-              ].includes(field.kind)
+              ["group", "repeater", "flexible", "computed", "slug"].includes(
+                field.kind,
+              )
             }
           >
             <summary {...stylex.props(styles.summary)}>
@@ -1200,7 +1288,15 @@ export function FieldSettings({
       <DialogFooter>
         <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
         <Button
-          disabled={duplicateKey || !field.label.trim() || !field.key.trim()}
+          disabled={
+            duplicateKey ||
+            !field.label.trim() ||
+            !field.key.trim() ||
+            (field.kind === "relation" &&
+              (!field.constraints?.targetTypeKey?.trim() ||
+                (field.constraints.inverseCardinality !== undefined &&
+                  !field.constraints.inverseKey?.trim())))
+          }
           onClick={finish}
         >
           Finish

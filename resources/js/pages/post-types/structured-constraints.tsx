@@ -1,4 +1,4 @@
-import type { ChangeEvent } from "react"
+import type { ChangeEvent, MouseEvent } from "react"
 
 import * as stylex from "@stylexjs/stylex"
 import { nanoid } from "nanoid"
@@ -357,8 +357,36 @@ export function CardinalitySelect({
   )
 }
 
+export const relationPatterns = [
+  {
+    label: "One-to-one",
+    cardinality: "one",
+    inverseCardinality: "one",
+    example: "One profile has one account; one account has one profile.",
+  },
+  {
+    label: "One-to-many",
+    cardinality: "many",
+    inverseCardinality: "one",
+    example: "One author has many posts; each post has one author.",
+  },
+  {
+    label: "Many-to-one",
+    cardinality: "one",
+    inverseCardinality: "many",
+    example: "Each post has one author; one author has many posts.",
+  },
+  {
+    label: "Many-to-many",
+    cardinality: "many",
+    inverseCardinality: "many",
+    example: "One post has many tags; one tag has many posts.",
+  },
+] as const
+
 export function RelationConstraints({
   localId,
+  field,
   constraints,
   availableTypes,
   locked,
@@ -366,69 +394,138 @@ export function RelationConstraints({
 }: Props & { availableTypes?: TypeOption[]; locked: boolean }) {
   const types = availableTypes ?? []
   const cardinality = constraints.cardinality ?? "one"
+  const bidirectional = constraints.inverseCardinality !== undefined
 
   const changeTarget = useEventCallback((value: string | null) => {
-    onPatch({
-      targetTypeKey: value === null || value === "" ? undefined : value,
-    })
+    onPatch({ targetTypeKey: value ?? undefined })
   })
 
-  const changeTargetText = useEventCallback(
+  const changeInverseKey = useEventCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
-      onPatch({ targetTypeKey: event.target.value.trim() || undefined })
+      onPatch({ inverseKey: event.target.value })
+    },
+  )
+
+  const changePattern = useEventCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      const pattern = relationPatterns.find(
+        (item) => item.label === event.currentTarget.value,
+      )
+
+      if (!pattern) return
+
+      onPatch({
+        cardinality: pattern.cardinality,
+        inverseCardinality: pattern.inverseCardinality,
+        inverseKey: constraints.inverseKey ?? "",
+        minItems: undefined,
+        maxItems: undefined,
+      })
     },
   )
 
   const changeCardinality = useEventCallback((value: string | null) => {
-    if (value === "one" || value === "many") onPatch({ cardinality: value })
+    if (value === "one" || value === "many")
+      onPatch({ cardinality: value, minItems: undefined, maxItems: undefined })
   })
 
   return (
     <Stack>
-      <Box render={<div {...stylex.props(styles.grid)} />}>
+      {!field.localized && (
         <Stack>
-          <Label htmlFor={`rel-target-${localId}`}>Target post type</Label>
-          {types.length > 0 ? (
-            <Select
-              value={constraints.targetTypeKey ?? ""}
-              disabled={locked}
-              onValueChange={changeTarget}
-            >
-              <SelectTrigger id={`rel-target-${localId}`}>
-                <SelectValue>
-                  {types.find((item) => item.key === constraints.targetTypeKey)
-                    ?.plural ??
-                    constraints.targetTypeKey ??
-                    "Choose post type"}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                {types.map((item) => (
-                  <SelectItem key={item.key} value={item.key}>
-                    {item.plural} ({item.key})
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          ) : (
-            <Input
-              id={`rel-target-${localId}`}
-              value={constraints.targetTypeKey ?? ""}
-              placeholder="e.g. authors"
-              disabled={locked}
-              onChange={changeTargetText}
-            />
-          )}
+          <Text variant="label">Relationship pattern</Text>
+          <Text tone="muted" size="small">
+            Choose how entries connect in both directions.
+          </Text>
+          <Box render={<div {...stylex.props(styles.patterns)} />}>
+            {relationPatterns.map((pattern) => (
+              <Stack key={pattern.label}>
+                <Button
+                  variant={
+                    bidirectional &&
+                    cardinality === pattern.cardinality &&
+                    constraints.inverseCardinality ===
+                      pattern.inverseCardinality
+                      ? "default"
+                      : "outline"
+                  }
+                  disabled={locked}
+                  aria-pressed={
+                    bidirectional &&
+                    cardinality === pattern.cardinality &&
+                    constraints.inverseCardinality ===
+                      pattern.inverseCardinality
+                  }
+                  value={pattern.label}
+                  onClick={changePattern}
+                >
+                  {pattern.label}
+                </Button>
+                <Text tone="muted" size="small">
+                  {pattern.example}
+                </Text>
+              </Stack>
+            ))}
+          </Box>
         </Stack>
+      )}
+      {!bidirectional && (
+        <Text tone="muted" size="small">
+          This relation is unidirectional. Select a pattern to add a reverse
+          relation.
+        </Text>
+      )}
+      {!bidirectional && (
         <CardinalitySelect
           id={`rel-card-${localId}`}
-          label="Cardinality"
+          label="Targets per source"
           oneLabel="One entry"
           manyLabel="Many entries"
           value={cardinality}
           locked={locked}
           onChange={changeCardinality}
         />
+      )}
+      <Box render={<div {...stylex.props(styles.grid)} />}>
+        <Stack>
+          <Label htmlFor={`rel-target-${localId}`}>Target post type</Label>
+          <Select
+            value={constraints.targetTypeKey ?? ""}
+            disabled={locked}
+            onValueChange={changeTarget}
+          >
+            <SelectTrigger id={`rel-target-${localId}`}>
+              <SelectValue>
+                {types.find((item) => item.key === constraints.targetTypeKey)
+                  ?.plural ??
+                  constraints.targetTypeKey ??
+                  "Choose post type"}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              {types.map((item) => (
+                <SelectItem key={item.key} value={item.key}>
+                  {item.plural} ({item.key})
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        </Stack>
+        {bidirectional && (
+          <Stack>
+            <Label htmlFor={`rel-inverse-${localId}`}>Inverse field key</Label>
+            <Input
+              id={`rel-inverse-${localId}`}
+              value={constraints.inverseKey ?? ""}
+              placeholder="e.g. posts"
+              disabled={locked}
+              onChange={changeInverseKey}
+            />
+            <Text tone="muted" size="small">
+              Field name on the target post type.
+            </Text>
+          </Stack>
+        )}
       </Box>
       {cardinality === "many" && (
         <ItemBoundsInputs
@@ -557,6 +654,11 @@ const styles = stylex.create({
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 10rem), 1fr))",
     gap: `calc(${tokens["--spacing"]} * 3)`,
+  },
+  patterns: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 15rem), 1fr))",
+    gap: `calc(${tokens["--spacing"]} * 2)`,
   },
   optionRow: {
     display: "grid",

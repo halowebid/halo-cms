@@ -75,6 +75,8 @@ export interface FieldConstraints {
   maxDepth?: number
   targetTypeKey?: string
   cardinality?: "one" | "many"
+  inverseKey?: string
+  inverseCardinality?: "one" | "many"
   mediaKinds?: ("image" | "file")[]
   editorPreset?: "compact" | "article" | "page"
   allowAlpha?: boolean
