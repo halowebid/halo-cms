@@ -1,0 +1,538 @@
+package wpmigrations
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/halowebid/halo-cms/actions/entries"
+	"github.com/halowebid/halo-cms/models"
+	nanoid "github.com/matoous/go-nanoid/v2"
+	"go.laravel.com/numeric"
+)
+
+type FieldMappingRule struct {
+	SourcePath         string `json:"sourcePath"`
+	DestinationFieldID string `json:"destinationFieldId"`
+	Transform          string `json:"transform"`
+	TableName          string `json:"tableName,omitempty"`
+	JoinColumn         string `json:"joinColumn,omitempty"`
+}
+
+type TypeMappingRule struct {
+	SourcePostType  string             `json:"sourcePostType"`
+	TargetTypeID    string             `json:"targetTypeId"`
+	IncludeStatuses []string           `json:"includeStatuses"`
+	Fields          []FieldMappingRule `json:"fields"`
+}
+
+type MigrationMapping struct {
+	Types []TypeMappingRule `json:"types"`
+}
+
+type PreviewRecord struct {
+	SourceID         string   `json:"sourceId"`
+	SourceType       string   `json:"sourceType"`
+	Locale           string   `json:"locale"`
+	Title            string   `json:"title"`
+	TargetTypeKey    string   `json:"targetTypeKey"`
+	Action           string   `json:"action"` // create | update | skip | error
+	MappedFieldCount int      `json:"mappedFieldCount"`
+	Diagnostics      []string `json:"diagnostics"`
+}
+
+type MigrationReport struct {
+	Mode         string          `json:"mode"`
+	TotalRecords int             `json:"totalRecords"`
+	CreatedCount int             `json:"createdCount"`
+	UpdatedCount int             `json:"updatedCount"`
+	SkippedCount int             `json:"skippedCount"`
+	ErrorCount   int             `json:"errorCount"`
+	Records      []PreviewRecord `json:"records"`
+}
+
+var nonSlugCharsRe = regexp.MustCompile(`[^a-z0-9]+`)
+
+func slugifyText(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	s = nonSlugCharsRe.ReplaceAllString(s, "-")
+	s = strings.Trim(s, "-")
+	if len(s) > 200 {
+		s = s[:200]
+	}
+	return s
+}
+
+func normalizeKeyForMatch(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	s = strings.TrimSuffix(s, "ies")
+	s = strings.TrimSuffix(s, "s")
+	return s
+}
+
+func AutoMatchMapping(inv MigrationInventory, targets []models.PostType) MigrationMapping {
+	mapping := MigrationMapping{Types: []TypeMappingRule{}}
+	activeTargets := make([]models.PostType, 0, len(targets))
+	for _, pt := range targets {
+		if pt.ActiveID != "" {
+			activeTargets = append(activeTargets, pt)
+		}
+	}
+
+	for _, src := range inv.PostTypes {
+		matched := findMatchingPostType(src.PostType, activeTargets)
+		rule := TypeMappingRule{
+			SourcePostType:  src.PostType,
+			IncludeStatuses: []string{"publish", "draft"},
+			Fields:          []FieldMappingRule{},
+		}
+		if matched != nil {
+			rule.TargetTypeID = matched.ID
+			rule.Fields = autoMatchFields(src, inv.CustomTables, *matched)
+		}
+		mapping.Types = append(mapping.Types, rule)
+	}
+	return mapping
+}
+
+func findMatchingPostType(sourceType string, targets []models.PostType) *models.PostType {
+	srcNorm := normalizeKeyForMatch(sourceType)
+	for i := range targets {
+		pt := &targets[i]
+		if pt.Key == sourceType || normalizeKeyForMatch(pt.Key) == srcNorm || normalizeKeyForMatch(pt.Label) == srcNorm {
+			return pt
+		}
+		if sourceType == "post" && (pt.Key == "blog_posts" || pt.Key == "articles" || pt.Key == "posts") {
+			return pt
+		}
+	}
+	return nil
+}
+
+func defaultTransformForField(kind string) string {
+	switch kind {
+	case "richtext":
+		return "gutenberg_to_lexical"
+	case "slug":
+		return "slugify"
+	case "boolean":
+		return "boolean"
+	case "integer":
+		return "integer"
+	case "decimal":
+		return "decimal"
+	case "repeater":
+		return "acf_repeater"
+	case "relation":
+		return "relation_lookup"
+	default:
+		return "copy"
+	}
+}
+
+func autoMatchFields(src InventoryPostType, tables []InventoryTable, target models.PostType) []FieldMappingRule {
+	metaSet := map[string]bool{}
+	for _, k := range src.MetaKeys {
+		metaSet[k] = true
+	}
+	rules := []FieldMappingRule{}
+	for _, field := range target.Fields {
+		if field.Kind == "computed" {
+			continue
+		}
+		if metaSet[field.Key] {
+			rules = append(rules, FieldMappingRule{
+				SourcePath:         "meta." + field.Key,
+				DestinationFieldID: field.ID,
+				Transform:          defaultTransformForField(field.Kind),
+			})
+			continue
+		}
+		switch field.Key {
+		case "title", "name", "question":
+			rules = append(rules, FieldMappingRule{
+				SourcePath:         "post.title",
+				DestinationFieldID: field.ID,
+				Transform:          "copy",
+			})
+		case "slug":
+			rules = append(rules, FieldMappingRule{
+				SourcePath:         "post.slug",
+				DestinationFieldID: field.ID,
+				Transform:          "slugify",
+			})
+		case "body", "content", "description", "answer":
+			rules = append(rules, FieldMappingRule{
+				SourcePath:         "post.content",
+				DestinationFieldID: field.ID,
+				Transform:          defaultTransformForField(field.Kind),
+			})
+		case "excerpt", "summary":
+			rules = append(rules, FieldMappingRule{
+				SourcePath:         "post.excerpt",
+				DestinationFieldID: field.ID,
+				Transform:          "copy",
+			})
+		default:
+			if field.Kind == "repeater" {
+				if tbl, joinCol := findCustomTableForField(src.PostType, field.Key, tables); tbl != "" {
+					rules = append(rules, FieldMappingRule{
+						SourcePath:         "table." + tbl,
+						DestinationFieldID: field.ID,
+						Transform:          "custom_table_join",
+						TableName:          tbl,
+						JoinColumn:         joinCol,
+					})
+				}
+			}
+		}
+	}
+	return rules
+}
+
+func findCustomTableForField(sourceType, fieldKey string, tables []InventoryTable) (string, string) {
+	fk := sourceType + "_id"
+	for _, tbl := range tables {
+		if !slices.Contains(tbl.Columns, fk) {
+			continue
+		}
+		if strings.HasSuffix(tbl.Name, "_"+fieldKey) || tbl.Name == fieldKey {
+			return tbl.Name, fk
+		}
+	}
+	return "", ""
+}
+
+type transformedPost struct {
+	Values       map[string]json.RawMessage
+	RelationRefs map[string][]string // fieldID -> []sourcePostID
+	Diagnostics  []string
+	FatalError   bool
+	Hash         string
+}
+
+func transformPost(
+	snap NormalizedSnapshot,
+	post NormalizedPost,
+	rule TypeMappingRule,
+	target models.PostType,
+	mediaByURL map[string]string,
+) transformedPost {
+	fieldByID := make(map[string]models.Field, len(target.Fields))
+	for _, f := range target.Fields {
+		fieldByID[f.ID] = f
+	}
+	out := transformedPost{
+		Values:       map[string]json.RawMessage{},
+		RelationRefs: map[string][]string{},
+		Diagnostics:  []string{},
+	}
+
+	for _, fr := range rule.Fields {
+		field, ok := fieldByID[fr.DestinationFieldID]
+		if !ok || fr.SourcePath == "" {
+			continue
+		}
+		switch fr.Transform {
+		case "acf_repeater":
+			prefix := strings.TrimPrefix(fr.SourcePath, "meta.")
+			rows, diags := reconstructACFRepeater(post.Meta, prefix, field.Fields)
+			out.Diagnostics = append(out.Diagnostics, diags...)
+			encoded, _ := json.Marshal(rows)
+			out.Values[field.ID] = encoded
+		case "custom_table_join":
+			rows := joinCustomTableRows(snap.CustomTables[fr.TableName], fr.JoinColumn, post.ID, field.Fields)
+			encoded, _ := json.Marshal(rows)
+			out.Values[field.ID] = encoded
+		case "relation_lookup":
+			raw, present := readSourcePath(post, fr.SourcePath)
+			if !present {
+				continue
+			}
+			ids := extractSourceIDList(raw)
+			if len(ids) > 0 {
+				out.RelationRefs[field.ID] = ids
+			}
+		default:
+			raw, present := readSourcePath(post, fr.SourcePath)
+			if !present {
+				continue
+			}
+			encoded, diags, fatal := applyScalarTransform(fr.Transform, field, raw, mediaByURL)
+			out.Diagnostics = append(out.Diagnostics, diags...)
+			if fatal {
+				out.FatalError = true
+				continue
+			}
+			if len(encoded) > 0 {
+				out.Values[field.ID] = encoded
+			}
+		}
+	}
+
+	hashInput, _ := json.Marshal(struct {
+		Values       map[string]json.RawMessage
+		RelationRefs map[string][]string
+	}{out.Values, out.RelationRefs})
+	sum := sha256.Sum256(hashInput)
+	out.Hash = hex.EncodeToString(sum[:])
+	return out
+}
+
+func readSourcePath(post NormalizedPost, path string) (any, bool) {
+	switch path {
+	case "post.title":
+		return post.Title, post.Title != ""
+	case "post.slug":
+		if post.Slug != "" {
+			return post.Slug, true
+		}
+		return post.Title, post.Title != ""
+	case "post.content":
+		return post.Content, strings.TrimSpace(post.Content) != ""
+	case "post.excerpt":
+		return post.Excerpt, strings.TrimSpace(post.Excerpt) != ""
+	case "post.author":
+		return post.Author, post.Author != ""
+	case "post.published_at":
+		return post.PublishedAt, post.PublishedAt != ""
+	default:
+		if strings.HasPrefix(path, "meta.") {
+			key := strings.TrimPrefix(path, "meta.")
+			v, ok := post.Meta[key]
+			return v, ok
+		}
+		return nil, false
+	}
+}
+
+func applyScalarTransform(transform string, field models.Field, raw any, mediaByURL map[string]string) (json.RawMessage, []string, bool) {
+	strVal := strings.TrimSpace(stringifyID(raw))
+	if s, ok := raw.(string); ok {
+		strVal = s
+	}
+	switch transform {
+	case "gutenberg_to_lexical":
+		converted := entries.ConvertGutenbergToLexical(strVal, mediaByURL)
+		diags := make([]string, 0, len(converted.Diagnostics))
+		for _, d := range converted.Diagnostics {
+			diags = append(diags, fmt.Sprintf("%s (%s): %s", field.Key, d.BlockName, d.Reason))
+		}
+		encoded, _ := json.Marshal(converted.Document)
+		return encoded, diags, false
+	case "slugify":
+		slug := slugifyText(strVal)
+		if slug == "" {
+			return nil, []string{fmt.Sprintf("%s: could not generate slug from empty value", field.Key)}, true
+		}
+		encoded, _ := json.Marshal(slug)
+		return encoded, nil, false
+	case "boolean":
+		b, ok := parseStrictBool(raw)
+		if !ok {
+			return nil, []string{fmt.Sprintf("%s: unsupported boolean token %q", field.Key, strVal)}, true
+		}
+		encoded, _ := json.Marshal(b)
+		return encoded, nil, false
+	case "integer":
+		n, err := strconv.ParseInt(strings.TrimSpace(strVal), 10, 64)
+		if err != nil {
+			return nil, []string{fmt.Sprintf("%s: %q is not a valid integer", field.Key, strVal)}, true
+		}
+		encoded, _ := json.Marshal(n)
+		return encoded, nil, false
+	case "decimal":
+		d, err := numeric.Parse(strings.TrimSpace(strVal))
+		if err != nil {
+			return nil, []string{fmt.Sprintf("%s: %q is not a valid decimal", field.Key, strVal)}, true
+		}
+		encoded, _ := json.Marshal(d.String())
+		return encoded, nil, false
+	default:
+		encoded, _ := json.Marshal(strVal)
+		return encoded, nil, false
+	}
+}
+
+func parseStrictBool(raw any) (bool, bool) {
+	switch v := raw.(type) {
+	case bool:
+		return v, true
+	case int:
+		return v == 1, v == 0 || v == 1
+	case int64:
+		return v == 1, v == 0 || v == 1
+	case float64:
+		return v == 1, v == 0 || v == 1
+	case string:
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "1", "true", "yes":
+			return true, true
+		case "0", "false", "no":
+			return false, true
+		default:
+			return false, false
+		}
+	default:
+		return false, false
+	}
+}
+
+func extractSourceIDList(raw any) []string {
+	switch v := raw.(type) {
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			if id := stringifyID(item); id != "" {
+				out = append(out, id)
+			}
+		}
+		return out
+	default:
+		if id := stringifyID(raw); id != "" {
+			return []string{id}
+		}
+		return nil
+	}
+}
+
+type mappedRepeaterRow struct {
+	ID     string                     `json:"id"`
+	Values map[string]json.RawMessage `json:"values"`
+}
+
+func reconstructACFRepeater(meta map[string]any, prefix string, subfields []models.Field) ([]mappedRepeaterRow, []string) {
+	countRaw, ok := meta[prefix]
+	if !ok {
+		return []mappedRepeaterRow{}, nil
+	}
+	count, err := strconv.Atoi(strings.TrimSpace(stringifyID(countRaw)))
+	if err != nil || count < 0 || count > 500 {
+		return []mappedRepeaterRow{}, []string{fmt.Sprintf("%s: invalid ACF repeater row count %q", prefix, stringifyID(countRaw))}
+	}
+	rows := make([]mappedRepeaterRow, 0, count)
+	for i := 0; i < count; i++ {
+		rowID, _ := nanoid.New()
+		vals := map[string]json.RawMessage{}
+		rowPrefix := fmt.Sprintf("%s_%d_", prefix, i)
+		for _, sf := range subfields {
+			if rawVal, exists := meta[rowPrefix+sf.Key]; exists {
+				if encoded, _, fatal := applyScalarTransform(defaultTransformForField(sf.Kind), sf, rawVal, nil); !fatal && len(encoded) > 0 {
+					vals[sf.ID] = encoded
+				}
+			}
+		}
+		rows = append(rows, mappedRepeaterRow{ID: rowID, Values: vals})
+	}
+	return rows, nil
+}
+
+func joinCustomTableRows(tableRows []map[string]any, joinCol, postID string, subfields []models.Field) []mappedRepeaterRow {
+	rows := []mappedRepeaterRow{}
+	for _, tr := range tableRows {
+		if stringifyID(tr[joinCol]) != postID {
+			continue
+		}
+		rowID, _ := nanoid.New()
+		vals := map[string]json.RawMessage{}
+		for _, sf := range subfields {
+			if rawVal, exists := tr[sf.Key]; exists {
+				if encoded, _, fatal := applyScalarTransform(defaultTransformForField(sf.Kind), sf, rawVal, nil); !fatal && len(encoded) > 0 {
+					vals[sf.ID] = encoded
+				}
+			}
+		}
+		rows = append(rows, mappedRepeaterRow{ID: rowID, Values: vals})
+	}
+	return rows
+}
+
+func PreviewMapping(
+	snap NormalizedSnapshot,
+	mapping MigrationMapping,
+	targetsByID map[string]models.PostType,
+	existingHashes map[string]string,
+	mediaByURL map[string]string,
+) MigrationReport {
+	report := MigrationReport{
+		Mode:    "dry_run",
+		Records: []PreviewRecord{},
+	}
+	postIndex := map[string]bool{}
+	for _, p := range snap.Posts {
+		postIndex[p.ID] = true
+	}
+
+	for _, rule := range mapping.Types {
+		if rule.TargetTypeID == "" {
+			continue
+		}
+		target, ok := targetsByID[rule.TargetTypeID]
+		if !ok || target.ActiveID == "" {
+			continue
+		}
+		for _, post := range snap.Posts {
+			if post.Type != rule.SourcePostType {
+				continue
+			}
+			if len(rule.IncludeStatuses) > 0 && !slices.Contains(rule.IncludeStatuses, post.Status) {
+				report.TotalRecords++
+				report.SkippedCount++
+				report.Records = append(report.Records, PreviewRecord{
+					SourceID:      post.ID,
+					SourceType:    post.Type,
+					Locale:        post.Locale,
+					Title:         post.Title,
+					TargetTypeKey: target.Key,
+					Action:        "skip",
+					Diagnostics:   []string{"Excluded by status filter (" + post.Status + ")."},
+				})
+				continue
+			}
+			report.TotalRecords++
+			transformed := transformPost(snap, post, rule, target, mediaByURL)
+			for _, refIDs := range transformed.RelationRefs {
+				for _, rid := range refIDs {
+					if !postIndex[rid] {
+						transformed.Diagnostics = append(transformed.Diagnostics, "Referenced WordPress post ID "+rid+" is not present in snapshot.")
+					}
+				}
+			}
+			recKey := post.Type + ":" + post.ID + ":" + post.Locale
+			action := "create"
+			if prevHash, exists := existingHashes[recKey]; exists {
+				if prevHash == transformed.Hash {
+					action = "skip"
+				} else {
+					action = "update"
+				}
+			}
+			if transformed.FatalError {
+				action = "error"
+				report.ErrorCount++
+			} else if action == "create" {
+				report.CreatedCount++
+			} else if action == "update" {
+				report.UpdatedCount++
+			} else {
+				report.SkippedCount++
+			}
+			report.Records = append(report.Records, PreviewRecord{
+				SourceID:         post.ID,
+				SourceType:       post.Type,
+				Locale:           post.Locale,
+				Title:            post.Title,
+				TargetTypeKey:    target.Key,
+				Action:           action,
+				MappedFieldCount: len(transformed.Values) + len(transformed.RelationRefs),
+				Diagnostics:      transformed.Diagnostics,
+			})
+		}
+	}
+	return report
+}

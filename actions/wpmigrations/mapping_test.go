@@ -1,0 +1,80 @@
+package wpmigrations
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/halowebid/halo-cms/models"
+)
+
+func TestAutoMatchAndPreviewWorkedPropertyMigration(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "tests", "fixtures", "wordpress", "snapshot.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := ParseSource(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv := BuildInventory(snap)
+
+	propertyType := models.PostType{
+		ID:       "typeProp0000000000001",
+		Key:      "properties",
+		Label:    "Property",
+		Plural:   "Properties",
+		ActiveID: "revProp00000000000001",
+		Fields: []models.Field{
+			{ID: "f_title", Key: "title", Label: "Title", Kind: "text", Required: true},
+			{ID: "f_slug", Key: "slug", Label: "Slug", Kind: "slug", Required: true},
+			{ID: "f_price", Key: "price", Label: "Price", Kind: "decimal"},
+			{ID: "f_avail", Key: "available", Label: "Available", Kind: "boolean"},
+			{ID: "f_rooms", Key: "rooms", Label: "Rooms", Kind: "repeater", Fields: []models.Field{
+				{ID: "sf_name", Key: "name", Label: "Room name", Kind: "text"},
+			}},
+			{ID: "f_viewings", Key: "viewings", Label: "Viewings", Kind: "repeater", Fields: []models.Field{
+				{ID: "sf_key", Key: "key", Label: "Key", Kind: "text"},
+			}},
+			{ID: "f_related", Key: "related_properties", Label: "Related", Kind: "relation", Constraints: &models.Constraints{TargetTypeKey: "properties", Cardinality: "many"}},
+		},
+	}
+
+	mapping := AutoMatchMapping(inv, []models.PostType{propertyType})
+	if len(mapping.Types) != 1 || mapping.Types[0].TargetTypeID != propertyType.ID {
+		t.Fatalf("expected auto-matched property type, got %+v", mapping)
+	}
+
+	report := PreviewMapping(snap, mapping, map[string]models.PostType{propertyType.ID: propertyType}, map[string]string{}, nil)
+	if report.TotalRecords != 4 || report.CreatedCount != 4 || report.ErrorCount != 0 {
+		t.Fatalf("unexpected dry-run report: %+v", report)
+	}
+
+	// Verify exact transformation of worked property 421:
+	// price="125000.50", available=false (not skipped!), 2 ACF rooms, 2 joined viewings, 2 related_properties.
+	post421 := snap.Posts[0]
+	transformed := transformPost(snap, post421, mapping.Types[0], propertyType, nil)
+	if transformed.FatalError {
+		t.Fatalf("unexpected fatal error: %+v", transformed.Diagnostics)
+	}
+	var avail bool
+	if err := json.Unmarshal(transformed.Values["f_avail"], &avail); err != nil || avail != false {
+		t.Fatalf("expected available=false preserved, got %s", string(transformed.Values["f_avail"]))
+	}
+	var price string
+	if err := json.Unmarshal(transformed.Values["f_price"], &price); err != nil || price != "125000.5" && price != "125000.50" {
+		t.Fatalf("expected exact decimal price, got %s", string(transformed.Values["f_price"]))
+	}
+	var rooms []mappedRepeaterRow
+	if err := json.Unmarshal(transformed.Values["f_rooms"], &rooms); err != nil || len(rooms) != 2 {
+		t.Fatalf("expected 2 ACF repeater rooms, got %s", string(transformed.Values["f_rooms"]))
+	}
+	var viewings []mappedRepeaterRow
+	if err := json.Unmarshal(transformed.Values["f_viewings"], &viewings); err != nil || len(viewings) != 2 {
+		t.Fatalf("expected 2 joined custom-table viewings, got %s", string(transformed.Values["f_viewings"]))
+	}
+	if len(transformed.RelationRefs["f_related"]) != 2 {
+		t.Fatalf("expected 2 related property source IDs, got %+v", transformed.RelationRefs["f_related"])
+	}
+}
