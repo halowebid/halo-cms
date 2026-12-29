@@ -7,6 +7,7 @@ import { useState } from "react"
 import type {
   FieldMappingRule,
   InventoryPostType,
+  InventoryTable,
   MigrationInventory,
   MigrationMapping,
   PostType,
@@ -99,6 +100,7 @@ export function VisualFieldMapper({
               <TypeMappingCard
                 key={rule.sourcePostType}
                 inventoryType={invByType.get(rule.sourcePostType)}
+                tables={inventory.customTables}
                 onUpdate={updateTypeRule}
                 postTypes={postTypes}
                 rule={rule}
@@ -119,11 +121,13 @@ export function VisualFieldMapper({
 export function TypeMappingCard({
   rule,
   inventoryType,
+  tables,
   postTypes,
   onUpdate,
 }: {
   rule: TypeMappingRule
   inventoryType?: InventoryPostType
+  tables: InventoryTable[]
   postTypes: PostType[]
   onUpdate: (sourcePostType: string, nextRule: TypeMappingRule) => void
 }) {
@@ -216,6 +220,7 @@ export function TypeMappingCard({
                 key={`${fr.destinationFieldId}:${fr.sourcePath}:${fr.transform}`}
                 index={index}
                 inventoryType={inventoryType}
+                tables={tables}
                 onRemove={removeFieldRule}
                 onUpdate={updateFieldRule}
                 rule={fr}
@@ -246,6 +251,7 @@ export function FieldMappingRow({
   rule,
   targetType,
   inventoryType,
+  tables,
   onUpdate,
   onRemove,
 }: {
@@ -254,6 +260,7 @@ export function FieldMappingRow({
   rule: FieldMappingRule
   targetType: PostType
   inventoryType?: InventoryPostType
+  tables: InventoryTable[]
   onUpdate: (index: number, nextField: FieldMappingRule) => void
   onRemove: (index: number) => void
 }) {
@@ -272,6 +279,8 @@ export function FieldMappingRow({
     "post.slug",
     "post.content",
     "post.excerpt",
+    "post.author",
+    "post.published_at",
     ...(inventoryType?.metaKeys.map((key) => `meta.${key}`) ?? []),
   ]
 
@@ -281,8 +290,43 @@ export function FieldMappingRow({
     },
   )
 
+  const changeTable = useEventCallback((name: string | null) => {
+    onUpdate(index, {
+      ...rule,
+      tableName: name ?? "",
+      sourcePath: `table.${name ?? ""}`,
+      joinColumn: "",
+    })
+  })
+
+  const changeColumn = useEventCallback((column: string | null) => {
+    onUpdate(index, { ...rule, joinColumn: column ?? "" })
+  })
+
   const changeTransform = useEventCallback((value: string | null) => {
-    onUpdate(index, { ...rule, transform: value ?? "" })
+    const firstTable = tables[0]
+
+    if (value === "custom_table_join") {
+      onUpdate(index, {
+        ...rule,
+        transform: value,
+        sourcePath: firstTable ? `table.${firstTable.name}` : "",
+        tableName: firstTable?.name,
+        joinColumn:
+          firstTable?.columns.find(
+            (column) => column === `${sourcePostType}_id`,
+          ) ?? "",
+      })
+
+      return
+    }
+
+    onUpdate(index, {
+      destinationFieldId: rule.destinationFieldId,
+      sourcePath:
+        rule.transform === "custom_table_join" ? "post.title" : rule.sourcePath,
+      transform: value ?? "",
+    })
   })
 
   const changeDestination = useEventCallback((value: string | null) => {
@@ -293,19 +337,53 @@ export function FieldMappingRow({
 
   return (
     <Box render={<div {...stylex.props(styles.ruleRow)} />}>
-      <Input
-        aria-label={`Source path ${index + 1}`}
-        list={listId}
-        value={rule.sourcePath}
-        onChange={changeSource}
-      />
-      <datalist id={listId}>
-        {sourceSuggestions.map((path) => (
-          <option key={path} value={path}>
-            {path}
-          </option>
-        ))}
-      </datalist>
+      {rule.transform === "custom_table_join" ? (
+        <Stack>
+          <Select value={rule.tableName ?? ""} onValueChange={changeTable}>
+            <SelectTrigger aria-label={`Source table ${index + 1}`}>
+              <SelectValue placeholder="Choose table" />
+            </SelectTrigger>
+            <SelectPopup>
+              {tables.map((table) => (
+                <SelectItem key={table.name} value={table.name}>
+                  {table.name}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          <Select value={rule.joinColumn ?? ""} onValueChange={changeColumn}>
+            <SelectTrigger aria-label={`Column matching post ID ${index + 1}`}>
+              <SelectValue placeholder="Choose post ID column" />
+            </SelectTrigger>
+            <SelectPopup>
+              {tables
+                .find((table) => table.name === rule.tableName)
+                ?.columns.map((column) => (
+                  <SelectItem key={column} value={column}>
+                    {column}
+                  </SelectItem>
+                ))}
+            </SelectPopup>
+          </Select>
+        </Stack>
+      ) : (
+        <>
+          {" "}
+          <Input
+            aria-label={`Source path ${index + 1}`}
+            list={listId}
+            value={rule.sourcePath}
+            onChange={changeSource}
+          />
+          <datalist id={listId}>
+            {sourceSuggestions.map((path) => (
+              <option key={path} value={path}>
+                {path}
+              </option>
+            ))}
+          </datalist>
+        </>
+      )}
       <Select
         items={transformOptions}
         value={rule.transform}
