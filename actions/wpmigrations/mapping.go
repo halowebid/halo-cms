@@ -12,7 +12,6 @@ import (
 
 	"github.com/halowebid/halo-cms/actions/entries"
 	"github.com/halowebid/halo-cms/models"
-	nanoid "github.com/matoous/go-nanoid/v2"
 	"go.laravel.com/numeric"
 )
 
@@ -241,12 +240,12 @@ func transformPost(
 		switch fr.Transform {
 		case "acf_repeater":
 			prefix := strings.TrimPrefix(fr.SourcePath, "meta.")
-			rows, diags := reconstructACFRepeater(post.Meta, prefix, field.Fields)
+			rows, diags := reconstructACFRepeater(post.ID, post.Meta, prefix, field.Fields)
 			out.Diagnostics = append(out.Diagnostics, diags...)
 			encoded, _ := json.Marshal(rows)
 			out.Values[field.ID] = encoded
 		case "custom_table_join":
-			rows := joinCustomTableRows(snap.CustomTables[fr.TableName], fr.JoinColumn, post.ID, field.Fields)
+			rows := joinCustomTableRows(fr.TableName, snap.CustomTables[fr.TableName], fr.JoinColumn, post.ID, field.Fields)
 			encoded, _ := json.Marshal(rows)
 			out.Values[field.ID] = encoded
 		case "relation_lookup":
@@ -406,7 +405,12 @@ type mappedRepeaterRow struct {
 	Values map[string]json.RawMessage `json:"values"`
 }
 
-func reconstructACFRepeater(meta map[string]any, prefix string, subfields []models.Field) ([]mappedRepeaterRow, []string) {
+func stableRowID(parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(sum[:])[:21]
+}
+
+func reconstructACFRepeater(postID string, meta map[string]any, prefix string, subfields []models.Field) ([]mappedRepeaterRow, []string) {
 	countRaw, ok := meta[prefix]
 	if !ok {
 		return []mappedRepeaterRow{}, nil
@@ -417,7 +421,7 @@ func reconstructACFRepeater(meta map[string]any, prefix string, subfields []mode
 	}
 	rows := make([]mappedRepeaterRow, 0, count)
 	for i := 0; i < count; i++ {
-		rowID, _ := nanoid.New()
+		rowID := stableRowID("acf", postID, prefix, strconv.Itoa(i))
 		vals := map[string]json.RawMessage{}
 		rowPrefix := fmt.Sprintf("%s_%d_", prefix, i)
 		for _, sf := range subfields {
@@ -432,13 +436,20 @@ func reconstructACFRepeater(meta map[string]any, prefix string, subfields []mode
 	return rows, nil
 }
 
-func joinCustomTableRows(tableRows []map[string]any, joinCol, postID string, subfields []models.Field) []mappedRepeaterRow {
+func joinCustomTableRows(tableName string, tableRows []map[string]any, joinCol, postID string, subfields []models.Field) []mappedRepeaterRow {
 	rows := []mappedRepeaterRow{}
-	for _, tr := range tableRows {
+	for idx, tr := range tableRows {
 		if stringifyID(tr[joinCol]) != postID {
 			continue
 		}
-		rowID, _ := nanoid.New()
+		rowKey := stringifyID(tr["key"])
+		if rowKey == "" {
+			rowKey = stringifyID(tr["id"])
+		}
+		if rowKey == "" {
+			rowKey = strconv.Itoa(idx)
+		}
+		rowID := stableRowID("table", tableName, postID, rowKey)
 		vals := map[string]json.RawMessage{}
 		for _, sf := range subfields {
 			if rawVal, exists := tr[sf.Key]; exists {

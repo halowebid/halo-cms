@@ -1,0 +1,210 @@
+package feature_test
+
+import (
+	"encoding/json"
+	"net/url"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/halowebid/halo-cms/actions/entries"
+	"github.com/halowebid/halo-cms/actions/wpmigrations"
+	"github.com/halowebid/halo-cms/models"
+	"github.com/halowebid/halo-cms/tests"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
+	"go.laravel.com/webtest"
+)
+
+func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testing.T) {
+	const password = "sufficiently long password"
+	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}))
+	client.Post("/setup", url.Values{
+		"setup_token": {setupToken}, "mode": {"on"}, "name": {"CMS Admin"}, "email": {"admin@example.com"},
+		"password": {password}, "password_confirmation": {password},
+		"site_name": {"Migration Studio"}, "site_language": {"en"}, "site_timezone": {"UTC"},
+	}).AssertRedirect("/setup/complete")
+
+	admin, _ := model.Query[models.User]().WhereEq("email", "admin@example.com").First(client.Context())
+
+	// Create localized Property destination post type matching the worked WordPress fixture.
+	fieldsJSON, _ := json.Marshal([]models.Field{
+		{Key: "title", Label: "Title", Kind: "text", Required: true, Localized: true},
+		{Key: "slug", Label: "Slug", Kind: "slug", Required: true, Localized: true},
+		{Key: "price", Label: "Price", Kind: "decimal"},
+		{Key: "available", Label: "Available", Kind: "boolean"},
+		{Key: "rooms", Label: "Rooms", Kind: "repeater", Fields: []models.Field{
+			{Key: "name", Label: "Room name", Kind: "text"},
+		}},
+		{Key: "viewings", Label: "Viewings", Kind: "repeater", Fields: []models.Field{
+			{Key: "key", Label: "Viewing key", Kind: "text"},
+		}},
+		{Key: "related_properties", Label: "Related properties", Kind: "relation", Constraints: &models.Constraints{TargetTypeKey: "properties", Cardinality: "many"}},
+	})
+	client.ActingAs(&admin).Post(postTypesPath, url.Values{
+		"label": {"Property"}, "plural": {"Properties"}, "key": {"properties"}, "kind": {"collection"},
+		"localesJson": {`["en","fr"]`}, "defaultLocale": {"en"}, "fieldsJson": {string(fieldsJSON)},
+	}).AssertValid()
+
+	var propType models.PostType
+	client.ActingAs(&admin).Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { propType = value; return value.ID != "" }).Etc()
+	})
+	client.ActingAs(&admin).Post(postTypesPath+"/"+propType.ID+"/activations", url.Values{
+		"candidateId": {propType.CandidateID}, "activeId": {""},
+	}).AssertValid()
+
+	// Upload the repository's synthetic WordPress snapshot fixture.
+	snapshotBytes, err := os.ReadFile(filepath.Join("..", "fixtures", "wordpress", "snapshot.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.ActingAs(&admin).Upload("/dashboard/migrations/wordpress", url.Values{
+		"name": {"North Site 7"},
+	}, webtest.File{
+		Field:   "file",
+		Name:    "snapshot.json",
+		Content: snapshotBytes,
+	}).AssertValid()
+
+	var sites []models.WPMigrationSite
+	client.ActingAs(&admin).Get("/dashboard/migrations/wordpress").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("sites", func(value []models.WPMigrationSite) bool { sites = value; return len(value) == 1 }).Etc()
+	})
+	siteID := sites[0].ID
+
+	// Dry-run preview reports 4 records to create and creates 0 CMS entries.
+	client.ActingAs(&admin).Post("/dashboard/migrations/wordpress/"+siteID+"/preview", nil).AssertRedirect("/dashboard/migrations/wordpress/" + siteID)
+	var previewDetail wpmigrations.SiteDetail
+	client.ActingAs(&admin).Get("/dashboard/migrations/wordpress/" + siteID).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("detail", func(value wpmigrations.SiteDetail) bool { previewDetail = value; return value.LastReport != nil }).Etc()
+	})
+	if previewDetail.LastReport.Mode != "dry_run" || previewDetail.LastReport.CreatedCount != 4 || previewDetail.LastReport.ErrorCount != 0 {
+		t.Fatalf("unexpected dry-run report: %+v", previewDetail.LastReport)
+	}
+	client.ActingAs(&admin).Get("/dashboard/content/" + propType.ID).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entries", func(value []models.Entry) bool { return len(value) == 0 }).Etc()
+	})
+
+	// Execute migration: creates 3 EN properties + 1 FR translation attached to Garden House + resolves related_properties!
+	client.ActingAs(&admin).Post("/dashboard/migrations/wordpress/"+siteID+"/run", nil).AssertRedirect("/dashboard/migrations/wordpress/" + siteID)
+	var execDetail wpmigrations.SiteDetail
+	client.ActingAs(&admin).Get("/dashboard/migrations/wordpress/" + siteID).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("detail", func(value wpmigrations.SiteDetail) bool { execDetail = value; return value.LastReport != nil }).Etc()
+	})
+	if execDetail.LastReport.Mode != "execute" || execDetail.LastReport.CreatedCount != 4 || execDetail.LastReport.ErrorCount != 0 {
+		t.Fatalf("unexpected execute report: %+v", execDetail.LastReport)
+	}
+
+	// Verify 3 logical documents exist in Properties workspace (424 attached as FR locale variant of 421!).
+	var imported []models.Entry
+	client.ActingAs(&admin).Get("/dashboard/content/" + propType.ID).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entries", func(value []models.Entry) bool { imported = value; return len(value) == 3 }).Etc()
+	})
+
+	var gardenID string
+	for _, item := range imported {
+		if item.Title == "Garden House" {
+			gardenID = item.ID
+		}
+	}
+	if gardenID == "" {
+		t.Fatalf("expected Garden House entry, got %+v", imported)
+	}
+
+	// Verify French translation variant and resolved relation references on Garden House!
+	var gardenFR models.Entry
+	client.ActingAs(&admin).Get("/dashboard/content/" + propType.ID + "/" + gardenID + "/edit?locale=fr").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entry", func(value models.Entry) bool { gardenFR = value; return value.Locale == "fr" }).Etc()
+	})
+	ids := map[string]string{}
+	for _, f := range propType.Fields {
+		ids[f.Key] = f.ID
+	}
+	var frTitle string
+	_ = json.Unmarshal(gardenFR.Values[ids["title"]], &frTitle)
+	if frTitle != "Maison Jardin" {
+		t.Fatalf("expected French translation title 'Maison Jardin', got %q", frTitle)
+	}
+	var relIDs []string
+	_ = json.Unmarshal(gardenFR.Values[ids["related_properties"]], &relIDs)
+	if len(relIDs) != 2 {
+		t.Fatalf("expected 2 resolved related_properties document IDs, got %+v", relIDs)
+	}
+
+	// Re-running migration is idempotent (0 created, 4 skipped).
+	client.ActingAs(&admin).Post("/dashboard/migrations/wordpress/"+siteID+"/run", nil).AssertRedirect("/dashboard/migrations/wordpress/" + siteID)
+	var rerunDetail wpmigrations.SiteDetail
+	client.ActingAs(&admin).Get("/dashboard/migrations/wordpress/" + siteID).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("detail", func(value wpmigrations.SiteDetail) bool { rerunDetail = value; return value.LastReport != nil }).Etc()
+	})
+	if rerunDetail.LastReport.CreatedCount != 0 || rerunDetail.LastReport.SkippedCount != 4 {
+		t.Fatalf("expected idempotent rerun (0 created, 4 skipped), got %+v", rerunDetail.LastReport)
+	}
+}
+
+func TestWordPressWXRGutenbergToLexicalMigration(t *testing.T) {
+	const password = "sufficiently long password"
+	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}))
+	client.Post("/setup", url.Values{
+		"setup_token": {setupToken}, "mode": {"on"}, "name": {"CMS Admin"}, "email": {"admin@example.com"},
+		"password": {password}, "password_confirmation": {password},
+		"site_name": {"Blog Studio"}, "site_language": {"en"}, "site_timezone": {"UTC"},
+	}).AssertRedirect("/setup/complete")
+	admin, _ := model.Query[models.User]().WhereEq("email", "admin@example.com").First(client.Context())
+
+	fieldsJSON, _ := json.Marshal([]models.Field{
+		{Key: "title", Label: "Title", Kind: "text", Required: true},
+		{Key: "slug", Label: "Slug", Kind: "slug", Required: true},
+		{Key: "body", Label: "Body", Kind: "richtext", Required: true, Constraints: &models.Constraints{EditorPreset: "article"}},
+	})
+	client.ActingAs(&admin).Post(postTypesPath, url.Values{
+		"label": {"Article"}, "plural": {"Articles"}, "key": {"articles"}, "kind": {"collection"}, "fieldsJson": {string(fieldsJSON)},
+	}).AssertValid()
+	var pt models.PostType
+	client.ActingAs(&admin).Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { pt = value; return value.ID != "" }).Etc()
+	})
+	client.ActingAs(&admin).Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{
+		"candidateId": {pt.CandidateID}, "activeId": {""},
+	}).AssertValid()
+
+	wxr := `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:wp="http://wordpress.org/export/1.2/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+<channel><title>Legacy Blog</title>
+<item>
+  <title>First Post</title>
+  <wp:post_id>55</wp:post_id>
+  <wp:post_name>first-post</wp:post_name>
+  <wp:post_type>post</wp:post_type>
+  <wp:status>publish</wp:status>
+  <content:encoded><![CDATA[<!-- wp:heading {"level":2} --><h2>Intro</h2><!-- /wp:heading --><!-- wp:paragraph --><p>Migrated cleanly.</p><!-- /wp:paragraph -->]]></content:encoded>
+</item>
+</channel></rss>`
+
+	client.ActingAs(&admin).Post("/dashboard/migrations/wordpress", url.Values{
+		"name":       {"Legacy Blog WXR"},
+		"sourceText": {wxr},
+	}).AssertValid()
+
+	var sites []models.WPMigrationSite
+	client.ActingAs(&admin).Get("/dashboard/migrations/wordpress").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("sites", func(value []models.WPMigrationSite) bool { sites = value; return len(value) == 1 }).Etc()
+	})
+
+	client.ActingAs(&admin).Post("/dashboard/migrations/wordpress/"+sites[0].ID+"/run", nil).AssertRedirect("/dashboard/migrations/wordpress/" + sites[0].ID)
+
+	var imported []models.Entry
+	client.ActingAs(&admin).Get("/dashboard/content/" + pt.ID).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entries", func(value []models.Entry) bool { imported = value; return len(value) == 1 }).Etc()
+	})
+	var full models.Entry
+	client.ActingAs(&admin).Get("/dashboard/content/" + pt.ID + "/" + imported[0].ID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entry", func(value models.Entry) bool { full = value; return value.ID == imported[0].ID }).Etc()
+	})
+	bodyFieldID := pt.Fields[2].ID
+	rendered, err := entries.RenderLexicalHTML(full.Values[bodyFieldID])
+	if err != nil || rendered != "<h2>Intro</h2><p>Migrated cleanly.</p>" {
+		t.Fatalf("expected converted Lexical HTML, got err=%v html=%q", err, rendered)
+	}
+}

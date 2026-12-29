@@ -18,6 +18,7 @@ import (
 	"github.com/halowebid/halo-cms/handlers/serviceworker"
 	"github.com/halowebid/halo-cms/handlers/siteindex"
 	"github.com/halowebid/halo-cms/handlers/welcome"
+	"github.com/halowebid/halo-cms/handlers/wpmigrations"
 	"go.laravel.com/config"
 	"go.laravel.com/inertia"
 	"go.laravel.com/middleware"
@@ -61,6 +62,12 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Post("/dashboard/roles", roles.Store).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/roles/assignments", roles.Assign).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Delete("/dashboard/roles/assignments/{assignment}", roles.Revoke).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Get("/dashboard/migrations/wordpress", wpmigrations.Index).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/migrations/wordpress", wpmigrations.Store).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Get("/dashboard/migrations/wordpress/{site}", wpmigrations.Show).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Patch("/dashboard/migrations/wordpress/{site}/mapping", wpmigrations.UpdateMapping).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/migrations/wordpress/{site}/preview", wpmigrations.Preview).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/migrations/wordpress/{site}/run", wpmigrations.Run).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/settings", accounts.ShowSiteSettings)
 	route.Post("/dashboard/settings", accounts.UpdateSiteSettings).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/users", accounts.ShowUsers)

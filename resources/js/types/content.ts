@@ -219,3 +219,107 @@ export interface MediaAsset {
   isImage: boolean
   referenceCount?: number
 }
+
+export interface WPMigrationSite {
+  id: string
+  name: string
+  sourceKind: string
+  installation: string
+  prefix: string
+  timezone: string
+  status: string
+  creator: string
+}
+
+export interface WPMigrationRun {
+  id: string
+  siteId: string
+  mode: string
+  status: string
+  checkpoint: number
+  createdCount: number
+  updatedCount: number
+  skippedCount: number
+  errorCount: number
+  actor: string
+  createdAt: string
+}
+
+export interface InventoryPostType {
+  postType: string
+  count: number
+  byStatus: Record<string, number>
+  metaKeys: string[]
+  blockTypes: string[]
+  sampleIds: string[]
+}
+
+export interface InventoryTable {
+  name: string
+  rows: number
+  columns: string[]
+}
+
+export interface MigrationInventory {
+  sourceKind: string
+  installation: string
+  prefix: string
+  timezone: string
+  totalPosts: number
+  attachmentCount: number
+  languages: string[]
+  plugins: string[]
+  acfFieldKeys: string[]
+  postTypes: InventoryPostType[]
+  taxonomies: Record<string, number>
+  customTables: InventoryTable[]
+  warnings: string[]
+}
+
+export interface FieldMappingRule {
+  sourcePath: string
+  destinationFieldId: string
+  transform: string
+  tableName?: string
+  joinColumn?: string
+}
+
+export interface TypeMappingRule {
+  sourcePostType: string
+  targetTypeId: string
+  includeStatuses: string[]
+  fields: FieldMappingRule[]
+}
+
+export interface MigrationMapping {
+  types: TypeMappingRule[]
+}
+
+export interface PreviewRecord {
+  sourceId: string
+  sourceType: string
+  locale: string
+  title: string
+  targetTypeKey: string
+  action: "create" | "update" | "skip" | "error"
+  mappedFieldCount: number
+  diagnostics: string[]
+}
+
+export interface MigrationReport {
+  mode: string
+  totalRecords: number
+  createdCount: number
+  updatedCount: number
+  skippedCount: number
+  errorCount: number
+  records: PreviewRecord[]
+}
+
+export interface WPSiteDetail {
+  site: WPMigrationSite
+  inventory: MigrationInventory
+  mapping: MigrationMapping
+  lastReport?: MigrationReport
+  runs: WPMigrationRun[]
+}

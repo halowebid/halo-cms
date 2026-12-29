@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 import { Head, Link, usePage } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 import {
+  ArrowLeftRightIcon,
   ArrowUpRightIcon,
   ChevronRightIcon,
   FileTextIcon,
@@ -283,6 +284,13 @@ export function WorkspaceNavigation({
                 title="Users"
                 icon={UsersIcon}
                 active={path === "/dashboard/users"}
+                onNavigate={onNavigate}
+              />
+              <WorkspaceLink
+                href="/dashboard/migrations/wordpress"
+                title="Migrations"
+                icon={ArrowLeftRightIcon}
+                active={path.startsWith("/dashboard/migrations")}
                 onNavigate={onNavigate}
               />
               <WorkspaceLink
