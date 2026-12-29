@@ -22,6 +22,7 @@ type typeRow struct {
 	ID          string `db:"id"`
 	Key         string `db:"type_key"`
 	Kind        string `db:"kind"`
+	Status      string `db:"status"`
 	CandidateID string `db:"candidate_id"`
 	ActiveID    string `db:"active_id"`
 	Generation  int    `db:"generation"`
@@ -243,6 +244,9 @@ func validateFieldList(list []models.Field, ids, sources map[string]bool, depth 
 		}
 		if err := validateConstraints(field); err != nil {
 			return err
+		}
+		if field.Constraints != nil && field.Constraints.InverseKey != "" && (depth > 0 || field.Localized) {
+			return invalid("Bidirectional relations cannot be nested or localized.")
 		}
 		if field.Kind == "group" || field.Kind == "repeater" {
 			if len(field.Fields) == 0 {
@@ -676,6 +680,11 @@ func validateConstraints(field models.Field) error {
 			return invalid("JSON max depth must be between 1 and 32.")
 		}
 	}
+	if c.InverseKey != "" || c.InverseCardinality != "" {
+		if field.Kind != "relation" || !keyPattern.MatchString(c.InverseKey) || (c.InverseCardinality != "one" && c.InverseCardinality != "many") {
+			return invalid("Bidirectional relations require a valid inverse key and cardinality.")
+		}
+	}
 	if c.TargetTypeKey != "" || c.Cardinality != "" || len(c.MediaKinds) > 0 {
 		if field.Kind != "relation" && field.Kind != "media" {
 			return invalid("Relation or media settings are only valid on relation or media fields.")
@@ -815,8 +824,8 @@ func compatibleFields(baseFields, nextFields []models.Field) error {
 			if baseCard == "" {
 				baseCard = "one"
 			}
-			if nextTarget != field.Constraints.TargetTypeKey || nextCard != baseCard {
-				return invalid("Relation target type and cardinality cannot change after activation.")
+			if nextTarget != field.Constraints.TargetTypeKey || nextCard != baseCard || updated.Constraints == nil || updated.Constraints.InverseKey != field.Constraints.InverseKey || updated.Constraints.InverseCardinality != field.Constraints.InverseCardinality {
+				return invalid("Relation target, cardinality, and inverse settings cannot change after activation.")
 			}
 		}
 		if field.Kind == "group" || field.Kind == "repeater" {
@@ -917,6 +926,10 @@ func Save(ctx context.Context, actor, id string, input models.PostType) (string,
 		}
 	}
 	err := db.Transaction(ctx, func(ctx context.Context) error {
+		rows, err := db.Table("post_types").OrderBy("id").LockForUpdate().Get[typeRow](ctx)
+		if err != nil {
+			return err
+		}
 		var row typeRow
 		known := map[string]string{}
 		if !creating {
@@ -949,6 +962,9 @@ func Save(ctx context.Context, actor, id string, input models.PostType) (string,
 			return err
 		}
 		if err := checkActiveDefinition(ctx, row.ActiveID, input); err != nil {
+			return err
+		}
+		if err := checkRelationGraph(ctx, input, rows); err != nil {
 			return err
 		}
 		revisionID, err := gonanoid.New()
@@ -999,6 +1015,10 @@ func Save(ctx context.Context, actor, id string, input models.PostType) (string,
 
 func Activate(ctx context.Context, actor, id, candidateID, activeID string) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
+		rows, err := db.Table("post_types").OrderBy("id").LockForUpdate().Get[typeRow](ctx)
+		if err != nil {
+			return err
+		}
 		row, err := loadType(ctx, id)
 		if err != nil {
 			return err
@@ -1020,6 +1040,9 @@ func Activate(ctx context.Context, actor, id, candidateID, activeID string) erro
 			return invalid("Definition does not match its type.")
 		}
 		if err := checkActiveDefinition(ctx, activeID, candidate); err != nil {
+			return err
+		}
+		if err := checkRelationGraph(ctx, candidate, rows); err != nil {
 			return err
 		}
 		count, err := db.Table("post_types").WhereEq("id", id).WhereEq("candidate_id", candidateID).WhereEq("active_id", activeID).WhereEq("generation", row.Generation).Update(ctx, db.Values{"active_id": candidateID, "status": "active", "generation": row.Generation + 1, "updated_at": date.Now(ctx).UTC()})
