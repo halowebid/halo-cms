@@ -7,6 +7,7 @@ import (
 	"github.com/halowebid/halo-cms/handlers/analytics"
 	"github.com/halowebid/halo-cms/handlers/dashboard"
 	"github.com/halowebid/halo-cms/handlers/entries"
+	"github.com/halowebid/halo-cms/handlers/integrations"
 	"github.com/halowebid/halo-cms/handlers/media"
 	"github.com/halowebid/halo-cms/handlers/posttypeexports"
 	"github.com/halowebid/halo-cms/handlers/posttypes"
@@ -91,6 +92,12 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Post("/dashboard/migrations/wordpress/{site}/sync", wpmigrations.Sync).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/migrations/wordpress/{site}/redirects", wpmigrations.GenerateRedirects).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/migrations/wordpress/{site}/reconciliation.json", wpmigrations.ReconciliationJSON).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Get("/dashboard/integrations", integrations.Index).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/integrations/tokens", integrations.StoreToken).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/integrations/tokens/{token}/revoke", integrations.RevokeToken).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/integrations/webhooks", integrations.StoreWebhook).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Patch("/dashboard/integrations/webhooks/{webhook}", integrations.UpdateWebhook).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Delete("/dashboard/integrations/webhooks/{webhook}", integrations.DestroyWebhook).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/settings", accounts.ShowSiteSettings)
 	route.Post("/dashboard/settings", accounts.UpdateSiteSettings).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/users", accounts.ShowUsers)

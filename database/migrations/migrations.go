@@ -35,4 +35,6 @@ var All = []db.Migration{
 	{Name: "2026_12_11_000002_create_document_terms", Run: createDocumentTerms},
 	{Name: "2026_12_12_000000_create_site_menus", Run: createSiteMenus},
 	{Name: "2026_12_12_000001_create_site_redirects", Run: createSiteRedirects},
+	{Name: "2026_12_13_000000_create_cms_api_tokens", Run: createCMSAPITokens},
+	{Name: "2026_12_13_000001_create_cms_webhooks", Run: createCMSWebhooks},
 }

@@ -428,3 +428,23 @@ export interface ReconciliationReport {
   readyForCutover: boolean
   checks: CutoverCheck[]
 }
+
+export interface APIToken {
+  id: string
+  name: string
+  tokenPrefix: string
+  scopes: string[]
+  lastUsedAt: string
+  revoked: boolean
+  creator: string
+}
+
+export interface Webhook {
+  id: string
+  name: string
+  url: string
+  events: string[]
+  enabled: boolean
+  lastStatus: number
+  lastError: string
+}

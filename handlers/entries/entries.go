@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/halowebid/halo-cms/actions/entries"
+	"github.com/halowebid/halo-cms/actions/integrations"
 	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/actions/taxonomies"
 	"github.com/halowebid/halo-cms/handlers/accounts"
@@ -323,6 +324,11 @@ func Publish(r *web.Request) *web.Response {
 	}); err != nil {
 		return failure(err)
 	}
+	integrations.DispatchEvent(r, "content.published", map[string]any{
+		"typeId":     typeID,
+		"documentId": docID,
+		"locale":     form.Locale,
+	}, nil)
 	path := "/dashboard/content/" + typeID + "/" + docID + "/edit"
 	if form.Locale != "" {
 		path += "?locale=" + form.Locale
@@ -348,6 +354,11 @@ func Unpublish(r *web.Request) *web.Response {
 	}); err != nil {
 		return failure(err)
 	}
+	integrations.DispatchEvent(r, "content.unpublished", map[string]any{
+		"typeId":     typeID,
+		"documentId": docID,
+		"locale":     form.Locale,
+	}, nil)
 	path := "/dashboard/content/" + typeID + "/" + docID + "/edit"
 	if form.Locale != "" {
 		path += "?locale=" + form.Locale

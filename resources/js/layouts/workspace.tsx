@@ -9,6 +9,7 @@ import {
   CornerUpRightIcon,
   FileTextIcon,
   ImageIcon,
+  KeyRoundIcon,
   LayoutDashboardIcon,
   LayersIcon,
   MenuIcon,
@@ -317,6 +318,13 @@ export function WorkspaceNavigation({
                 title="Migrations"
                 icon={ArrowLeftRightIcon}
                 active={path.startsWith("/dashboard/migrations")}
+                onNavigate={onNavigate}
+              />
+              <WorkspaceLink
+                href="/dashboard/integrations"
+                title="API & Webhooks"
+                icon={KeyRoundIcon}
+                active={path.startsWith("/dashboard/integrations")}
                 onNavigate={onNavigate}
               />
               <WorkspaceLink
