@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	siteactions "github.com/halowebid/halo-cms/actions/site"
@@ -70,7 +71,16 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	path := "/dashboard/migrations/wordpress/" + siteID
 
 	// Execute initial import.
-	auth.Post(path+"/run", previewApproval(t, auth, path)).AssertRedirect(path)
+	approved := previewApproval(t, auth, path)
+	for _, source := range []string{
+		strings.Replace(v1, "wp-prod", "other-installation", 1),
+		strings.Replace(v1, `"blog_id": 1`, `"blog_id": 2`, 1),
+		strings.Replace(v1, `"prefix": "wp_"`, `"prefix": "other_"`, 1),
+		`{"installation":"wp-prod","sites":[{"blog_id":1},{"blog_id":2}]}`,
+	} {
+		auth.Post(path+"/sync", url.Values{"sourceText": {source}}).AssertInvalid("form")
+	}
+	auth.Post(path+"/run", approved).AssertRedirect(path)
 
 	rec1, err := wpactions.ReconcileSite(client.Context(), siteID)
 	if err != nil {

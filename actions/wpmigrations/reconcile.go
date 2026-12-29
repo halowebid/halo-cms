@@ -172,12 +172,20 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 }
 
 func SyncSnapshot(ctx context.Context, siteID string, rawSource []byte) (MigrationInventory, error) {
-	if _, err := loadSiteRow(ctx, siteID); err != nil {
+	row, err := loadSiteRow(ctx, siteID)
+	if err != nil {
 		return MigrationInventory{}, err
 	}
 	snap, err := ParseSource(rawSource)
 	if err != nil {
 		return MigrationInventory{}, err
+	}
+	var previous NormalizedSnapshot
+	if err := json.Unmarshal([]byte(row.SnapshotJSON), &previous); err != nil {
+		return MigrationInventory{}, err
+	}
+	if previous.SourceKind != snap.SourceKind || previous.Installation != snap.Installation || previous.Prefix != snap.Prefix || previous.BlogID != snap.BlogID {
+		return MigrationInventory{}, invalid("The source does not match this WordPress site. Check the installation, blog ID, table prefix, and export format.")
 	}
 	inv := BuildInventory(snap)
 	snapRaw, err := json.Marshal(snap)

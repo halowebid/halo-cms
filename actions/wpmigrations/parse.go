@@ -18,6 +18,7 @@ import (
 const MaxSourceBytes = 16 << 20
 
 type NormalizedSnapshot struct {
+	BlogID             int                         `json:"blogId,omitempty"`
 	SourceKind         string                      `json:"sourceKind"`
 	Installation       string                      `json:"installation"`
 	Prefix             string                      `json:"prefix"`
@@ -164,6 +165,9 @@ func parseJSONSnapshot(data []byte) (NormalizedSnapshot, error) {
 	if len(raw.Sites) == 0 {
 		return NormalizedSnapshot{}, invalid("WordPress snapshot contains no sites.")
 	}
+	if len(raw.Sites) > 1 {
+		return NormalizedSnapshot{}, invalid("Export one WordPress site at a time. The snapshot contains multiple sites.")
+	}
 	site := raw.Sites[0]
 	tz := strings.TrimSpace(site.Timezone)
 	if tz == "" {
@@ -175,6 +179,7 @@ func parseJSONSnapshot(data []byte) (NormalizedSnapshot, error) {
 	}
 	snap := NormalizedSnapshot{
 		SourceKind:         "snapshot",
+		BlogID:             site.BlogID,
 		Installation:       strings.TrimSpace(raw.Installation),
 		Prefix:             prefix,
 		Timezone:           tz,
