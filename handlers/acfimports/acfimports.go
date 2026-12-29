@@ -47,10 +47,15 @@ func Store(r *web.Request) *web.Response {
 	for _, item := range list {
 		typeOptions = append(typeOptions, map[string]string{"key": item.Key, "label": item.Label, "plural": item.Plural})
 	}
-	return inertia.Render("post-types/create", inertia.Props{
+	matchedID := imported.Compare(list)
+	props := inertia.Props{
 		"starters":           starters,
 		"availableTypes":     typeOptions,
 		"importedDefinition": imported.Definition,
 		"importReport":       imported.Report,
-	})
+	}
+	if matchedID != "" {
+		props["matchedTypeId"] = matchedID
+	}
+	return inertia.Render("post-types/create", props)
 }

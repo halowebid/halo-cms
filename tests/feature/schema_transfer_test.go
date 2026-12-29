@@ -107,6 +107,45 @@ func TestACFImportRejectsAmbiguousSources(t *testing.T) {
 	client.AssertDatabaseCount("type_revisions", 0)
 }
 
+func TestACFRepeatPreviewMatchesSourceKeys(t *testing.T) {
+	client := tests.New(t)
+	const path = postTypesPath + "/imports/acf"
+	const first = `{"key":"group_listing","title":"Listing","fields":[
+		{"key":"field_title","name":"title","type":"text"},
+		{"key":"field_old","name":"old","type":"text"}]}`
+	var imported models.PostType
+	client.Post(path, url.Values{"acfJson": {first}}).AssertOK().AssertPropMissing("matchedTypeId").
+		AssertProp("importReport.0.comparison", "added").AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("importedDefinition", func(value models.PostType) bool {
+			imported = value
+			return len(value.Fields) == 2
+		}).Etc()
+	})
+	fields, err := json.Marshal(imported.Fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	client.Post(postTypesPath, url.Values{
+		"label": {imported.Label}, "plural": {imported.Plural}, "key": {"custom_listing"}, "kind": {imported.Kind},
+		"fieldsJson": {string(fields)}, "acfGroupKey": {imported.ACFGroupKey},
+	}).AssertValid().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("postType.id", func(value string) bool { id = value; return id != "" }).Etc()
+	})
+	client.Post(path, url.Values{"acfJson": {first}}).AssertOK().AssertProp("matchedTypeId", id).
+		AssertProp("importReport.0.comparison", "unchanged").AssertProp("importReport.1.comparison", "unchanged")
+	const changed = `{"key":"group_listing","title":"Homes","fields":[
+		{"key":"field_title","name":"headline","type":"text"},
+		{"key":"field_price","name":"price","type":"number"}]}`
+	client.Post(path, url.Values{"acfJson": {changed}}).AssertOK().AssertProp("matchedTypeId", id).
+		AssertProp("importReport.0.comparison", "changed").AssertProp("importReport.1.comparison", "added").
+		AssertProp("importReport.2.sourceKey", "field_old").AssertProp("importReport.2.comparison", "missing")
+	client.Get(postTypesPath+"/"+id+"/edit").AssertProp("postType.activeId", "").AssertProp("postType.fields.0.key", "title")
+	client.AssertDatabaseCount("post_types", 1)
+	client.AssertDatabaseCount("type_revisions", 1)
+	client.AssertDatabaseCount("documents", 0)
+}
+
 func TestACFConditionsKeepSourceSemantics(t *testing.T) {
 	client := tests.New(t)
 	const path = postTypesPath + "/imports/acf"

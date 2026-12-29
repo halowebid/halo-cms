@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -209,6 +210,7 @@ func clearFieldIDs(fields []models.Field) []models.Field {
 }
 
 type ACFImportItem struct {
+	Comparison string `json:"comparison,omitempty"`
 	SourceKey  string `json:"sourceKey"`
 	SourceName string `json:"sourceName"`
 	SourceType string `json:"sourceType"`
@@ -221,6 +223,63 @@ type ACFImportItem struct {
 type ACFImportResult struct {
 	Definition models.PostType `json:"definition"`
 	Report     []ACFImportItem `json:"report"`
+}
+
+func (result *ACFImportResult) Compare(types []models.PostType) string {
+	var matched models.PostType
+	for _, pt := range types {
+		if pt.ACFGroupKey == result.Definition.ACFGroupKey {
+			matched = pt
+			break
+		}
+	}
+	previous := make(map[string]models.Field)
+	incoming := make(map[string]models.Field)
+	indexACFFields(matched.Fields, previous)
+	indexACFFields(result.Definition.Fields, incoming)
+	for i := range result.Report {
+		item := &result.Report[i]
+		old, exists := previous[item.SourceKey]
+		delete(previous, item.SourceKey)
+		field, supported := incoming[item.SourceKey]
+		switch {
+		case !supported && !exists:
+			continue
+		case !exists:
+			item.Comparison = "added"
+		case !supported:
+			item.Comparison = "changed"
+		case reflect.DeepEqual(clearFieldIDs([]models.Field{old}), clearFieldIDs([]models.Field{field})):
+			item.Comparison = "unchanged"
+		default:
+			item.Comparison = "changed"
+		}
+	}
+	keys := make([]string, 0, len(previous))
+	for key := range previous {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
+		field := previous[key]
+		result.Report = append(result.Report, ACFImportItem{
+			SourceKey: key, SourceName: field.Key, SourceType: field.Kind, Status: "native",
+			Comparison: "missing", Note: "The group no longer contains this field. The saved field has not changed.",
+		})
+	}
+	return matched.ID
+}
+
+func indexACFFields(fields []models.Field, index map[string]models.Field) {
+	for _, field := range fields {
+		if field.ACFFieldKey != "" {
+			index[field.ACFFieldKey] = field
+		}
+		indexACFFields(field.Fields, index)
+		for _, layout := range field.Layouts {
+			indexACFFields(layout.Fields, index)
+		}
+	}
 }
 
 type acfGroup struct {
