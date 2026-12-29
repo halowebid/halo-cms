@@ -107,6 +107,31 @@ func TestACFImportRejectsAmbiguousSources(t *testing.T) {
 	client.AssertDatabaseCount("type_revisions", 0)
 }
 
+func TestACFConditionsKeepSourceSemantics(t *testing.T) {
+	client := tests.New(t)
+	const path = postTypesPath + "/imports/acf"
+	const start = `{"key":"group_one","title":"Listing","fields":[
+		{"key":"field_code","name":"code","type":"text","conditional_logic":0},
+		{"key":"field_flag","name":"flag","type":"true_false"},
+		{"key":"field_title","name":"title","type":"text","conditional_logic":`
+	const end = `}]}`
+	const code = `{"field":"field_code","operator":"==","value":"1"}`
+	const flag = `{"field":"field_flag","operator":"!=","value":"0"}`
+	client.Post(path, url.Values{"acfJson": {start + `[[` + code + `,` + flag + `]]` + end}}).AssertOK().
+		AssertProp("importedDefinition.fields.2.conditions.0.value", "1").
+		AssertProp("importedDefinition.fields.2.conditions.1.value", "false")
+	for _, condition := range []string{
+		`[[` + code + `],[` + flag + `]]`,
+		`[[` + code + `,{"field":"field_flag","operator":"contains","value":"0"}]]`,
+		`[[{"field":"field_unknown","operator":"==","value":"1"}]]`,
+		`[[{"field":"field_flag","operator":"==","value":"yes"}]]`,
+		`[[null]]`, `true`,
+	} {
+		client.PostJSON(path, map[string]string{"acfJson": start + condition + end}).AssertStatus(422).AssertInvalid("acfJson")
+	}
+	client.AssertDatabaseCount("type_revisions", 0)
+}
+
 func TestACFJSONImportPreviewAndSave(t *testing.T) {
 	client := tests.New(t)
 	acfPayload := `[

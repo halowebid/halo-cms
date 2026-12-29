@@ -241,7 +241,7 @@ type acfField struct {
 	PostType         any                  `json:"post_type"`
 	SubFields        []acfField           `json:"sub_fields"`
 	Layouts          map[string]acfLayout `json:"layouts"`
-	ConditionalLogic any                  `json:"conditional_logic"`
+	ConditionalLogic json.RawMessage      `json:"conditional_logic"`
 }
 
 type acfLayout struct {
@@ -289,6 +289,11 @@ func ParseACFJSON(raw []byte) (ACFImportResult, error) {
 	typeKey := sanitizeKey(label, "imported_type")
 	report := []ACFImportItem{}
 	fields := convertACFFields(group.Fields, 0, &report)
+	for _, item := range report {
+		if item.Status == "blocked" {
+			return ACFImportResult{}, invalid(item.Note)
+		}
+	}
 	return ACFImportResult{
 		Definition: models.PostType{
 			Label:  label,
@@ -321,10 +326,10 @@ func checkACFKeys(fields []acfField, seen map[string]bool) error {
 
 func convertACFFields(source []acfField, depth int, report *[]ACFImportItem) []models.Field {
 	result := make([]models.Field, 0, len(source))
-	keyByACFKey := map[string]string{}
+	bySource := map[string]models.Field{}
 	usedKeys := map[string]bool{}
 	currentTab := ""
-	pendingConds := map[int]any{}
+	pendingConds := map[int]json.RawMessage{}
 
 	for _, item := range source {
 		if item.Type == "tab" {
@@ -366,7 +371,7 @@ func convertACFFields(source []acfField, depth int, report *[]ACFImportItem) []m
 		}
 		usedKeys[key] = true
 		if item.Key != "" {
-			keyByACFKey[item.Key] = key
+			bySource[item.Key] = field
 		}
 		idx := len(result)
 		result = append(result, field)
@@ -378,11 +383,13 @@ func convertACFFields(source []acfField, depth int, report *[]ACFImportItem) []m
 			TargetKey: key, TargetKind: field.Kind, Status: status, Note: note,
 		})
 	}
-	for idx, rawCond := range pendingConds {
-		conds := parseACFConditions(rawCond, keyByACFKey)
-		if len(conds) > 0 {
-			result[idx].Conditions = conds
+	for idx := range result {
+		conds, ok := parseACFConditions(pendingConds[idx], bySource)
+		if !ok {
+			*report = append(*report, ACFImportItem{Status: "blocked", Note: fmt.Sprintf("Cannot import conditions for %s. Use one group of supported rules on sibling fields.", result[idx].Key)})
+			return nil
 		}
+		result[idx].Conditions = conds
 	}
 	return result
 }
@@ -562,51 +569,64 @@ func convertACFChoices(choices map[string]string) []models.FieldOption {
 	return opts
 }
 
-func parseACFConditions(raw any, keyByACFKey map[string]string) []models.FieldCondition {
-	groups, ok := raw.([]any)
-	if !ok || len(groups) == 0 {
-		return nil
+func parseACFConditions(raw json.RawMessage, siblings map[string]models.Field) ([]models.FieldCondition, bool) {
+	switch string(raw) {
+	case "", "null", "false", "0", `"0"`:
+		return nil, true
 	}
-	firstGroup, ok := groups[0].([]any)
-	if !ok {
-		return nil
+	var groups [][]struct {
+		Field    string          `json:"field"`
+		Operator string          `json:"operator"`
+		Value    json.RawMessage `json:"value"`
 	}
-	conds := []models.FieldCondition{}
-	for _, entry := range firstGroup {
-		ruleMap, ok := entry.(map[string]any)
+	if err := json.Unmarshal(raw, &groups); err != nil || len(groups) > 1 {
+		return nil, false
+	}
+	if len(groups) == 0 {
+		return nil, true
+	}
+	conditions := make([]models.FieldCondition, 0, len(groups[0]))
+	for _, rule := range groups[0] {
+		sibling, ok := siblings[rule.Field]
 		if !ok {
-			continue
+			return nil, false
 		}
-		srcKey := asString(ruleMap["field"])
-		targetKey, exists := keyByACFKey[srcKey]
-		if !exists {
-			continue
-		}
-		val := asString(ruleMap["value"])
-		op := ""
-		switch asString(ruleMap["operator"]) {
-		case "==":
-			op = "equals"
-			if val == "1" {
-				val = "true"
+		condition := models.FieldCondition{FieldKey: sibling.Key}
+		switch rule.Operator {
+		case "==", "!=":
+			condition.Operator = "equals"
+			if rule.Operator == "!=" {
+				condition.Operator = "not_equals"
 			}
-		case "!=":
-			op = "not_equals"
-			if val == "1" {
-				val = "true"
+			var value string
+			if err := json.Unmarshal(rule.Value, &value); err != nil {
+				var number json.Number
+				if json.Unmarshal(rule.Value, &number) != nil {
+					return nil, false
+				}
+				value = number.String()
 			}
+			if sibling.Kind == "boolean" {
+				switch value {
+				case "1", "true":
+					value = "true"
+				case "0", "false":
+					value = "false"
+				default:
+					return nil, false
+				}
+			}
+			condition.Value = value
 		case "==empty":
-			op = "empty"
-			val = ""
+			condition.Operator = "empty"
 		case "!=empty":
-			op = "present"
-			val = ""
+			condition.Operator = "present"
 		default:
-			continue
+			return nil, false
 		}
-		conds = append(conds, models.FieldCondition{FieldKey: targetKey, Operator: op, Value: val})
+		conditions = append(conditions, condition)
 	}
-	return conds
+	return conditions, len(conditions) > 0
 }
 
 func firstACFPostType(v any) string {
