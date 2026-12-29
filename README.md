@@ -131,10 +131,16 @@ run again while the installation record exists.
 
 ### Upgrade an existing install
 
+**Data loss:** Migration `2026_12_16_000000_drop_legacy_taxonomies` permanently
+removes legacy taxonomies, terms, and entry assignments. It does not convert
+these records. Confirm the target database and verify a backup before you
+apply migrations. Category and tag post types and their relations stay intact.
+Use collection post types and relation fields for new categories and tags.
+
 Back up the database and set a new `SETUP_TOKEN` before updating an older
 installation without an installation record. Open `/setup`, confirm the
 backup, and apply the pending migrations. The CMS stays locked until you
-complete setup. Existing users and content are not changed. Operators can
+complete setup. Existing users and entries stay intact. Operators can
 also apply reviewed migrations with `go run . migrate`.
 For Laravel login, use an email not already in `users`. To keep Accounts,
 select OIDC and sign in with the intended admin identity. Legacy
