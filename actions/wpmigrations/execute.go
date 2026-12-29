@@ -55,12 +55,14 @@ type runRow struct {
 }
 
 type migratedRecordRow struct {
-	ID         string `db:"id"`
-	SourceType string `db:"source_type"`
-	SourceID   string `db:"source_id"`
-	Locale     string `db:"locale"`
-	DocumentID string `db:"document_id"`
-	LastHash   string `db:"last_hash"`
+	ID             string `db:"id"`
+	SourceType     string `db:"source_type"`
+	SourceID       string `db:"source_id"`
+	Locale         string `db:"locale"`
+	DocumentID     string `db:"document_id"`
+	LastHash       string `db:"last_hash"`
+	LastDraftID    string `db:"last_draft_id"`
+	CurrentDraftID string `db:"-"`
 }
 
 func (r siteRow) toModel() models.WPMigrationSite {
@@ -244,8 +246,25 @@ func loadExistingRecords(ctx context.Context, siteID string) (map[string]migrate
 	if err != nil {
 		return nil, err
 	}
+	type draftRow struct {
+		RecordID string `db:"id"`
+		DraftID  string `db:"draft_id"`
+	}
+	drafts, err := db.Table("wp_migration_records").
+		Join("document_variants", "document_variants.document_id", "=", "wp_migration_records.document_id").
+		WhereColumn("document_variants.locale", "=", "wp_migration_records.locale").
+		WhereEq("wp_migration_records.site_id", siteID).
+		Select("wp_migration_records.id", "document_variants.draft_id").Get[draftRow](ctx)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]string, len(drafts))
+	for _, draft := range drafts {
+		byID[draft.RecordID] = draft.DraftID
+	}
 	out := make(map[string]migratedRecordRow, len(rows))
 	for _, r := range rows {
+		r.CurrentDraftID = byID[r.ID]
 		out[recordKey(r.SourceType, r.SourceID, r.Locale)] = r
 	}
 	return out, nil
@@ -285,11 +304,7 @@ func loadPlan(ctx context.Context, siteID string) (migrationPlan, error) {
 	if err != nil {
 		return migrationPlan{}, err
 	}
-	hashes := make(map[string]string, len(existing))
-	for k, r := range existing {
-		hashes[k] = r.LastHash
-	}
-	report := PreviewMapping(snap, mapping, targets, hashes, nil)
+	report := PreviewMapping(snap, mapping, targets, existing, nil)
 	schemas := make(map[string]string)
 	for _, rule := range mapping.Types {
 		schemas[rule.TargetTypeID] = targets[rule.TargetTypeID].ActiveID
@@ -333,6 +348,12 @@ type pendingRelationPatch struct {
 }
 
 func ExecuteMigration(ctx context.Context, scope models.AccessScope, siteID, planID string) (MigrationReport, error) {
+	return db.TransactionValue(ctx, func(ctx context.Context) (MigrationReport, error) {
+		return importApprovedPlan(ctx, scope, siteID, planID)
+	})
+}
+
+func importApprovedPlan(ctx context.Context, scope models.AccessScope, siteID, planID string) (MigrationReport, error) {
 	plan, err := loadPlan(ctx, siteID)
 	if err != nil {
 		return MigrationReport{}, err
@@ -420,15 +441,7 @@ func ExecuteMigration(ctx context.Context, scope models.AccessScope, siteID, pla
 				continue
 			}
 
-			writeLocale := ""
-			if len(target.Locales) > 0 {
-				if post.Locale != "" && slices.Contains(target.Locales, post.Locale) {
-					writeLocale = post.Locale
-				} else {
-					writeLocale = target.DefaultLocale
-				}
-			}
-
+			writeLocale := migrationLocale(target, post)
 			recKey := recordKey(post.Type, post.ID, writeLocale)
 			prev, alreadyImported := existing[recKey]
 			if alreadyImported && prev.LastHash == transformed.Hash {
@@ -446,6 +459,11 @@ func ExecuteMigration(ctx context.Context, scope models.AccessScope, siteID, pla
 				continue
 			}
 
+			if alreadyImported && prev.conflictsWith(transformed.Hash) {
+				report.ErrorCount++
+				report.Records = append(report.Records, PreviewRecord{SourceID: post.ID, SourceType: post.Type, Locale: writeLocale, Title: post.Title, TargetTypeKey: target.Key, Action: "conflict", Diagnostics: []string{draftConflict}})
+				continue
+			}
 			valuesToWrite := transformed.Values
 			isNonDefault := len(target.Locales) > 0 && writeLocale != target.DefaultLocale
 			if isNonDefault {
@@ -468,19 +486,14 @@ func ExecuteMigration(ctx context.Context, scope models.AccessScope, siteID, pla
 
 			if alreadyImported {
 				action = "update"
-				currentEntry, getErr := entries.Get(ctx, scope, target.ID, prev.DocumentID, writeLocale)
-				if getErr != nil {
-					writeErr = getErr
-				} else {
-					docID, writeErr = entries.Write(ctx, scope, target.ID, prev.DocumentID, "update", entries.Input{
-						SchemaRevision: target.ActiveID,
-						ExpectedDraft:  currentEntry.DraftID,
-						OperationID:    opID,
-						Locale:         writeLocale,
-						ChangesJSON:    string(changesBytes),
-						ClearJSON:      "[]",
-					})
-				}
+				docID, writeErr = entries.Write(ctx, scope, target.ID, prev.DocumentID, "update", entries.Input{
+					SchemaRevision: target.ActiveID,
+					ExpectedDraft:  prev.LastDraftID,
+					OperationID:    opID,
+					Locale:         writeLocale,
+					ChangesJSON:    string(changesBytes),
+					ClearJSON:      "[]",
+				})
 			} else if isNonDefault && post.TranslationOf != "" {
 				parentDocID := docBySourceID[post.TranslationOf]
 				if parentDocID == "" {
@@ -620,6 +633,23 @@ func ExecuteMigration(ctx context.Context, scope models.AccessScope, siteID, pla
 		}
 	}
 
+	// Relation resolution can advance a draft after its initial write.
+	records, err := loadExistingRecords(ctx, siteID)
+	if err != nil {
+		return MigrationReport{}, err
+	}
+	for _, result := range report.Records {
+		if result.Action != "create" && result.Action != "update" {
+			continue
+		}
+		record := records[recordKey(result.SourceType, result.SourceID, result.Locale)]
+		if record.CurrentDraftID == "" {
+			return MigrationReport{}, fmt.Errorf("missing imported draft for %s", result.SourceID)
+		}
+		if _, err := db.Table("wp_migration_records").WhereEq("id", record.ID).Update(ctx, db.Values{"last_draft_id": record.CurrentDraftID}); err != nil {
+			return MigrationReport{}, err
+		}
+	}
 	if err := saveRunReport(ctx, siteID, "execute", scope.Actor, report); err != nil {
 		return MigrationReport{}, err
 	}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/halowebid/halo-cms/actions/entries"
@@ -172,6 +173,42 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 	})
 	if rerunDetail.LastReport.CreatedCount != 0 || rerunDetail.LastReport.SkippedCount != 4 {
 		t.Fatalf("expected idempotent rerun (0 created, 4 skipped), got %+v", rerunDetail.LastReport)
+	}
+
+	// A source-only edit must advance the baseline after relation resolution.
+	syncTitle := func(title string) {
+		t.Helper()
+		source := strings.Replace(string(snapshotBytes), `"Garden House"`, `"`+title+`"`, 1)
+		auth.Post(path+"/sync", url.Values{"sourceText": {source}}).AssertRedirect(path)
+	}
+	gardenPath := "/dashboard/content/" + propType.ID + "/" + gardenID
+	syncTitle("Garden House Revised")
+	sourceOnly := previewApproval(t, auth, path)
+	auth.Post(path+"/run", sourceOnly).AssertRedirect(path)
+	var garden models.Entry
+	auth.Get(gardenPath + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entry", func(value models.Entry) bool { garden = value; return value.Title == "Garden House Revised" }).Etc()
+	})
+	syncTitle("Upstream Garden")
+	beforeEdit := previewApproval(t, auth, path)
+	changes, _ := json.Marshal(map[string]string{ids["title"]: "Local Garden"})
+	auth.Patch(gardenPath, url.Values{
+		"schemaRevision": {propType.CandidateID}, "expectedDraft": {garden.DraftID}, "operationId": {"localGardenEdit000001"}, "locale": {"en"}, "changesJson": {string(changes)}, "clearJson": {"[]"},
+	}).AssertValid()
+	auth.Post(path+"/run", beforeEdit).AssertInvalid("form")
+	conflictPlan := previewApproval(t, auth, path)
+	for _, mode := range []string{"dry_run", "execute"} {
+		if mode == "execute" {
+			auth.Post(path+"/run", conflictPlan).AssertRedirect(path)
+		}
+		auth.Get(path).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Where("detail", func(detail wpmigrations.SiteDetail) bool {
+				rerunDetail = detail
+				report := detail.LastReport
+				return report != nil && report.Mode == mode && report.ErrorCount == 1 && report.Records[0].Action == "conflict" && report.Records[0].Title == "Upstream Garden"
+			}).Etc()
+		})
+		auth.Get(gardenPath+"/edit").AssertProp("entry.title", "Local Garden")
 	}
 
 	assertReportCleared := func(runCount int) {

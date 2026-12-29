@@ -342,7 +342,7 @@ export interface PreviewRecord {
   locale: string
   title: string
   targetTypeKey: string
-  action: "create" | "update" | "skip" | "error"
+  action: "create" | "update" | "skip" | "error" | "conflict"
   mappedFieldCount: number
   diagnostics: string[]
 }

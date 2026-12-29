@@ -53,7 +53,7 @@ func TestAutoMatchAndPreviewWorkedPropertyMigration(t *testing.T) {
 		t.Fatalf("expected auto-matched property type, got %+v", mapping)
 	}
 
-	report := PreviewMapping(snap, mapping, map[string]models.PostType{propertyType.ID: propertyType}, map[string]string{}, nil)
+	report := PreviewMapping(snap, mapping, map[string]models.PostType{propertyType.ID: propertyType}, nil, nil)
 	if report.TotalRecords != 4 || report.CreatedCount != 4 || report.ErrorCount != 0 {
 		t.Fatalf("unexpected dry-run report: %+v", report)
 	}

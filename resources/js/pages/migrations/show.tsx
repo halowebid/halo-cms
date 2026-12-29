@@ -205,7 +205,9 @@ export function MigrationReportPanel({
                 <HStack>
                   <Badge
                     variant={
-                      rec.action === "error" ? "destructive" : "secondary"
+                      rec.action === "error" || rec.action === "conflict"
+                        ? "destructive"
+                        : "secondary"
                     }
                   >
                     {rec.action}

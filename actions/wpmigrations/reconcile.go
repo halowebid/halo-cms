@@ -62,16 +62,14 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 	if err != nil {
 		return ReconciliationReport{}, err
 	}
-	hashes := make(map[string]string, len(records))
 	docIDs := map[string]bool{}
-	for k, r := range records {
-		hashes[k] = r.LastHash
+	for _, r := range records {
 		if r.DocumentID != "" {
 			docIDs[r.DocumentID] = true
 		}
 	}
 
-	preview := PreviewMapping(snap, mapping, targets, hashes, nil)
+	preview := PreviewMapping(snap, mapping, targets, records, nil)
 
 	docs, err := db.Table("documents").Select("id", "status").Get[docStatusRow](ctx)
 	if err != nil {

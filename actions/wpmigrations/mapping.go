@@ -41,7 +41,7 @@ type PreviewRecord struct {
 	Locale           string   `json:"locale"`
 	Title            string   `json:"title"`
 	TargetTypeKey    string   `json:"targetTypeKey"`
-	Action           string   `json:"action"` // create | update | skip | error
+	Action           string   `json:"action"` // create | update | skip | error | conflict
 	MappedFieldCount int      `json:"mappedFieldCount"`
 	Diagnostics      []string `json:"diagnostics"`
 }
@@ -503,11 +503,27 @@ func joinCustomTableRows(tableName string, tableRows []map[string]any, joinCol, 
 	return rows, issues
 }
 
+const draftConflict = "The source changed and the current draft does not match the last import. Review both versions before importing."
+
+func (r migratedRecordRow) conflictsWith(hash string) bool {
+	return r.LastHash != hash && (r.LastDraftID == "" || r.CurrentDraftID != r.LastDraftID)
+}
+
+func migrationLocale(target models.PostType, post NormalizedPost) string {
+	if len(target.Locales) == 0 {
+		return ""
+	}
+	if post.Locale != "" && slices.Contains(target.Locales, post.Locale) {
+		return post.Locale
+	}
+	return target.DefaultLocale
+}
+
 func PreviewMapping(
 	snap NormalizedSnapshot,
 	mapping MigrationMapping,
 	targetsByID map[string]models.PostType,
-	existingHashes map[string]string,
+	existing map[string]migratedRecordRow,
 	mediaByURL map[string]string,
 ) MigrationReport {
 	report := MigrationReport{
@@ -554,17 +570,23 @@ func PreviewMapping(
 					}
 				}
 			}
-			recKey := post.Type + ":" + post.ID + ":" + post.Locale
+			locale := migrationLocale(target, post)
+			recKey := recordKey(post.Type, post.ID, locale)
 			action := "create"
-			if prevHash, exists := existingHashes[recKey]; exists {
-				if prevHash == transformed.Hash {
+			if prev, exists := existing[recKey]; exists {
+				if prev.LastHash == transformed.Hash {
 					action = "skip"
+				} else if prev.conflictsWith(transformed.Hash) {
+					action = "conflict"
+					transformed.Diagnostics = append(transformed.Diagnostics, draftConflict)
 				} else {
 					action = "update"
 				}
 			}
 			if transformed.FatalError {
 				action = "error"
+				report.ErrorCount++
+			} else if action == "conflict" {
 				report.ErrorCount++
 			} else if action == "create" {
 				report.CreatedCount++
@@ -576,7 +598,7 @@ func PreviewMapping(
 			report.Records = append(report.Records, PreviewRecord{
 				SourceID:         post.ID,
 				SourceType:       post.Type,
-				Locale:           post.Locale,
+				Locale:           locale,
 				Title:            post.Title,
 				TargetTypeKey:    target.Key,
 				Action:           action,
