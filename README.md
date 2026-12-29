@@ -45,8 +45,11 @@ cd halo-cms
 Use Go 1.27, Node.js and pnpm from `package.json`, and Vite Plus. The
 default database is PostgreSQL. The app also supports MySQL and SQLite.
 
-1. Copy `.env.example` to `.env`. Set `DATABASE_URL` and set `SETUP_TOKEN`
-   to the output of `openssl rand -hex 32`.
+1. Copy `.env.example` to `.env`. Set `DATABASE_URL`. For direct local
+   setup, set `APP_ENV=local` and use a loopback `APP_URL` that matches the
+   browser origin. No token is necessary. For remote, proxy, or production
+   setup, set `SETUP_TOKEN` to the output of `openssl rand -hex 32`.
+   Do not expose the local server through a proxy.
 2. Run `vp install --frozen-lockfile` and `pnpm exec lefthook install`.
 3. Run `go run . key:generate` to set a local app key.
 4. Run `vp run dev`. Open <http://localhost:8000/setup>. To use a different
@@ -94,11 +97,11 @@ file in a writable, durable directory. Setup does not create a PostgreSQL or
 MySQL database or change its credentials. The database user must be able to
 create tables.
 
-Open `/setup` at the configured `APP_URL`. Enter `SETUP_TOKEN` to prepare
+Open `/setup` at the configured `APP_URL`. If prompted, enter `SETUP_TOKEN` to prepare
 the database. The wizard runs only pending migrations and will not prepare
 an unrecognized database with existing tables. Set the site name, language,
 and time zone. The public URL comes from `APP_URL` and is read-only. Enter
-the token again and choose authentication. `AUTH_MODE` selects the initial
+the token again if prompted and choose authentication. `AUTH_MODE` selects the initial
 option. After setup, changing `AUTH_MODE` does not change the installed mode.
 Open `/dashboard` for the overview. The first administrator can change the
 site name, language, and time zone in Settings. Change `APP_URL` on the server

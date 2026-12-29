@@ -26,6 +26,7 @@ type AuthMode = "on" | "oidc" | "off"
 
 type SetupProps =
   | {
+      localSetup: boolean
       step: "database"
       message?: string
       canPrepare: boolean
@@ -39,6 +40,7 @@ type SetupProps =
       siteTimezone: string
       defaultMode: AuthMode
       oidcAvailable: boolean
+      localSetup: boolean
       locked: boolean
     }
   | { step: "complete"; siteName: string; needsSignIn: boolean }
@@ -53,12 +55,17 @@ const authModes = [
 
 export function DatabaseStep({
   canPrepare,
+  localSetup,
   message,
   upgrade,
 }: Extract<SetupProps, { step: "database" }>) {
   return (
     <InstallationLayout
-      description="Enter the setup token from your server’s SETUP_TOKEN setting. You’ll need it again to finish setup."
+      description={
+        localSetup
+          ? "Review the database settings before you continue."
+          : "Enter the setup token from your server’s SETUP_TOKEN setting. You’ll need it again to finish setup."
+      }
       step="database"
       title="Prepare the database"
     >
@@ -76,14 +83,16 @@ export function DatabaseStep({
         <Form action="/setup/database" method="post">
           {({ processing }) => (
             <Stack>
-              <InstallationField
-                autoComplete="off"
-                label="Setup token"
-                maxLength={256}
-                name="setup_token"
-                required
-                type="password"
-              />
+              {!localSetup && (
+                <InstallationField
+                  autoComplete="off"
+                  label="Setup token"
+                  maxLength={256}
+                  name="setup_token"
+                  required
+                  type="password"
+                />
+              )}
               {upgrade && (
                 <Stack>
                   <Label>
@@ -180,6 +189,7 @@ export function SiteStep({
 export function AuthenticationStep({
   defaultMode,
   locked,
+  localSetup,
   oidcAvailable,
   siteName,
   siteLanguage,
@@ -210,15 +220,17 @@ export function AuthenticationStep({
               <input type="hidden" name="site_name" value={siteName} />
               <input type="hidden" name="site_language" value={siteLanguage} />
               <input type="hidden" name="site_timezone" value={siteTimezone} />
-              <InstallationField
-                autoComplete="off"
-                error={errors.setup_token}
-                label="Setup token"
-                maxLength={256}
-                name="setup_token"
-                required
-                type="password"
-              />
+              {!localSetup && (
+                <InstallationField
+                  autoComplete="off"
+                  error={errors.setup_token}
+                  label="Setup token"
+                  maxLength={256}
+                  name="setup_token"
+                  required
+                  type="password"
+                />
+              )}
               <Stack>
                 <Label id="authentication-mode">Authentication method</Label>
                 <Select
