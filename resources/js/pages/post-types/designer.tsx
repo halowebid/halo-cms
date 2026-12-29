@@ -278,6 +278,37 @@ export function useRelationPicker(addRelation: () => void) {
   return { relationPattern, openRelation, openRelationPattern }
 }
 
+export function RelationShortcuts({
+  openRelationPattern,
+}: {
+  openRelationPattern: (event: MouseEvent<HTMLButtonElement>) => void
+}) {
+  return (
+    <>
+      {" "}
+      <Text size="small" tone="muted">
+        Link entries such as posts and authors. Choose Add relation for
+        guidance, or start with a pattern:
+      </Text>
+      <Box render={<div {...stylex.props(styles.tools)} />}>
+        {relationPatterns.map((pattern) => (
+          <Button
+            key={pattern.label}
+            variant="ghost"
+            size="sm"
+            value={pattern.label}
+            onClick={openRelationPattern}
+            aria-haspopup="dialog"
+          >
+            <FieldIcon kind="relation" constraints={pattern} />
+            {pattern.label}
+          </Button>
+        ))}
+      </Box>
+    </>
+  )
+}
+
 export function PostTypeDesigner({
   postType,
   activePostType,
@@ -492,21 +523,9 @@ export function PostTypeDesigner({
                       Add relation
                     </Button>
                   </Box>
-                  <Box render={<div {...stylex.props(styles.tools)} />}>
-                    {relationPatterns.map((pattern) => (
-                      <Button
-                        key={pattern.label}
-                        variant="ghost"
-                        size="sm"
-                        value={pattern.label}
-                        onClick={openRelationPattern}
-                        aria-haspopup="dialog"
-                      >
-                        <FieldIcon kind="relation" constraints={pattern} />
-                        {pattern.label}
-                      </Button>
-                    ))}
-                  </Box>
+                  <RelationShortcuts
+                    openRelationPattern={openRelationPattern}
+                  />
                   <Box
                     aria-live="polite"
                     render={<div {...stylex.props(styles.status)} />}
@@ -1117,7 +1136,13 @@ export function FieldEditor(props: FieldEditorProps) {
       }
     setDraft(item)
     requestAnimationFrame(() =>
-      document.getElementById(`field-label-${item.localId}`)?.focus(),
+      document
+        .getElementById(
+          kind === "relation"
+            ? `rel-target-${item.localId}`
+            : `field-label-${item.localId}`,
+        )
+        ?.focus(),
     )
   })
 
@@ -1233,8 +1258,27 @@ export function FieldSettings({
   })
 
   const patchRelation = useEventCallback((patch: Partial<FieldConstraints>) => {
+    const target = availableTypes?.find(
+      (item) => item.key === patch.targetTypeKey,
+    )
+
+    const constraints = { ...field.constraints, ...patch }
+
+    if (target && constraints.inverseCardinality && !constraints.inverseKey)
+      constraints.inverseKey =
+        target.key === sourceKey ? "linked_from" : sourceKey
+
+    const label =
+      target && !field.label.trim()
+        ? target.key === sourceKey
+          ? `Related ${target.plural}`
+          : target.label
+        : field.label
+
     patchField({
-      constraints: { ...field.constraints, ...patch },
+      label,
+      key: keyEdited ? field.key : suggestKey(label),
+      constraints,
     })
   })
 
@@ -1277,6 +1321,17 @@ export function FieldSettings({
     <>
       <DialogPanel>
         <Stack>
+          {field.kind === "relation" && (
+            <RelationConstraints
+              sourceLabel={sourceLabel}
+              localId={localId}
+              field={field}
+              constraints={field.constraints ?? emptyRelationConstraints}
+              availableTypes={availableTypes}
+              locked={locked}
+              onPatch={patchRelation}
+            />
+          )}
           <Box render={<div {...stylex.props(styles.inputs)} />}>
             <Stack>
               <Label htmlFor={`field-label-${localId}`}>Field label</Label>
@@ -1334,16 +1389,6 @@ export function FieldSettings({
                 Translate per locale (unchecked shares one value across locales)
               </Label>
             </HStack>
-          )}
-          {field.kind === "relation" && (
-            <RelationConstraints
-              localId={localId}
-              field={field}
-              constraints={field.constraints ?? emptyRelationConstraints}
-              availableTypes={availableTypes}
-              locked={locked}
-              onPatch={patchRelation}
-            />
           )}
           <details
             open={

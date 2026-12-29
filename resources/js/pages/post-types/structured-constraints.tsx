@@ -385,17 +385,44 @@ export const relationPatterns = [
   },
 ] as const
 
+function relationExample(
+  pattern: (typeof relationPatterns)[number],
+  source: string,
+  target?: TypeOption,
+) {
+  if (!target) return pattern.example
+
+  const forward =
+    pattern.cardinality === "many"
+      ? `many ${target.plural}`
+      : `one ${target.label}`
+  const reverse =
+    pattern.inverseCardinality === "many"
+      ? `many ${source} entries`
+      : `one ${source}`
+
+  return `Each ${source} can link to ${forward}. Each ${target.label} can link back to ${reverse}.`
+}
+
 export function RelationConstraints({
+  sourceLabel = "entry",
   localId,
   field,
   constraints,
   availableTypes,
   locked,
   onPatch,
-}: Props & { availableTypes?: TypeOption[]; locked: boolean }) {
+}: Props & {
+  sourceLabel?: string
+  availableTypes?: TypeOption[]
+  locked: boolean
+}) {
   const types = availableTypes ?? []
   const cardinality = constraints.cardinality ?? "one"
   const bidirectional = constraints.inverseCardinality !== undefined
+
+  const target = types.find((item) => item.key === constraints.targetTypeKey)
+  const sourceName = sourceLabel.trim() || "entry"
 
   const changeTarget = useEventCallback((value: string | null) => {
     onPatch({ targetTypeKey: value ?? undefined })
@@ -432,12 +459,45 @@ export function RelationConstraints({
 
   return (
     <Stack>
+      <Stack>
+        <Label htmlFor={`rel-target-${localId}`}>
+          What should this {sourceName} link to?
+        </Label>
+        <Select
+          value={constraints.targetTypeKey ?? ""}
+          disabled={locked}
+          onValueChange={changeTarget}
+        >
+          <SelectTrigger id={`rel-target-${localId}`}>
+            <SelectValue>
+              {target?.plural ??
+                constraints.targetTypeKey ??
+                "Choose post type"}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {types.map((item) => (
+              <SelectItem key={item.key} value={item.key}>
+                {item.plural} ({item.key})
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </Stack>
+      {types.length === 0 && (
+        <Text size="small" tone="muted">
+          Give this post type a name and key first, or activate another post
+          type to link to it.
+        </Text>
+      )}
       {!field.localized && (
         <Stack>
-          <Text variant="label">Relationship pattern</Text>
-          <Text tone="muted" size="small">
-            Choose how entries connect in both directions.
-          </Text>
+          <Text variant="label">How many links can each entry have?</Text>
+          {!target && (
+            <Text tone="muted" size="small">
+              Choose a post type above to see examples with your own names.
+            </Text>
+          )}
           <Box render={<div {...stylex.props(styles.patterns)} />}>
             {relationPatterns.map((pattern) => (
               <Stack key={pattern.label}>
@@ -464,7 +524,7 @@ export function RelationConstraints({
                   {pattern.label}
                 </Button>
                 <Text tone="muted" size="small">
-                  {pattern.example}
+                  {relationExample(pattern, sourceName, target)}
                 </Text>
               </Stack>
             ))}
@@ -489,33 +549,11 @@ export function RelationConstraints({
         />
       )}
       <Box render={<div {...stylex.props(styles.grid)} />}>
-        <Stack>
-          <Label htmlFor={`rel-target-${localId}`}>Target post type</Label>
-          <Select
-            value={constraints.targetTypeKey ?? ""}
-            disabled={locked}
-            onValueChange={changeTarget}
-          >
-            <SelectTrigger id={`rel-target-${localId}`}>
-              <SelectValue>
-                {types.find((item) => item.key === constraints.targetTypeKey)
-                  ?.plural ??
-                  constraints.targetTypeKey ??
-                  "Choose post type"}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              {types.map((item) => (
-                <SelectItem key={item.key} value={item.key}>
-                  {item.plural} ({item.key})
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </Stack>
         {bidirectional && (
           <Stack>
-            <Label htmlFor={`rel-inverse-${localId}`}>Inverse field key</Label>
+            <Label htmlFor={`rel-inverse-${localId}`}>
+              Link back from {target?.plural ?? "the other post type"}
+            </Label>
             <Input
               id={`rel-inverse-${localId}`}
               value={constraints.inverseKey ?? ""}
@@ -524,7 +562,8 @@ export function RelationConstraints({
               onChange={changeInverseKey}
             />
             <Text tone="muted" size="small">
-              Field name on the target post type.
+              This key names the field where editors can see and change links
+              back to {sourceName} entries.
             </Text>
           </Stack>
         )}
@@ -659,7 +698,7 @@ const styles = stylex.create({
   },
   patterns: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 15rem), 1fr))",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 11rem), 1fr))",
     gap: `calc(${tokens["--spacing"]} * 2)`,
   },
   optionRow: {
