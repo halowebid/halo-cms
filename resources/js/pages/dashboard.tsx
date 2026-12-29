@@ -1,12 +1,6 @@
 import { Link } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
-import {
-  PlusIcon,
-  LayersIcon,
-  FileTextIcon,
-  Trash2Icon,
-  ChevronRightIcon,
-} from "lucide-react"
+import { PlusIcon, FileTextIcon, ChevronRightIcon } from "lucide-react"
 
 import type { RoleSummary } from "@/types/content"
 
@@ -121,31 +115,31 @@ interface Overview {
 
 export function ContentOverview({ overview }: { overview: Overview }) {
   const metrics = [
-    {
-      label: "Active post types",
-      value: overview.activeTypes,
-      icon: LayersIcon,
-    },
-    { label: "Private drafts", value: overview.drafts, icon: FileTextIcon },
-    { label: "In trash", value: overview.trashed, icon: Trash2Icon },
+    { label: "Active post types", value: overview.activeTypes },
+    { label: "Private drafts", value: overview.drafts },
+    { label: "In trash", value: overview.trashed },
   ]
 
   return (
-    <Stack>
+    <Box render={<div {...stylex.props(styles.overview)} />}>
       <Box render={<div {...stylex.props(styles.metrics)} />}>
-        {metrics.map(({ label, value, icon: Icon }) => (
-          <Box key={label} render={<div {...stylex.props(styles.card)} />}>
-            <Box render={<div {...stylex.props(styles.label)} />}>
-              <Icon size={16} aria-hidden />
-              <Text tone="muted" size="small">
-                {label}
-              </Text>
-            </Box>
+        {metrics.map(({ label, value }, index) => (
+          <Box
+            key={label}
+            render={
+              <div
+                {...stylex.props(styles.metric, index > 0 && styles.divider)}
+              />
+            }
+          >
+            <Text tone="muted" size="small">
+              {label}
+            </Text>
             <Box render={<div {...stylex.props(styles.count)} />}>{value}</Box>
           </Box>
         ))}
       </Box>
-      <Box render={<section {...stylex.props(styles.card)} />}>
+      <Box render={<section />}>
         <Stack>
           <Box render={<div {...stylex.props(styles.actions)} />}>
             <Heading render={<h2>Recent drafts</h2>} />
@@ -206,38 +200,46 @@ export function ContentOverview({ overview }: { overview: Overview }) {
           )}
         </Stack>
       </Box>
-    </Stack>
+    </Box>
   )
 }
 
 export { Dashboard as default }
 
 const styles = stylex.create({
+  overview: {
+    display: "flex",
+    flexDirection: "column",
+    gap: `calc(${tokens["--spacing"]} * 10)`,
+  },
   metrics: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 12rem),1fr))",
-    gap: `calc(${tokens["--spacing"]} * 4)`,
-  },
-  card: {
-    backgroundColor: tokens["--card"],
-    color: tokens["--card-foreground"],
+    gridTemplateColumns: {
+      default: "repeat(3, minmax(0, 1fr))",
+      "@media (max-width: 640px)": "1fr",
+    },
     borderRadius: tokens["--radius"],
     borderStyle: "solid",
     borderWidth: 1,
-    borderColor: tokens["--card-border"],
-    padding: "clamp(1rem,2vw,1.5rem)",
+    borderColor: tokens["--border"],
   },
-  label: {
-    display: "flex",
-    alignItems: "center",
-    gap: `calc(${tokens["--spacing"]} * 2)`,
-    color: tokens["--muted-foreground"],
+  metric: {
+    padding: "clamp(1rem, 2vw, 1.5rem)",
+    minHeight: "8rem",
+  },
+  divider: {
+    borderInlineStartWidth: { default: 1, "@media (max-width: 640px)": 0 },
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: tokens["--border"],
+    borderBlockStartWidth: { default: 0, "@media (max-width: 640px)": 1 },
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: tokens["--border"],
   },
   count: {
-    fontSize: "2rem",
+    fontSize: "1.75rem",
     fontWeight: 500,
     letterSpacing: "-0.04em",
-    marginBlockStart: `calc(${tokens["--spacing"]} * 3)`,
+    marginBlockStart: `calc(${tokens["--spacing"]} * 2)`,
     fontVariantNumeric: "tabular-nums",
   },
   actions: {
