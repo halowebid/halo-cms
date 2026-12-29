@@ -74,6 +74,45 @@ export function MediaLibrary({
   )
 }
 
+const kindLabels = {
+  "": "All types",
+  image: "Images",
+  file: "Documents & files",
+}
+
+export function FolderSelect({
+  folders,
+  value,
+  label,
+  id,
+}: {
+  folders: MediaFolder[]
+  value?: string
+  label?: string
+  id?: string
+}) {
+  return (
+    <Select key={value} name="folderId" defaultValue={value ?? ""}>
+      <SelectTrigger id={id} aria-label={label}>
+        <SelectValue>
+          {(selected) =>
+            folders.find((folder) => folder.id === selected)?.name ??
+            "Library root"
+          }
+        </SelectValue>
+      </SelectTrigger>
+      <SelectPopup>
+        <SelectItem value="">Library root</SelectItem>
+        {folders.map((folder) => (
+          <SelectItem key={folder.id} value={folder.id}>
+            {folder.name}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  )
+}
+
 export function MediaUploadForm({
   folders,
   currentFolder,
@@ -133,19 +172,11 @@ export function MediaUploadForm({
               </Stack>
               <Stack>
                 <Label htmlFor="media-folder">Folder</Label>
-                <Select name="folderId" defaultValue={currentFolder}>
-                  <SelectTrigger id="media-folder">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectPopup>
-                    <SelectItem value="">Library root</SelectItem>
-                    {folders.map((folder) => (
-                      <SelectItem key={folder.id} value={folder.id}>
-                        {folder.name}
-                      </SelectItem>
-                    ))}
-                  </SelectPopup>
-                </Select>
+                <FolderSelect
+                  folders={folders}
+                  value={currentFolder}
+                  id="media-folder"
+                />
               </Stack>
             </Box>
             <HStack>
@@ -260,16 +291,18 @@ export function MediaFilterBar({
             defaultValue={search}
             placeholder="Search by asset name"
           />
-          <select
-            name="kind"
-            aria-label="Filter by asset kind"
-            defaultValue={kind}
-            {...stylex.props(styles.select)}
-          >
-            <option value="">All types</option>
-            <option value="image">Images</option>
-            <option value="file">Documents & files</option>
-          </select>
+          <Select key={kind} name="kind" items={kindLabels} defaultValue={kind}>
+            <SelectTrigger aria-label="Filter by asset kind">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              {Object.entries(kindLabels).map(([value, label]) => (
+                <SelectItem value={value} key={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
           <Button type="submit" variant="outline" disabled={processing}>
             Filter
           </Button>
@@ -344,19 +377,11 @@ export function MediaAssetCard({
                 placeholder="Caption"
                 maxLength={1000}
               />
-              <select
-                name="folderId"
-                aria-label={`Folder for ${asset.name}`}
-                defaultValue={asset.folderId}
-                {...stylex.props(styles.select)}
-              >
-                <option value="">Library root</option>
-                {folders.map((folder) => (
-                  <option key={folder.id} value={folder.id}>
-                    {folder.name}
-                  </option>
-                ))}
-              </select>
+              <FolderSelect
+                folders={folders}
+                value={asset.folderId}
+                label={`Folder for ${asset.name}`}
+              />
               <Button
                 type="submit"
                 size="sm"
@@ -437,15 +462,5 @@ const styles = stylex.create({
     justifyContent: "center",
     borderRadius: tokens["--radius"],
     backgroundColor: tokens["--muted"],
-  },
-  select: {
-    borderColor: tokens["--input"],
-    borderRadius: tokens["--radius"],
-    borderStyle: "solid",
-    borderWidth: 1,
-    backgroundColor: tokens["--background"],
-    color: tokens["--foreground"],
-    padding: "0.45rem 0.65rem",
-    fontSize: "0.875rem",
   },
 })
