@@ -8,6 +8,12 @@ import {
   ArrowUpIcon,
   ArrowDownIcon,
   PencilIcon,
+  Link2Icon,
+  TypeIcon,
+  HashIcon,
+  ListChecksIcon,
+  LayersIcon,
+  ImageIcon,
   Trash2Icon,
   EyeIcon,
 } from "lucide-react"
@@ -101,15 +107,18 @@ export function useDesignerFields(
 
   const [announcement, setAnnouncement] = useState("")
 
-  const [editing, setEditing] = useState<DesignerField | "new" | null>(null)
+  const [editing, setEditing] = useState<
+    DesignerField | "new" | "relation" | null
+  >(null)
 
   const addField = useEventCallback(() => setEditing("new"))
+  const addRelation = useEventCallback(() => setEditing("relation"))
   const closeEditor = useEventCallback(() => setEditing(null))
 
   const finish = useEventCallback((item: DesignerField) => {
     markDirty()
 
-    if (editing === "new") {
+    if (typeof editing === "string") {
       setFields([...fields, item])
       setAnnouncement(`${item.field.label} added.`)
     } else {
@@ -165,6 +174,7 @@ export function useDesignerFields(
     finish,
     closeEditor,
     addField,
+    addRelation,
     removeField,
     moveField,
   }
@@ -270,6 +280,7 @@ export function PostTypeDesigner({
     fields,
     announcement,
     addField,
+    addRelation,
     editing,
     setEditing,
     finish,
@@ -401,9 +412,24 @@ export function PostTypeDesigner({
                         </h2>
                       }
                     />
-                    <Button id="add-field" variant="outline" onClick={addField}>
+                  </Box>
+                  <Box render={<div {...stylex.props(styles.tools)} />}>
+                    <Button
+                      id="add-field"
+                      variant="outline"
+                      onClick={addField}
+                      aria-haspopup="dialog"
+                    >
                       <PlusIcon size={16} aria-hidden />
-                      Add field
+                      Add field ({fieldKinds.length} types)
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={addRelation}
+                      aria-haspopup="dialog"
+                    >
+                      <Link2Icon size={16} aria-hidden />
+                      Add relation
                     </Button>
                   </Box>
                   <Box
@@ -941,7 +967,7 @@ export function DesignerFieldRow({
 }
 
 interface FieldEditorProps {
-  editing: DesignerField | "new"
+  editing: DesignerField | "new" | "relation"
   allFields: DesignerField[]
   availableTypes?: TypeOption[]
   activeFields: Map<string, Field>
@@ -951,18 +977,25 @@ interface FieldEditorProps {
   onClose: () => void
 }
 
+function newField(kind: FieldKind): DesignerField {
+  return {
+    localId: nanoid(),
+    field: { id: "", key: "", label: "", kind, required: false },
+  }
+}
+
 export function FieldEditor(props: FieldEditorProps) {
   const { editing, onClose } = props
-  const [draft, setDraft] = useState(editing === "new" ? null : editing)
+  const [draft, setDraft] = useState(() => {
+    if (editing === "new") return null
+    return editing === "relation" ? newField("relation") : editing
+  })
 
   const choose = useEventCallback((kind: FieldKind) => {
-    const localId = nanoid()
-    setDraft({
-      localId,
-      field: { id: "", key: "", label: "", kind, required: false },
-    })
+    const item = newField(kind)
+    setDraft(item)
     requestAnimationFrame(() =>
-      document.getElementById(`field-label-${localId}`)?.focus(),
+      document.getElementById(`field-label-${item.localId}`)?.focus(),
     )
   })
 
@@ -976,10 +1009,10 @@ export function FieldEditor(props: FieldEditorProps) {
         frameTitle={
           <DialogTitle>
             {draft
-              ? editing === "new"
-                ? "Configure field"
+              ? typeof editing === "string"
+                ? `Configure field · ${fieldKindLabel(draft.field.kind)}`
                 : `Edit ${draft.field.label}`
-              : "Choose a field type"}
+              : `Choose a field type (${fieldKinds.length})`}
           </DialogTitle>
         }
       >
@@ -1175,13 +1208,20 @@ export function FieldSettings({
   )
 }
 
-const groups: { title: string; kinds: FieldKind[] }[] = [
+const groups: { title: string; icon: typeof TypeIcon; kinds: FieldKind[] }[] = [
+  {
+    title: "Relations and media",
+    icon: ImageIcon,
+    kinds: ["relation", "media", "map"],
+  },
   {
     title: "Text and links",
+    icon: TypeIcon,
     kinds: ["text", "textarea", "richtext", "email", "url", "slug"],
   },
   {
     title: "Numbers and dates",
+    icon: HashIcon,
     kinds: [
       "integer",
       "decimal",
@@ -1194,6 +1234,7 @@ const groups: { title: string; kinds: FieldKind[] }[] = [
   },
   {
     title: "Choices",
+    icon: ListChecksIcon,
     kinds: [
       "boolean",
       "select",
@@ -1203,9 +1244,10 @@ const groups: { title: string; kinds: FieldKind[] }[] = [
       "color",
     ],
   },
-  { title: "Media and relationships", kinds: ["media", "relation", "map"] },
+
   {
     title: "Structured data",
+    icon: LayersIcon,
     kinds: ["group", "repeater", "flexible", "json", "computed"],
   },
 ]
@@ -1230,7 +1272,7 @@ export function FieldPicker({
         .includes(search),
     )
 
-    return kinds.length ? [{ title: group.title, kinds }] : []
+    return kinds.length ? [{ ...group, kinds }] : []
   })
 
   const select = useEventCallback((event: MouseEvent<HTMLButtonElement>) => {
@@ -1257,7 +1299,8 @@ export function FieldPicker({
         {matches.map((group) => (
           <Stack key={group.title}>
             <Text size="small" tone="muted">
-              {group.title}
+              <group.icon aria-hidden size={14} /> {group.title} ·{" "}
+              {group.kinds.length}
             </Text>
             <Box render={<div {...stylex.props(styles.choices)} />}>
               {group.kinds.map((kind) => (
@@ -1279,6 +1322,7 @@ export function FieldPicker({
 }
 
 const styles = stylex.create({
+  tools: { display: "flex", gap: "0.5rem", flexWrap: "wrap" },
   choices: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 12rem),1fr))",
