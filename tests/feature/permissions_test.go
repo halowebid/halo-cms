@@ -93,9 +93,24 @@ func TestRoleSeparationBetweenDesignActivationAndContent(t *testing.T) {
 		"candidateId": {pt.CandidateID}, "activeId": {""},
 	}).AssertValid()
 	entryJSON, _ := json.Marshal(map[string]any{pt.Fields[0].ID: "Secret Draft"})
-	client.ActingAs(&admin).Post("/dashboard/content/"+pt.ID, url.Values{
+	workspace := "/dashboard/content/" + pt.ID
+	save := url.Values{
 		"schemaRevision": {pt.CandidateID}, "operationId": {"adminSecretDraft00001"}, "changesJson": {string(entryJSON)}, "clearJson": {"[]"},
-	}).AssertValid()
+	}
+	var draft models.Entry
+	client.ActingAs(&admin).Post(workspace, save).AssertValid().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entry", func(value models.Entry) bool {
+			draft = value
+			return value.ID != "" && value.DraftID != ""
+		}).Etc()
+	})
+	save.Set("operationId", "deniedDraftEdit000001")
+	save.Set("expectedDraft", draft.DraftID)
+	save.Set("changesJson", `{"`+pt.Fields[0].ID+`":"Unauthorized edit"}`)
+	designer.Patch(workspace+"/"+draft.ID, save).AssertStatus(403)
+	client.AssertDatabaseCount("content_revisions", 1)
+	client.ActingAs(&admin).Get(workspace+"/"+draft.ID+"/edit").AssertProp("entry.draftId", draft.DraftID).
+		AssertProp("entry.values."+pt.Fields[0].ID, "Secret Draft")
 
 	// Designer still cannot inspect private records or open the content workspace (403).
 	designer.Get("/dashboard/content/" + pt.ID).AssertStatus(403)
