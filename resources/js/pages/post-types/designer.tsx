@@ -229,6 +229,32 @@ export function useDesignerLocales(
   }
 }
 
+export function useRelationPicker(addRelation: () => void) {
+  const [relationPattern, setRelationPattern] = useState<
+    (typeof relationPatterns)[number] | null
+  >(null)
+
+  const openRelation = useEventCallback(() => {
+    setRelationPattern(null)
+    addRelation()
+  })
+
+  const openRelationPattern = useEventCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      const pattern = relationPatterns.find(
+        (item) => item.label === event.currentTarget.value,
+      )
+
+      if (!pattern) return
+
+      setRelationPattern(pattern)
+      addRelation()
+    },
+  )
+
+  return { relationPattern, openRelation, openRelationPattern }
+}
+
 export function PostTypeDesigner({
   postType,
   activePostType,
@@ -291,37 +317,8 @@ export function PostTypeDesigner({
     moveField,
   } = useDesignerFields(initial, markDirty)
 
-  const [relationPattern, setRelationPattern] = useState<
-    (typeof relationPatterns)[number] | null
-  >(null)
-
-  const relationTypes = [...(availableTypes ?? [])]
-
-  if (key && !relationTypes.some((type) => type.key === key)) {
-    relationTypes.push({
-      key,
-      label: label || key,
-      plural: plural || label || key,
-    })
-  }
-
-  const openRelation = useEventCallback(() => {
-    setRelationPattern(null)
-    addRelation()
-  })
-
-  const openRelationPattern = useEventCallback(
-    (event: MouseEvent<HTMLButtonElement>) => {
-      const pattern = relationPatterns.find(
-        (item) => item.label === event.currentTarget.value,
-      )
-
-      if (!pattern) return
-
-      setRelationPattern(pattern)
-      addRelation()
-    },
-  )
+  const { relationPattern, openRelation, openRelationPattern } =
+    useRelationPicker(addRelation)
 
   const base = "/dashboard/post-types"
 
@@ -520,7 +517,10 @@ export function PostTypeDesigner({
           <FieldEditor
             editing={editing}
             allFields={fields}
-            availableTypes={relationTypes}
+            availableTypes={availableTypes}
+            sourceKey={key}
+            sourceLabel={label}
+            sourcePlural={plural}
             relationPattern={relationPattern}
             activeFields={activeFields}
             hasActiveType={hasActiveType}
@@ -1018,6 +1018,9 @@ export function DesignerFieldRow({
 const emptyRelationConstraints: FieldConstraints = {}
 
 interface FieldEditorProps {
+  sourceKey: string
+  sourceLabel: string
+  sourcePlural: string
   editing: DesignerField | "new" | "relation"
   allFields: DesignerField[]
   availableTypes?: TypeOption[]
@@ -1099,15 +1102,63 @@ export function FieldEditor(props: FieldEditorProps) {
   )
 }
 
+function fieldPermissions(
+  field: Field,
+  activeField: Field | undefined,
+  hasActiveType: boolean,
+) {
+  const locked = Boolean(activeField)
+
+  const requiredLocked = locked
+    ? !activeField?.required
+    : hasActiveType && !field.required
+
+  const uniqueLocked = locked && !activeField?.unique && field.kind !== "slug"
+
+  const translatable =
+    field.kind !== "relation" || !field.constraints?.inverseCardinality
+
+  return { requiredLocked, uniqueLocked, translatable }
+}
+
+function fieldComplete(field: Field) {
+  if (!field.label.trim() || !field.key.trim()) return false
+
+  if (field.kind !== "relation") return true
+
+  const settings = field.constraints
+
+  if (!settings?.targetTypeKey?.trim()) return false
+
+  return !settings.inverseCardinality || Boolean(settings.inverseKey?.trim())
+}
+
 export function FieldSettings({
   initial,
   allFields,
-  availableTypes,
+  sourceKey,
+  sourceLabel,
+  sourcePlural,
+  availableTypes: targets,
   activeFields,
   hasActiveType,
   hasLocales,
   onFinish,
 }: FieldEditorProps & { initial: DesignerField }) {
+  const [availableTypes] = useState(() => {
+    if (!sourceKey || targets?.some((type) => type.key === sourceKey))
+      return targets
+
+    return [
+      ...(targets ?? []),
+      {
+        key: sourceKey,
+        label: sourceLabel || sourceKey,
+        plural: sourcePlural || sourceLabel || sourceKey,
+      },
+    ]
+  })
+
   const { localId } = initial
   const activeField = activeFields.get(initial.field.id)
   const [field, setField] = useState(initial.field)
@@ -1125,18 +1176,20 @@ export function FieldSettings({
   const [keyEdited, setKeyEdited] = useState(Boolean(initial.field.key))
   const locked = Boolean(activeField)
 
-  const requiredLocked = locked
-    ? !activeField?.required
-    : hasActiveType && !field.required
-
-  const uniqueLocked = locked && !activeField?.unique && field.kind !== "slug"
+  const { requiredLocked, uniqueLocked, translatable } = fieldPermissions(
+    field,
+    activeField,
+    hasActiveType,
+  )
 
   const patchField = useEventCallback((change: Partial<Field>) => {
     setField((current) => ({ ...current, ...change }))
   })
 
   const patchRelation = useEventCallback((patch: Partial<FieldConstraints>) => {
-    patchField({ constraints: { ...field.constraints, ...patch } })
+    patchField({
+      constraints: { ...field.constraints, ...patch },
+    })
   })
 
   const changeLabel = useEventCallback(
@@ -1223,23 +1276,19 @@ export function FieldSettings({
             />
             <Label htmlFor={`required-${localId}`}>Required</Label>
           </HStack>
-          {hasLocales &&
-            !(
-              field.kind === "relation" && field.constraints?.inverseCardinality
-            ) && (
-              <HStack>
-                <Checkbox
-                  id={`localized-${localId}`}
-                  checked={Boolean(field.localized)}
-                  disabled={locked}
-                  onCheckedChange={changeLocalized}
-                />
-                <Label htmlFor={`localized-${localId}`}>
-                  Translate per locale (unchecked shares one value across
-                  locales)
-                </Label>
-              </HStack>
-            )}
+          {hasLocales && translatable && (
+            <HStack>
+              <Checkbox
+                id={`localized-${localId}`}
+                checked={Boolean(field.localized)}
+                disabled={locked}
+                onCheckedChange={changeLocalized}
+              />
+              <Label htmlFor={`localized-${localId}`}>
+                Translate per locale (unchecked shares one value across locales)
+              </Label>
+            </HStack>
+          )}
           {field.kind === "relation" && (
             <RelationConstraints
               localId={localId}
@@ -1288,15 +1337,7 @@ export function FieldSettings({
       <DialogFooter>
         <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
         <Button
-          disabled={
-            duplicateKey ||
-            !field.label.trim() ||
-            !field.key.trim() ||
-            (field.kind === "relation" &&
-              (!field.constraints?.targetTypeKey?.trim() ||
-                (field.constraints.inverseCardinality !== undefined &&
-                  !field.constraints.inverseKey?.trim())))
-          }
+          disabled={duplicateKey || !fieldComplete(field)}
           onClick={finish}
         >
           Finish
