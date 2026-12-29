@@ -1,0 +1,138 @@
+package feature_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"testing"
+
+	siteactions "github.com/halowebid/halo-cms/actions/site"
+	wpactions "github.com/halowebid/halo-cms/actions/wpmigrations"
+	"github.com/halowebid/halo-cms/models"
+	"github.com/halowebid/halo-cms/tests"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
+	"go.laravel.com/webtest"
+)
+
+func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T) {
+	const password = "sufficiently long password"
+	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}))
+	client.Post("/setup", url.Values{
+		"setup_token": {setupToken}, "mode": {"on"}, "name": {"CMS Admin"}, "email": {"admin@example.com"},
+		"password": {password}, "password_confirmation": {password},
+		"site_name": {"Cutover Studio"}, "site_language": {"en"}, "site_timezone": {"UTC"},
+	}).AssertRedirect("/setup/complete")
+
+	admin, _ := model.Query[models.User]().WhereEq("email", "admin@example.com").First(client.Context())
+	auth := client.ActingAs(&admin)
+
+	// Create and activate target post type.
+	fieldsJSON, _ := json.Marshal([]models.Field{
+		{Key: "title", Label: "Title", Kind: "text", Required: true},
+		{Key: "slug", Label: "Slug", Kind: "slug", Required: true},
+	})
+	auth.Post(postTypesPath, url.Values{
+		"label": {"Post"}, "plural": {"Posts"}, "key": {"post"}, "kind": {"collection"}, "fieldsJson": {string(fieldsJSON)},
+	}).AssertValid()
+	var pt models.PostType
+	auth.Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { pt = value; return value.ID != "" }).Etc()
+	})
+	auth.Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{
+		"candidateId": {pt.CandidateID}, "activeId": {""},
+	}).AssertValid()
+
+	// Initial WordPress snapshot with 2 posts.
+	v1 := `{
+		"installation": "wp-prod",
+		"sites": [{
+			"blog_id": 1,
+			"prefix": "wp_",
+			"timezone": "UTC",
+			"permalink_structure": "/%year%/%monthnum%/%postname%/",
+			"posts": [
+				{"id": 101, "type": "post", "status": "publish", "slug": "first-post", "title": "First Post v1", "published_at": "2024-05-10T10:00:00Z"},
+				{"id": 102, "type": "post", "status": "publish", "slug": "second-post", "title": "Second Post v1", "published_at": "2024-06-15T10:00:00Z"}
+			]
+		}]
+	}`
+	auth.Post("/dashboard/migrations/wordpress", url.Values{
+		"name":       {"Prod Site"},
+		"sourceText": {v1},
+	}).AssertValid()
+
+	sites, err := wpactions.ListSites(client.Context())
+	if err != nil || len(sites) != 1 {
+		t.Fatalf("expected 1 migration site, got err=%v len=%d", err, len(sites))
+	}
+	siteID := sites[0].ID
+
+	// Execute initial import.
+	auth.Post("/dashboard/migrations/wordpress/"+siteID+"/run", url.Values{}).
+		AssertRedirect("/dashboard/migrations/wordpress/" + siteID)
+
+	rec1, err := wpactions.ReconcileSite(client.Context(), siteID)
+	if err != nil {
+		t.Fatalf("reconcile v1: %v", err)
+	}
+	if !rec1.ReadyForCutover || rec1.ExistingDocumentCount != 2 || rec1.MissingCount != 0 || rec1.HashDriftCount != 0 {
+		t.Fatalf("expected ready reconciliation after v1 import, got %+v", rec1)
+	}
+
+	// Incremental sync: modify post #101 and add new post #103 while #102 stays unchanged.
+	v2 := `{
+		"installation": "wp-prod",
+		"sites": [{
+			"blog_id": 1,
+			"prefix": "wp_",
+			"timezone": "UTC",
+			"permalink_structure": "/%year%/%monthnum%/%postname%/",
+			"posts": [
+				{"id": 101, "type": "post", "status": "publish", "slug": "first-post", "title": "First Post v2 Updated", "published_at": "2024-05-10T10:00:00Z"},
+				{"id": 102, "type": "post", "status": "publish", "slug": "second-post", "title": "Second Post v1", "published_at": "2024-06-15T10:00:00Z"},
+				{"id": 103, "type": "post", "status": "publish", "slug": "third-post", "title": "Third Post New", "published_at": "2024-07-20T10:00:00Z"}
+			]
+		}]
+	}`
+	auth.Post("/dashboard/migrations/wordpress/"+siteID+"/sync", url.Values{
+		"sourceText": {v2},
+	}).AssertRedirect("/dashboard/migrations/wordpress/" + siteID)
+
+	// Reconciliation detects exactly 1 missing + 1 hash drift before re-running import.
+	recDrift, err := wpactions.ReconcileSite(client.Context(), siteID)
+	if err != nil {
+		t.Fatalf("reconcile drift: %v", err)
+	}
+	if recDrift.ReadyForCutover || recDrift.MissingCount != 1 || recDrift.HashDriftCount != 1 {
+		t.Fatalf("expected 1 missing + 1 drift after sync, got %+v", recDrift)
+	}
+
+	// Re-run import -> delta applied (1 created, 1 updated, 1 skipped).
+	auth.Post("/dashboard/migrations/wordpress/"+siteID+"/run", url.Values{}).
+		AssertRedirect("/dashboard/migrations/wordpress/" + siteID)
+
+	detail, _ := wpactions.GetSiteDetail(client.Context(), siteID)
+	if detail.LastReport == nil || detail.LastReport.CreatedCount != 1 || detail.LastReport.UpdatedCount != 1 || detail.LastReport.SkippedCount != 1 {
+		t.Fatalf("expected 1 created, 1 updated, 1 skipped on incremental run, got %+v", detail.LastReport)
+	}
+
+	// Generate legacy WordPress 301 redirects.
+	auth.Post("/dashboard/migrations/wordpress/"+siteID+"/redirects", url.Values{}).
+		AssertRedirect("/dashboard/migrations/wordpress/" + siteID)
+
+	redirects, err := siteactions.ListRedirects(client.Context())
+	if err != nil || len(redirects) != 3 {
+		t.Fatalf("expected 3 legacy 301 redirects, got err=%v len=%d", err, len(redirects))
+	}
+
+	// Verify legacy permalink redirects to /content/post/first-post.
+	resp := client.WithoutRedirects().Get("/2024/05/first-post")
+	resp.AssertStatus(http.StatusMovedPermanently)
+	resp.AssertHeader("Location", "/content/post/first-post")
+
+	// Download JSON reconciliation audit report.
+	auth.Get("/dashboard/migrations/wordpress/" + siteID + "/reconciliation.json").
+		AssertOK().
+		AssertSee(`"readyForCutover":true`)
+}

@@ -405,3 +405,26 @@ export interface SiteRedirect {
   hits: number
   notes: string
 }
+
+export interface CutoverCheck {
+  key: string
+  label: string
+  passed: boolean
+  detail: string
+}
+
+export interface ReconciliationReport {
+  siteId: string
+  siteName: string
+  sourceMappedCount: number
+  importedRecordCount: number
+  existingDocumentCount: number
+  publishedDocumentCount: number
+  missingCount: number
+  hashDriftCount: number
+  orphanedRecordCount: number
+  errorCount: number
+  legacyRedirectsCreated: number
+  readyForCutover: boolean
+  checks: CutoverCheck[]
+}

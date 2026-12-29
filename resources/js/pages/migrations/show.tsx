@@ -5,6 +5,7 @@ import type {
   MigrationInventory,
   MigrationReport,
   PostType,
+  ReconciliationReport,
   WPMigrationRun,
   WPSiteDetail,
 } from "@/types/content"
@@ -20,13 +21,16 @@ import { Workspace } from "@/layouts/workspace"
 import { tokens } from "@/styles/tokens.stylex"
 
 import { VisualFieldMapper } from "./mapper"
+import { ReconciliationPanel } from "./reconcile-panel"
 
 export function WordPressMigrationShow({
   detail,
   postTypes,
+  reconciliation,
 }: {
   detail: WPSiteDetail
   postTypes: PostType[]
+  reconciliation?: ReconciliationReport
 }) {
   const { site, inventory, mapping, lastReport, runs } = detail
 
@@ -52,6 +56,7 @@ export function WordPressMigrationShow({
           siteId={site.id}
         />
         <MigrationExecutionBar siteId={site.id} />
+        {reconciliation && <ReconciliationPanel report={reconciliation} />}
         {lastReport && <MigrationReportPanel report={lastReport} />}
         {runs.length > 0 && <MigrationRunsPanel runs={runs} />}
       </Stack>

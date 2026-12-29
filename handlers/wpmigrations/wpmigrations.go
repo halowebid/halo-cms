@@ -83,6 +83,10 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
+	reconciliation, err := wpactions.ReconcileSite(r, r.PathValue("site"))
+	if err != nil {
+		return failure(err)
+	}
 	allTypes, err := posttypes.List(r)
 	if err != nil {
 		return web.Fail(err)
@@ -98,8 +102,9 @@ func Show(r *web.Request) *web.Response {
 		}
 	}
 	return inertia.Render("migrations/show", inertia.Props{
-		"detail":    detail,
-		"postTypes": activeTypes,
+		"detail":         detail,
+		"postTypes":      activeTypes,
+		"reconciliation": reconciliation,
 	})
 }
 
@@ -137,6 +142,61 @@ func Run(r *web.Request) *web.Response {
 		return failure(err)
 	}
 	return web.Redirect("/dashboard/migrations/wordpress/" + siteID).WithStatus(http.StatusSeeOther)
+}
+
+type syncSourceInput struct {
+	File       *web.Upload `json:"file"`
+	SourceText string      `json:"sourceText"`
+}
+
+func (f *syncSourceInput) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.SourceText, rule.Max(2097152)),
+	)
+}
+
+func Sync(r *web.Request) *web.Response {
+	form, err := r.Validate[syncSourceInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	var raw []byte
+	if form.File != nil {
+		f, err := form.File.Open()
+		if err != nil {
+			return web.Fail(err)
+		}
+		defer f.Close()
+		raw, err = io.ReadAll(io.LimitReader(f, wpactions.MaxSourceBytes+1))
+		if err != nil {
+			return web.Fail(err)
+		}
+	} else if strings.TrimSpace(form.SourceText) != "" {
+		raw = []byte(form.SourceText)
+	} else {
+		return web.Invalid("form", "Upload or paste an updated WordPress snapshot to sync.")
+	}
+	siteID := r.PathValue("site")
+	if _, err := wpactions.SyncSnapshot(r, siteID, raw); err != nil {
+		return failure(err)
+	}
+	return web.Redirect("/dashboard/migrations/wordpress/" + siteID).WithStatus(http.StatusSeeOther)
+}
+
+func GenerateRedirects(r *web.Request) *web.Response {
+	siteID := r.PathValue("site")
+	if _, err := wpactions.GenerateLegacyRedirects(r, siteID); err != nil {
+		return failure(err)
+	}
+	return web.Redirect("/dashboard/migrations/wordpress/" + siteID).WithStatus(http.StatusSeeOther)
+}
+
+func ReconciliationJSON(r *web.Request) *web.Response {
+	report, err := wpactions.ReconcileSite(r, r.PathValue("site"))
+	if err != nil {
+		return failure(err)
+	}
+	return web.JSON(report).WithHeader("Content-Disposition", "attachment; filename=\"reconciliation-"+report.SiteID+".json\"")
 }
 
 func failure(err error) *web.Response {
