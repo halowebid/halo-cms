@@ -43,6 +43,7 @@ func ParseSchemaPackage(raw []byte) (models.PostType, error) {
 	}
 	pt := pkg.PostType
 	pt.ID, pt.CandidateID, pt.ActiveID = "", "", ""
+	pt.ACFGroupKey = ""
 	pt.Fields = clearFieldIDs(pt.Fields)
 	check := pt
 	check.Fields = assignPreviewIDs(pt.Fields, "preview")
@@ -180,6 +181,7 @@ func DuplicateTemplate(ctx context.Context, id string) (models.PostType, error) 
 	pt.Label = pt.Label + " copy"
 	pt.Plural = pt.Plural + " copy"
 	pt.Key = trimKey(pt.Key+"_copy", 64)
+	pt.ACFGroupKey = ""
 	pt.Fields = clearFieldIDs(pt.Fields)
 	return pt, nil
 }
@@ -188,6 +190,7 @@ func clearFieldIDs(fields []models.Field) []models.Field {
 	result := make([]models.Field, len(fields))
 	for i, f := range fields {
 		f.ID = ""
+		f.ACFFieldKey = ""
 		if len(f.Fields) > 0 {
 			f.Fields = clearFieldIDs(f.Fields)
 		}
@@ -272,7 +275,7 @@ func ParseACFJSON(raw []byte) (ACFImportResult, error) {
 		return ACFImportResult{}, invalid("Import one ACF field group at a time.")
 	}
 	group := groups[0]
-	if strings.TrimSpace(group.Key) == "" || group.Key != strings.TrimSpace(group.Key) {
+	if !acfKeyPattern.MatchString(group.Key) {
 		return ACFImportResult{}, invalid("Provide an ACF group key without surrounding spaces.")
 	}
 	if err := checkACFKeys(group.Fields, make(map[string]bool)); err != nil {
@@ -296,11 +299,12 @@ func ParseACFJSON(raw []byte) (ACFImportResult, error) {
 	}
 	return ACFImportResult{
 		Definition: models.PostType{
-			Label:  label,
-			Plural: plural,
-			Key:    typeKey,
-			Kind:   "collection",
-			Fields: fields,
+			ACFGroupKey: group.Key,
+			Label:       label,
+			Plural:      plural,
+			Key:         typeKey,
+			Kind:        "collection",
+			Fields:      fields,
 		},
 		Report: report,
 	}, nil
@@ -308,7 +312,7 @@ func ParseACFJSON(raw []byte) (ACFImportResult, error) {
 
 func checkACFKeys(fields []acfField, seen map[string]bool) error {
 	for _, field := range fields {
-		if field.Key == "" || field.Key != strings.TrimSpace(field.Key) || seen[field.Key] {
+		if !acfKeyPattern.MatchString(field.Key) || seen[field.Key] {
 			return invalid("Each ACF field must have a unique key without surrounding spaces.")
 		}
 		seen[field.Key] = true
@@ -353,10 +357,11 @@ func convertACFFields(source []acfField, depth int, report *[]ACFImportItem) []m
 			label = key
 		}
 		field := models.Field{
-			Key:      key,
-			Label:    label,
-			Required: asTruthy(item.Required),
-			Help:     truncateBytes(strings.TrimSpace(item.Instructions), 500),
+			ACFFieldKey: item.Key,
+			Key:         key,
+			Label:       label,
+			Required:    asTruthy(item.Required),
+			Help:        truncateBytes(strings.TrimSpace(item.Instructions), 500),
 		}
 		if depth == 0 && currentTab != "" {
 			field.Tab = truncateBytes(currentTab, 64)

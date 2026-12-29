@@ -23,6 +23,7 @@ func (e *ValidationError) Error() string { return e.Message }
 func (e *ValidationError) Unwrap() error { return ErrInvalid }
 
 type PostType struct {
+	ACFGroupKey   string   `json:"acfGroupKey,omitempty"`
 	ID            string   `json:"id"`
 	Label         string   `json:"label"`
 	Plural        string   `json:"plural"`
@@ -85,6 +86,7 @@ type Constraints struct {
 }
 
 type Field struct {
+	ACFFieldKey string           `json:"acfFieldKey,omitempty"`
 	ID          string           `json:"id"`
 	Key         string           `json:"key"`
 	Label       string           `json:"label"`

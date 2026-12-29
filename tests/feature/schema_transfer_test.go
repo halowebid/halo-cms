@@ -189,8 +189,19 @@ func TestACFJSONImportPreviewAndSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client.Post(postTypesPath, url.Values{
-		"label": {imported.Label}, "plural": {imported.Plural}, "key": {imported.Key}, "kind": {imported.Kind}, "fieldsJson": {string(fieldsJSON)},
-	}).AssertValid().AssertInertia("post-types/edit")
+	if imported.ACFGroupKey != "group_property" || orientation.ACFFieldKey != "field_orientation" {
+		t.Fatal("missing ACF source identity")
+	}
+	form := url.Values{
+		"label": {imported.Label}, "plural": {imported.Plural}, "key": {imported.Key}, "kind": {imported.Kind},
+		"fieldsJson": {string(fieldsJSON)}, "acfGroupKey": {imported.ACFGroupKey},
+	}
+	client.Post(postTypesPath, form).AssertValid().AssertInertia("post-types/edit").
+		AssertProp("postType.acfGroupKey", "group_property").
+		AssertProp("postType.fields.3.fields.2.acfFieldKey", "field_orientation")
+	form.Set("key", "renamed_listing")
+	client.From(postTypesPath+"/create").Post(postTypesPath, form).AssertInvalid("form")
 	client.AssertDatabaseCount("post_types", 1)
+	client.AssertDatabaseCount("type_revisions", 1)
+	client.AssertDatabaseCount("documents", 0)
 }

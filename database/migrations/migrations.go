@@ -39,4 +39,5 @@ var All = []db.Migration{
 	{Name: "2026_12_13_000001_create_cms_webhooks", Run: createCMSWebhooks},
 	{Name: "2026_12_14_000000_create_editorial_reviews", Run: createEditorialReviews},
 	{Name: "2026_12_14_000001_create_editorial_comments", Run: createEditorialComments},
+	{Name: "2026_12_15_000000_create_acf_group_bindings", Run: createACFGroupBindings},
 }

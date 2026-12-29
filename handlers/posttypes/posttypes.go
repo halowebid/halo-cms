@@ -17,6 +17,7 @@ import (
 )
 
 type input struct {
+	ACFGroupKey   string `json:"acfGroupKey"`
 	Label         string `json:"label"`
 	Plural        string `json:"plural"`
 	Key           string `json:"key"`
@@ -30,6 +31,7 @@ type input struct {
 
 func (f *input) Rules() validation.Rules {
 	return validation.For(f,
+		rule.Field(&f.ACFGroupKey, rule.Max(128)),
 		rule.Field(&f.Label, rule.Required, rule.Max(255)),
 		rule.Field(&f.Plural, rule.Required, rule.Max(255)),
 		rule.Field(&f.Key, rule.Required, rule.Max(255)),
@@ -143,7 +145,7 @@ func save(r *web.Request, id string) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if !rules.ContentFields(r, "label", "plural", "key", "kind", "localesJson", "defaultLocale", "fieldsJson", "candidateId", "activeId") {
+	if !rules.ContentFields(r, "acfGroupKey", "label", "plural", "key", "kind", "localesJson", "defaultLocale", "fieldsJson", "candidateId", "activeId") {
 		return web.Invalid("form", "Submit only the listed fields, once each.")
 	}
 	var locales []string
@@ -157,7 +159,7 @@ func save(r *web.Request, id string) *web.Response {
 		return web.Invalid("form", "The field definitions are invalid.")
 	}
 	postType := models.PostType{
-		Label: form.Label, Plural: form.Plural, Key: form.Key, Kind: form.Kind,
+		ACFGroupKey: form.ACFGroupKey, Label: form.Label, Plural: form.Plural, Key: form.Key, Kind: form.Kind,
 		Locales: locales, DefaultLocale: form.DefaultLocale,
 		Fields: fields, CandidateID: form.CandidateID, ActiveID: form.ActiveID,
 	}

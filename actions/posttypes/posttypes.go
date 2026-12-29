@@ -33,6 +33,7 @@ type revisionRow struct {
 }
 
 var (
+	acfKeyPattern    = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 	keyPattern       = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 	optionKeyPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 	currencyPattern  = regexp.MustCompile(`^[A-Z]{3}$`)
@@ -253,6 +254,13 @@ func validateFieldList(list []models.Field, ids map[string]bool, depth int, hasL
 			}
 		} else if len(field.Fields) > 0 || len(field.Layouts) > 0 {
 			return invalid("Nested fields are only supported on group, repeater, and flexible content fields.")
+		}
+		if field.ACFFieldKey != "" {
+			sourceID := "acf:" + field.ACFFieldKey
+			if !acfKeyPattern.MatchString(field.ACFFieldKey) || ids[sourceID] {
+				return invalid("Each ACF field key must be valid and unique.")
+			}
+			ids[sourceID] = true
 		}
 		ids[field.ID], keys[field.Key] = true, true
 		fieldsByKey[field.Key] = field
@@ -832,18 +840,18 @@ func compatibleFields(baseFields, nextFields []models.Field) error {
 	return nil
 }
 
-func collectKnownIDs(fields []models.Field, known map[string]bool) {
+func collectKnownIDs(fields []models.Field, known map[string]string) {
 	for _, field := range fields {
-		known[field.ID] = true
+		known[field.ID] = field.ACFFieldKey
 		collectKnownIDs(field.Fields, known)
 		for _, layout := range field.Layouts {
-			known[layout.ID] = true
+			known[layout.ID] = ""
 			collectKnownIDs(layout.Fields, known)
 		}
 	}
 }
 
-func assignFieldIDs(fields []models.Field, known map[string]bool) error {
+func assignFieldIDs(fields []models.Field, known map[string]string) error {
 	for i := range fields {
 		if fields[i].ID == "" {
 			fieldID, err := gonanoid.New()
@@ -851,8 +859,10 @@ func assignFieldIDs(fields []models.Field, known map[string]bool) error {
 				return err
 			}
 			fields[i].ID = fieldID
-		} else if !known[fields[i].ID] {
+		} else if source, ok := known[fields[i].ID]; !ok {
 			return invalid("Unknown field ID.")
+		} else {
+			fields[i].ACFFieldKey = source
 		}
 		if err := assignFieldIDs(fields[i].Fields, known); err != nil {
 			return err
@@ -864,7 +874,7 @@ func assignFieldIDs(fields []models.Field, known map[string]bool) error {
 					return err
 				}
 				fields[i].Layouts[j].ID = layoutID
-			} else if !known[fields[i].Layouts[j].ID] {
+			} else if _, ok := known[fields[i].Layouts[j].ID]; !ok {
 				return invalid("Unknown layout ID.")
 			}
 			if err := assignFieldIDs(fields[i].Layouts[j].Fields, known); err != nil {
@@ -900,7 +910,7 @@ func Save(ctx context.Context, actor, id string, input models.PostType) (string,
 	}
 	err := db.Transaction(ctx, func(ctx context.Context) error {
 		var row typeRow
-		known := map[string]bool{}
+		known := map[string]string{}
 		if !creating {
 			var err error
 			row, err = loadType(ctx, id)
@@ -917,7 +927,11 @@ func Save(ctx context.Context, actor, id string, input models.PostType) (string,
 			if err != nil {
 				return err
 			}
+			input.ACFGroupKey = previous.ACFGroupKey
 			collectKnownIDs(previous.Fields, known)
+		}
+		if input.ACFGroupKey != "" && !acfKeyPattern.MatchString(input.ACFGroupKey) {
+			return invalid("Invalid ACF group key.")
 		}
 		if err := assignFieldIDs(input.Fields, known); err != nil {
 			return err
@@ -949,6 +963,15 @@ func Save(ctx context.Context, actor, id string, input models.PostType) (string,
 			}
 			if err != nil {
 				return err
+			}
+			if input.ACFGroupKey != "" {
+				err = db.Table("acf_group_bindings").Insert(ctx, db.Values{"group_key": input.ACFGroupKey, "type_id": id})
+				if db.IsUniqueViolation(err) {
+					return invalid("This ACF group already has a post type. Preview the group again.")
+				}
+				if err != nil {
+					return err
+				}
 			}
 		}
 		if err := db.Table("type_revisions").Insert(ctx, db.Values{"id": revisionID, "type_id": id, "base_id": row.ActiveID, "definition": string(encoded), "fingerprint": hex.EncodeToString(digest[:]), "actor": actor, "created_at": now}); err != nil {
