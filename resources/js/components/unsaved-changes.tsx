@@ -16,6 +16,16 @@ import {
 } from "@/components/ui/dialog"
 import { useEventCallback } from "@/hooks/use-event-callback"
 
+function allowVisit(approved: { current: boolean }, visit: () => void) {
+  approved.current = true
+
+  try {
+    visit()
+  } finally {
+    approved.current = false
+  }
+}
+
 export function UnsavedChanges({
   dirty,
   children,
@@ -49,15 +59,9 @@ export function UnsavedChanges({
       )
         return
       event.preventDefault()
-      setResume(() => () => {
-        approved.current = true
-
-        try {
-          router.visit(visit.url, visit)
-        } finally {
-          approved.current = false
-        }
-      })
+      setResume(
+        () => () => allowVisit(approved, () => router.visit(visit.url, visit)),
+      )
     })
 
     return () => {
