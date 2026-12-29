@@ -81,6 +81,30 @@ func TestAutoMatchAndPreviewWorkedPropertyMigration(t *testing.T) {
 	if err := json.Unmarshal(transformed.Values["f_viewings"], &viewings); err != nil || len(viewings) != 2 {
 		t.Fatalf("expected 2 joined custom-table viewings, got %s", string(transformed.Values["f_viewings"]))
 	}
+	rows := snap.CustomTables["news_7_viewings"]
+	rows[0], rows[1] = rows[1], rows[0]
+	rows[1]["starts_at"] = "2027-03-07T15:00:00+06:00"
+	ordered := transformPost(snap, post421, mapping.Types[0], propertyType, nil)
+	if string(ordered.Values["f_viewings"]) != string(transformed.Values["f_viewings"]) {
+		t.Fatal("viewings changed after source reorder and equivalent time offset")
+	}
+	rows[1]["starts_at"] = rows[0]["starts_at"]
+	tied := transformPost(snap, post421, mapping.Types[0], propertyType, nil)
+	if string(tied.Values["f_viewings"]) != string(transformed.Values["f_viewings"]) {
+		t.Fatal("equal viewing times must use stable key order")
+	}
+	for _, problem := range []string{"invalid time", "duplicate key"} {
+		if problem == "invalid time" {
+			rows[1]["starts_at"] = "bad"
+		} else {
+			rows[1]["starts_at"] = rows[0]["starts_at"]
+			rows[1]["key"] = rows[0]["key"]
+		}
+		bad := PreviewMapping(snap, mapping, map[string]models.PostType{propertyType.ID: propertyType}, nil, nil)
+		if bad.TotalRecords != 4 || bad.CreatedCount != 3 || bad.ErrorCount != 1 || bad.Records[0].Action != "error" || len(bad.Records[0].Diagnostics) == 0 {
+			t.Fatalf("%s must block only property 421: %+v", problem, bad)
+		}
+	}
 	if len(transformed.RelationRefs["f_related"]) != 2 {
 		t.Fatalf("expected 2 related property source IDs, got %+v", transformed.RelationRefs["f_related"])
 	}

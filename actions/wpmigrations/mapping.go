@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/halowebid/halo-cms/actions/entries"
 	"github.com/halowebid/halo-cms/models"
@@ -249,7 +250,11 @@ func transformPost(
 			encoded, _ := json.Marshal(rows)
 			out.Values[field.ID] = encoded
 		case "custom_table_join":
-			rows := joinCustomTableRows(fr.TableName, snap.CustomTables[fr.TableName], fr.JoinColumn, post.ID, field.Fields)
+			rows, issues := joinCustomTableRows(fr.TableName, snap.CustomTables[fr.TableName], fr.JoinColumn, post.ID, field.Fields)
+			if len(issues) > 0 {
+				out.Diagnostics = append(out.Diagnostics, issues...)
+				out.FatalError = true
+			}
 			encoded, _ := json.Marshal(rows)
 			out.Values[field.ID] = encoded
 		case "relation_lookup":
@@ -440,8 +445,12 @@ func reconstructACFRepeater(postID string, meta map[string]any, prefix string, s
 	return rows, nil
 }
 
-func joinCustomTableRows(tableName string, tableRows []map[string]any, joinCol, postID string, subfields []models.Field) []mappedRepeaterRow {
+func joinCustomTableRows(tableName string, tableRows []map[string]any, joinCol, postID string, subfields []models.Field) ([]mappedRepeaterRow, []string) {
 	rows := []mappedRepeaterRow{}
+	var issues []string
+	viewings := tableName == "viewings" || strings.HasSuffix(tableName, "_viewings")
+	starts := make(map[string]time.Time)
+	keys := make(map[string]string)
 	for idx, tr := range tableRows {
 		if stringifyID(tr[joinCol]) != postID {
 			continue
@@ -451,9 +460,26 @@ func joinCustomTableRows(tableName string, tableRows []map[string]any, joinCol, 
 			rowKey = stringifyID(tr["id"])
 		}
 		if rowKey == "" {
+			if viewings {
+				issues = append(issues, fmt.Sprintf("%s row %d has no key or ID.", tableName, idx+1))
+				continue
+			}
 			rowKey = strconv.Itoa(idx)
 		}
 		rowID := stableRowID("table", tableName, postID, rowKey)
+		if viewings {
+			if _, duplicate := keys[rowID]; duplicate {
+				issues = append(issues, fmt.Sprintf("%s has duplicate viewing key %s.", tableName, rowKey))
+				continue
+			}
+			keys[rowID] = rowKey
+			start, err := time.Parse(time.RFC3339, stringifyID(tr["starts_at"]))
+			if err != nil {
+				issues = append(issues, fmt.Sprintf("%s row %s needs an RFC 3339 starts_at value.", tableName, rowKey))
+				continue
+			}
+			starts[rowID] = start
+		}
 		vals := map[string]json.RawMessage{}
 		for _, sf := range subfields {
 			if rawVal, exists := tr[sf.Key]; exists {
@@ -464,7 +490,15 @@ func joinCustomTableRows(tableName string, tableRows []map[string]any, joinCol, 
 		}
 		rows = append(rows, mappedRepeaterRow{ID: rowID, Values: vals})
 	}
-	return rows
+	if viewings {
+		slices.SortFunc(rows, func(a, b mappedRepeaterRow) int {
+			if order := starts[a.ID].Compare(starts[b.ID]); order != 0 {
+				return order
+			}
+			return strings.Compare(keys[a.ID], keys[b.ID])
+		})
+	}
+	return rows, issues
 }
 
 func PreviewMapping(
