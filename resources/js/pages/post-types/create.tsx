@@ -15,6 +15,7 @@ import { DiscardDialog } from "@/components/unsaved-changes"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { Workspace } from "@/layouts/workspace"
 import { fieldKindLabel } from "@/lib/field-kinds"
+import { tokens } from "@/styles/tokens.stylex"
 
 import {
   type ACFImportItem,
@@ -154,19 +155,41 @@ export function CreatePostType({
           <Box render={<section aria-labelledby="starter-preview-heading" />}>
             <Stack>
               <Heading
-                render={<h3 id="starter-preview-heading">{preview.name}</h3>}
+                render={
+                  <h2 id="starter-preview-heading">
+                    {preview.name} · {preview.definition.fields.length} fields
+                  </h2>
+                }
               />
               <Text>{preview.description}</Text>
-              <Text tone="muted" size="small">
-                Singular: {preview.definition.label} · Plural:{" "}
-                {preview.definition.plural} · Key: {preview.definition.key} ·
-                Type: {preview.definition.kind}
-              </Text>
-              <Box render={<ul />}>
+              <Box render={<ul {...stylex.props(styles.fields)} />}>
                 {preview.definition.fields.map((field) => (
-                  <Box key={field.key} render={<li />}>
-                    {field.label} — {fieldKindLabel(field.kind)} (
-                    {field.required ? "Required" : "Optional"})
+                  <Box
+                    key={field.key}
+                    render={<li {...stylex.props(styles.field)} />}
+                  >
+                    <strong>{field.label}</strong>
+                    <Text tone="muted" size="small">
+                      {fieldKindLabel(field.kind)}
+                      {field.required ? " · Required" : " · Optional"}
+                    </Text>
+                    {field.kind === "relation" && (
+                      <Text size="small">
+                        Links to{" "}
+                        {field.constraints?.cardinality === "many"
+                          ? "multiple entries"
+                          : "one entry"}{" "}
+                        in{" "}
+                        {field.constraints?.targetTypeKey ===
+                        preview.definition.key
+                          ? preview.definition.plural
+                          : field.constraints?.targetTypeKey}
+                        .
+                      </Text>
+                    )}
+                    {field.help && field.kind !== "relation" && (
+                      <Text size="small">{field.help}</Text>
+                    )}
                   </Box>
                 ))}
               </Box>
@@ -220,6 +243,23 @@ export function CreatePostType({
 }
 
 const styles = stylex.create({
+  fields: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,14rem),1fr))",
+    gap: "0.75rem",
+    padding: 0,
+    margin: 0,
+    listStyleType: "none",
+  },
+  field: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "0.25rem",
+    padding: "0.875rem",
+    backgroundColor: tokens["--muted"],
+    borderRadius: tokens["--radius"],
+    overflowWrap: "anywhere",
+  },
   options: {
     display: "flex",
     alignItems: "center",
