@@ -22,12 +22,12 @@ func UpdateInverse(ctx context.Context, scope models.AccessScope, input InverseU
 		if err != nil {
 			return err
 		}
-		if !scope.CanAccessType(source.Key) || len(source.Locales) > 0 {
+		if !scope.CanAccessType(source.Key) {
 			return models.ErrForbidden
 		}
 		for _, field := range source.Fields {
 			c := field.Constraints
-			if field.ID != input.FieldID || field.Kind != "relation" || c == nil || c.InverseKey == "" {
+			if field.ID != input.FieldID || field.Kind != "relation" || field.Localized || c == nil || c.InverseKey == "" {
 				continue
 			}
 			if !scope.CanAccessField(source.Key, field.Key) || !scope.CanAccessField(c.TargetTypeKey, c.InverseKey) {

@@ -39,12 +39,12 @@ func InverseOptions(ctx context.Context, scope models.AccessScope, targetTypeKey
 		if err := json.Unmarshal([]byte(row.Definition), &source); err != nil {
 			return nil, err
 		}
-		if len(source.Locales) > 0 || !scope.CanAccessType(source.Key) {
+		if !scope.CanAccessType(source.Key) {
 			continue
 		}
 		for _, field := range source.Fields {
 			c := field.Constraints
-			if field.Kind != "relation" || c == nil || c.TargetTypeKey != targetTypeKey || c.InverseKey == "" || (c.InverseCardinality != "one" && c.InverseCardinality != "many") || !scope.CanAccessField(source.Key, field.Key) || !scope.CanAccessField(targetTypeKey, c.InverseKey) {
+			if field.Kind != "relation" || field.Localized || c == nil || c.TargetTypeKey != targetTypeKey || c.InverseKey == "" || (c.InverseCardinality != "one" && c.InverseCardinality != "many") || !scope.CanAccessField(source.Key, field.Key) || !scope.CanAccessField(targetTypeKey, c.InverseKey) {
 				continue
 			}
 			q := db.Table("documents").WhereEq("type_id", row.ID).WhereEq("status", "draft")

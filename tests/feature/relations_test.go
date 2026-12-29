@@ -56,8 +56,11 @@ func TestRelationFieldsAndInverseReferences(t *testing.T) {
 		{Key: "title", Label: "Title", Kind: "text", Required: true},
 		{Key: "lead_author", Label: "Lead author", Kind: "relation", Required: true, Constraints: &models.Constraints{TargetTypeKey: "authors", Cardinality: "one", InverseKey: "articles", InverseCardinality: "many"}},
 		{Key: "co_authors", Label: "Co-authors", Kind: "relation", Constraints: &models.Constraints{TargetTypeKey: "authors", Cardinality: "many", InverseKey: "contribution", InverseCardinality: "one", MaxItems: intPtr(2)}},
+		{Key: "featured", Label: "Featured author", Kind: "relation", Constraints: &models.Constraints{TargetTypeKey: "authors", Cardinality: "one", InverseKey: "feature", InverseCardinality: "one"}},
+		{Key: "contributors", Label: "Contributors", Kind: "relation", Constraints: &models.Constraints{TargetTypeKey: "authors", Cardinality: "many", InverseKey: "contributions", InverseCardinality: "many"}},
 	})
 	client.Post(postTypesPath, url.Values{
+		"localesJson": {`["en","fr"]`}, "defaultLocale": {"en"},
 		"label": {"Article"}, "plural": {"Articles"}, "key": {"articles"}, "kind": {"collection"}, "fieldsJson": {string(articleFields)},
 	}).AssertValid()
 	var articleType models.PostType
@@ -165,6 +168,35 @@ func TestRelationFieldsAndInverseReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	client.Get(articleWorkspace+"/"+sourceID+"/edit").AssertOK().AssertProp("entry.values."+aIDs["co_authors"]+".1", grace.ID)
+
+	for _, key := range []string{"featured", "contributors"} {
+		change.FieldID = aIDs[key]
+		if err := entries.UpdateInverse(client.Context(), scope, change); err != nil {
+			t.Fatalf("%s: %v", key, err)
+		}
+	}
+	client.Get(articleWorkspace+"/"+sourceID+"/edit?locale=fr").AssertOK().AssertProp("entry.values."+aIDs["featured"], grace.ID).AssertProp("entry.values."+aIDs["contributors"]+".0", grace.ID)
+	second, err := json.Marshal(map[string]string{aIDs["title"]: "Second article", aIDs["lead_author"]: ada.ID, aIDs["featured"]: grace.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.From(articleWorkspace+"/create").Post(articleWorkspace, url.Values{"schemaRevision": {articleType.CandidateID}, "operationId": {"exclusiveFeature"}, "changesJson": {string(second)}, "clearJson": {"[]"}}).AssertInvalid("form", "featured")
+	authorID, err := json.Marshal(ada.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contributors, err := json.Marshal([]string{grace.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, err := json.Marshal(map[string]json.RawMessage{aIDs["title"]: json.RawMessage(`"Second article"`), aIDs["lead_author"]: authorID, aIDs["contributors"]: contributors})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Post(articleWorkspace, url.Values{"schemaRevision": {articleType.CandidateID}, "operationId": {"sharedContribution"}, "changesJson": {string(shared)}, "clearJson": {"[]"}}).AssertValid()
+	client.Get(gracePath + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("inverseRelations.3.selectedIds", func(ids []string) bool { return len(ids) == 2 }).Etc()
+	})
 
 	// Trashing Grace prevents new articles from selecting Grace.
 	client.Post(authorWorkspace+"/"+grace.ID+"/trash", url.Values{
