@@ -204,7 +204,15 @@ func CreateSite(ctx context.Context, name, actor string, rawSource []byte) (mode
 }
 
 func SaveMapping(ctx context.Context, siteID string, mapping MigrationMapping) error {
-	if _, err := loadSiteRow(ctx, siteID); err != nil {
+	row, err := loadSiteRow(ctx, siteID)
+	if err != nil {
+		return err
+	}
+	targets, err := loadActiveTypesByID(ctx)
+	if err != nil {
+		return err
+	}
+	if err := validateMapping(mapping, row.InventoryJSON, targets); err != nil {
 		return err
 	}
 	if mapping.Types == nil {
@@ -299,6 +307,9 @@ func loadPlan(ctx context.Context, siteID string) (migrationPlan, error) {
 	}
 	targets, err := loadActiveTypesByID(ctx)
 	if err != nil {
+		return migrationPlan{}, err
+	}
+	if err := validateMapping(mapping, row.InventoryJSON, targets); err != nil {
 		return migrationPlan{}, err
 	}
 	existing, err := loadExistingRecords(ctx, siteID)

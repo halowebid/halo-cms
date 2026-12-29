@@ -123,6 +123,35 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 		props.Where("entries", func(value []models.Entry) bool { return len(value) == 0 }).Etc()
 	})
 
+	mappingPath := "/dashboard/migrations/wordpress/" + siteID + "/mapping"
+	for _, issue := range []string{"unknown transform", "unknown table", "unknown column", "duplicate field", "unknown source"} {
+		rule := previewDetail.Mapping.Types[0]
+		rule.Fields = slices.Clone(rule.Fields)
+		for i, field := range rule.Fields {
+			if field.Transform != "custom_table_join" {
+				continue
+			}
+			switch issue {
+			case "unknown transform":
+				rule.Fields[i].Transform = "execute"
+			case "unknown table":
+				rule.Fields[i].TableName = "not_in_snapshot"
+				rule.Fields[i].SourcePath = "table.not_in_snapshot"
+			case "unknown column":
+				rule.Fields[i].JoinColumn = "not_in_snapshot"
+			case "duplicate field":
+				rule.Fields = append(rule.Fields, field)
+			case "unknown source":
+				rule.Fields[0].SourcePath = "meta.not_in_snapshot"
+			}
+		}
+		raw, err := json.Marshal(wpmigrations.MigrationMapping{Types: []wpmigrations.TypeMappingRule{rule}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		client.ActingAs(&admin).Patch(mappingPath, url.Values{"mappingJson": {string(raw)}}).AssertInvalid("form")
+	}
+
 	// Execute migration: creates 3 EN properties + 1 FR translation attached to Garden House + resolves related_properties!
 	path := "/dashboard/migrations/wordpress/" + siteID
 	auth := client.ActingAs(&admin)

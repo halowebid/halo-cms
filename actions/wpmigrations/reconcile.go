@@ -3,12 +3,14 @@ package wpmigrations
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 
 	siteactions "github.com/halowebid/halo-cms/actions/site"
+	"github.com/halowebid/halo-cms/models"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 )
@@ -48,6 +50,9 @@ type pubVariantRow struct {
 
 func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, error) {
 	plan, err := loadPlan(ctx, siteID)
+	if errors.Is(err, models.ErrInvalid) {
+		return ReconciliationReport{SiteID: siteID, Checks: []CutoverCheck{{Key: "mapping", Label: "Review the saved mapping", Detail: err.Error()}}}, nil
+	}
 	if err != nil {
 		return ReconciliationReport{}, err
 	}

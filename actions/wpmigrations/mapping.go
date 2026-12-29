@@ -129,6 +129,66 @@ func findMatchingPostType(sourceType string, targets []models.PostType) *models.
 	return nil
 }
 
+func validateMapping(mapping MigrationMapping, inventoryJSON string, targets map[string]models.PostType) error {
+	var inventory MigrationInventory
+	if err := json.Unmarshal([]byte(inventoryJSON), &inventory); err != nil {
+		return err
+	}
+	sources := map[string]InventoryPostType{}
+	for _, source := range inventory.PostTypes {
+		sources[source.PostType] = source
+	}
+	tables := map[string][]string{}
+	for _, table := range inventory.CustomTables {
+		tables[table.Name] = table.Columns
+	}
+	for _, rule := range mapping.Types {
+		if rule.TargetTypeID == "" {
+			continue
+		}
+		source, ok := sources[rule.SourcePostType]
+		if !ok {
+			return invalid("Choose each source type once from the current inventory.")
+		}
+		delete(sources, rule.SourcePostType)
+		target, ok := targets[rule.TargetTypeID]
+		if !ok {
+			return invalid("Choose an active destination type.")
+		}
+		fields := map[string]models.Field{}
+		for _, field := range target.Fields {
+			if field.Kind != "computed" {
+				fields[field.ID] = field
+			}
+		}
+		for _, fr := range rule.Fields {
+			field, ok := fields[fr.DestinationFieldID]
+			if !ok {
+				return invalid("Choose each writable destination field only once.")
+			}
+			delete(fields, fr.DestinationFieldID)
+			if fr.Transform == "custom_table_join" {
+				if field.Kind != "repeater" || fr.SourcePath != "table."+fr.TableName || !slices.Contains(tables[fr.TableName], fr.JoinColumn) {
+					return invalid("Choose an inventory table, a join column, and a repeater field.")
+				}
+				continue
+			}
+			if fr.Transform != "copy" && fr.Transform != defaultTransformForField(field.Kind) {
+				return invalid("Choose a supported transformation for " + field.Label + ".")
+			}
+			switch fr.SourcePath {
+			case "post.title", "post.slug", "post.content", "post.excerpt", "post.author", "post.published_at":
+			default:
+				key, meta := strings.CutPrefix(fr.SourcePath, "meta.")
+				if !meta || !slices.Contains(source.MetaKeys, key) {
+					return invalid("Choose a source field from the current inventory for " + field.Label + ".")
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func defaultTransformForField(kind string) string {
 	switch kind {
 	case "richtext":
