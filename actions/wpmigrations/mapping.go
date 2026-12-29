@@ -343,11 +343,15 @@ func applyScalarTransform(transform string, field models.Field, raw any, mediaBy
 	case "gutenberg_to_lexical":
 		converted := entries.ConvertGutenbergToLexical(strVal, mediaByURL)
 		diags := make([]string, 0, len(converted.Diagnostics))
+		missingImage := false
 		for _, d := range converted.Diagnostics {
+			if d.BlockName == "core/image" {
+				missingImage = true
+			}
 			diags = append(diags, fmt.Sprintf("%s (%s): %s", field.Key, d.BlockName, d.Reason))
 		}
 		encoded, _ := json.Marshal(converted.Document)
-		return encoded, diags, false
+		return encoded, diags, missingImage
 	case "slugify":
 		slug := slugifyText(strVal)
 		if slug == "" {

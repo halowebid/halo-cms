@@ -1,8 +1,15 @@
 package wpmigrations
 
 import (
+	"context"
+	"encoding/hex"
+	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+
+	"github.com/halowebid/halo-cms/actions/media"
+	"github.com/halowebid/halo-cms/models"
 )
 
 type MediaReference struct {
@@ -11,6 +18,8 @@ type MediaReference struct {
 }
 
 type MediaAttachment struct {
+	AssetID string `json:"assetId,omitempty"`
+	SHA256  string `json:"sha256,omitempty"`
 	ID      int    `json:"id"`
 	Path    string `json:"path"`
 	Present *bool  `json:"present"`
@@ -90,4 +99,67 @@ func InventoryMedia(snapshot NormalizedSnapshot, manifest MediaManifest) (MediaI
 		}
 	}
 	return inventory, nil
+}
+
+func parseImportSource(ctx context.Context, raw []byte) (NormalizedSnapshot, error) {
+	snap, err := ParseSource(raw)
+	if err != nil {
+		return NormalizedSnapshot{}, err
+	}
+	if _, err := stagedImages(ctx, snap); err != nil {
+		return NormalizedSnapshot{}, err
+	}
+	return snap, nil
+}
+
+func stagedImages(ctx context.Context, snap NormalizedSnapshot) (map[string]string, error) {
+	urls := map[string]string{}
+	for _, post := range snap.Posts {
+		if post.Type == "attachment" && post.AttachmentURL != "" {
+			urls[post.ID] = post.AttachmentURL
+		}
+	}
+	images := map[string]string{}
+	seen := map[string]bool{}
+	var bytes int64
+	for _, attachment := range snap.MediaManifest.Attachments {
+		if attachment.AssetID == "" && attachment.SHA256 == "" {
+			continue
+		}
+		url := urls[strconv.Itoa(attachment.ID)]
+		_, decodeErr := hex.DecodeString(attachment.SHA256)
+		if url == "" || len(attachment.AssetID) != 21 || decodeErr != nil || len(attachment.SHA256) != 64 || attachment.Present == nil || !*attachment.Present {
+			return nil, invalid(fmt.Sprintf("Check the URL, asset ID, presence, and SHA-256 for attachment %d.", attachment.ID))
+		}
+		if seen[url] {
+			return nil, invalid("Multiple attachments use the same image URL.")
+		}
+		seen[url] = true
+		if len(seen) > 128 {
+			return nil, invalid("Review at most 128 staged images per snapshot.")
+		}
+		asset, err := media.GetAsset(ctx, attachment.AssetID)
+		if errors.Is(err, models.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !asset.IsImage || asset.SHA256 != attachment.SHA256 {
+			continue
+		}
+		bytes += asset.SizeBytes
+		if bytes > 128<<20 {
+			return nil, invalid("Review at most 128 MiB of staged images per snapshot.")
+		}
+		// Source URLs are lookup keys only. Read bytes only from managed storage.
+		if err := media.VerifyForPublication(ctx, asset.ID, attachment.SHA256); err != nil {
+			if errors.Is(err, models.ErrInvalid) {
+				continue
+			}
+			return nil, err
+		}
+		images[url] = asset.ID
+	}
+	return images, nil
 }

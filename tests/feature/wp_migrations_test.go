@@ -1,7 +1,10 @@
 package feature_test
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
+	"image/color"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -251,7 +254,8 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 	auth.Post(path+"/run", stale).AssertInvalid("form")
 }
 
-func TestWordPressWXRGutenbergToLexicalMigration(t *testing.T) {
+func migrationArticleType(t *testing.T) (*laraveltest.Client, models.PostType) {
+	t.Helper()
 	const password = "sufficiently long password"
 	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}))
 	client.Post("/setup", url.Values{
@@ -277,6 +281,49 @@ func TestWordPressWXRGutenbergToLexicalMigration(t *testing.T) {
 		"candidateId": {pt.CandidateID}, "activeId": {""},
 	}).AssertValid()
 
+	return client.ActingAs(&admin), pt
+}
+
+func TestWordPressStagedImageRecovery(t *testing.T) {
+	auth, pt := migrationArticleType(t)
+	png := tinyPNG(t, 4, 3, color.RGBA{R: 27, G: 45, B: 150, A: 255})
+	auth.Upload("/dashboard/media/assets", url.Values{"name": {"Garden"}, "altText": {"Garden gate"}}, webtest.File{Field: "file", Name: "garden.png", Content: png}).AssertValid().AssertOK()
+	var asset models.MediaAsset
+	auth.Get("/dashboard/media").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("assets.0", func(value models.MediaAsset) bool { asset = value; return value.ID != "" }).Etc()
+	})
+	source := fmt.Sprintf(`{"installation":"garden","sites":[{"blog_id":7,"posts":[
+ {"id":421,"type":"post","title":"Garden","slug":"garden","status":"publish","content":"<!-- wp:image --><figure><img src='https://fixture.invalid/garden.png' alt='Garden gate'></figure><!-- /wp:image -->"},
+ {"id":94,"type":"attachment","attachment_url":"https://fixture.invalid/garden.png"}]}],
+ "media_manifest":{"attachments":[{"id":94,"present":true,"assetId":"%s","sha256":"%x"}]}}`, asset.ID, sha256.Sum256(png))
+	base := "/dashboard/migrations/wordpress"
+	auth.Post(base, url.Values{"name": {"Garden images"}, "sourceText": {source}}).AssertValid().AssertOK()
+	sites, err := wpmigrations.ListSites(auth.Context())
+	if err != nil || len(sites) != 1 {
+		t.Fatalf("missing site: %v", err)
+	}
+	path := base + "/" + sites[0].ID
+	for i := range 2 {
+		approval := previewApproval(t, auth, path)
+		auth.Post(path+"/run", approval).AssertRedirect(path)
+		auth.AssertDatabaseCount("media_assets", 1)
+		auth.AssertDatabaseCount("content_revisions", 1)
+		auth.AssertDatabaseCount("revision_media_references", 1)
+		if i == 1 {
+			auth.Get(path).AssertProp("detail.lastReport.skippedCount", 1)
+		}
+	}
+	auth.Get("/dashboard/content/"+pt.ID).AssertProp("entries.0.title", "Garden")
+	reviewed := previewApproval(t, auth, path)
+	auth.Upload("/dashboard/media/assets/"+asset.ID+"/replace", nil, webtest.File{Field: "file", Name: "changed.png", Content: tinyPNG(t, 3, 3, color.RGBA{A: 255})}).AssertValid().AssertOK()
+	auth.Post(path+"/run", reviewed).AssertInvalid("form")
+	previewApproval(t, auth, path)
+	auth.Get(path).AssertProp("detail.lastReport.errorCount", 1)
+	auth.AssertDatabaseCount("content_revisions", 1)
+}
+
+func TestWordPressWXRGutenbergToLexicalMigration(t *testing.T) {
+	auth, pt := migrationArticleType(t)
 	wxr := `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:wp="http://wordpress.org/export/1.2/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
 <channel><title>Legacy Blog</title>
@@ -290,27 +337,27 @@ func TestWordPressWXRGutenbergToLexicalMigration(t *testing.T) {
 </item>
 </channel></rss>`
 
-	client.ActingAs(&admin).Post("/dashboard/migrations/wordpress", url.Values{
+	auth.Post("/dashboard/migrations/wordpress", url.Values{
 		"name":       {"Legacy Blog WXR"},
 		"sourceText": {wxr},
 	}).AssertValid()
 
 	var sites []models.WPMigrationSite
-	client.ActingAs(&admin).Get("/dashboard/migrations/wordpress").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+	auth.Get("/dashboard/migrations/wordpress").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("sites", func(value []models.WPMigrationSite) bool { sites = value; return len(value) == 1 }).Etc()
 	})
 
 	path := "/dashboard/migrations/wordpress/" + sites[0].ID
-	auth := client.ActingAs(&admin)
+
 	approval := previewApproval(t, auth, path)
 	auth.Post(path+"/run", approval).AssertRedirect(path)
 
 	var imported []models.Entry
-	client.ActingAs(&admin).Get("/dashboard/content/" + pt.ID).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+	auth.Get("/dashboard/content/" + pt.ID).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("entries", func(value []models.Entry) bool { imported = value; return len(value) == 1 }).Etc()
 	})
 	var full models.Entry
-	client.ActingAs(&admin).Get("/dashboard/content/" + pt.ID + "/" + imported[0].ID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+	auth.Get("/dashboard/content/" + pt.ID + "/" + imported[0].ID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("entry", func(value models.Entry) bool { full = value; return value.ID == imported[0].ID }).Etc()
 	})
 	bodyFieldID := pt.Fields[2].ID

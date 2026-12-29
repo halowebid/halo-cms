@@ -157,7 +157,7 @@ func CreateSite(ctx context.Context, name, actor string, rawSource []byte) (mode
 	if name == "" || len(name) > 120 {
 		return models.WPMigrationSite{}, invalid("Migration site name is required and must be at most 120 characters.")
 	}
-	snap, err := ParseSource(rawSource)
+	snap, err := parseImportSource(ctx, rawSource)
 	if err != nil {
 		return models.WPMigrationSite{}, err
 	}
@@ -280,6 +280,7 @@ type migrationPlan struct {
 	mapping  MigrationMapping
 	targets  map[string]models.PostType
 	existing map[string]migratedRecordRow
+	images   map[string]string
 	preview  MigrationReport
 }
 
@@ -304,22 +305,26 @@ func loadPlan(ctx context.Context, siteID string) (migrationPlan, error) {
 	if err != nil {
 		return migrationPlan{}, err
 	}
-	report := PreviewMapping(snap, mapping, targets, existing, nil)
+	images, err := stagedImages(ctx, snap)
+	if err != nil {
+		return migrationPlan{}, err
+	}
+	report := PreviewMapping(snap, mapping, targets, existing, images)
 	schemas := make(map[string]string)
 	for _, rule := range mapping.Types {
 		schemas[rule.TargetTypeID] = targets[rule.TargetTypeID].ActiveID
 	}
 	inputs, err := json.Marshal(struct {
 		Converter, Site, Snapshot, Mapping string
-		Schemas                            map[string]string
+		Schemas, Images                    map[string]string
 		Records                            map[string]migratedRecordRow
 		Totals                             [5]int
-	}{"wordpress-v1", siteID, row.SnapshotJSON, row.MappingJSON, schemas, existing, [5]int{report.TotalRecords, report.CreatedCount, report.UpdatedCount, report.SkippedCount, report.ErrorCount}})
+	}{"wordpress-v2", siteID, row.SnapshotJSON, row.MappingJSON, schemas, images, existing, [5]int{report.TotalRecords, report.CreatedCount, report.UpdatedCount, report.SkippedCount, report.ErrorCount}})
 	if err != nil {
 		return migrationPlan{}, err
 	}
 	report.Fingerprint = fmt.Sprintf("%x", sha256.Sum256(inputs))
-	return migrationPlan{row, snap, mapping, targets, existing, report}, nil
+	return migrationPlan{row, snap, mapping, targets, existing, images, report}, nil
 }
 
 func RunDryPreview(ctx context.Context, siteID, actor string) (MigrationReport, error) {
@@ -431,7 +436,7 @@ func importApprovedPlan(ctx context.Context, scope models.AccessScope, siteID, p
 			}
 
 			report.TotalRecords++
-			transformed := transformPost(snap, post, rule, target, nil)
+			transformed := transformPost(snap, post, rule, target, plan.images)
 			if transformed.FatalError {
 				report.ErrorCount++
 				report.Records = append(report.Records, PreviewRecord{

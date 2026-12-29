@@ -47,30 +47,17 @@ type pubVariantRow struct {
 }
 
 func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, error) {
-	row, err := loadSiteRow(ctx, siteID)
+	plan, err := loadPlan(ctx, siteID)
 	if err != nil {
 		return ReconciliationReport{}, err
 	}
-	var snap NormalizedSnapshot
-	_ = json.Unmarshal([]byte(row.SnapshotJSON), &snap)
-	var mapping MigrationMapping
-	_ = json.Unmarshal([]byte(row.MappingJSON), &mapping)
-	targets, err := loadActiveTypesByID(ctx)
-	if err != nil {
-		return ReconciliationReport{}, err
-	}
-	records, err := loadExistingRecords(ctx, siteID)
-	if err != nil {
-		return ReconciliationReport{}, err
-	}
+	row, snap, records, preview := plan.site, plan.snapshot, plan.existing, plan.preview
 	docIDs := map[string]bool{}
 	for _, r := range records {
 		if r.DocumentID != "" {
 			docIDs[r.DocumentID] = true
 		}
 	}
-
-	preview := PreviewMapping(snap, mapping, targets, records, nil)
 
 	docs, err := db.Table("documents").Select("id", "status").Get[docStatusRow](ctx)
 	if err != nil {
@@ -193,7 +180,7 @@ func SyncSnapshot(ctx context.Context, siteID string, rawSource []byte) (Migrati
 	if err != nil {
 		return MigrationInventory{}, err
 	}
-	snap, err := ParseSource(rawSource)
+	snap, err := parseImportSource(ctx, rawSource)
 	if err != nil {
 		return MigrationInventory{}, err
 	}
