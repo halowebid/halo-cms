@@ -14,7 +14,6 @@ import type {
   MediaAsset,
   PostType,
   RelationOption,
-  TaxonomyWithTerms,
 } from "@/types/content"
 
 import { FormErrors } from "@/components/content-page"
@@ -38,9 +37,6 @@ import { EditorialWorkflowPanel } from "./editorial-panel"
 import { InverseRelationsPanel } from "./inverse-relations-panel"
 import { PublishBar } from "./publish-bar"
 import { RevisionsPanel } from "./revisions-panel"
-import { EntryTermsPanel } from "./terms-panel"
-
-const emptyTermIds: string[] = []
 
 const emptyComments: EditorialComment[] = []
 
@@ -118,8 +114,6 @@ export function EntryEditor({
   inverseReferences,
   inverseRelations,
   revisions,
-  taxonomies,
-  assignedTermIds,
   editorialReview,
   editorialComments,
 }: {
@@ -130,8 +124,6 @@ export function EntryEditor({
   inverseReferences?: InverseReference[]
   inverseRelations?: InverseRelation[]
   revisions?: EntryRevision[]
-  taxonomies?: TaxonomyWithTerms[]
-  assignedTermIds?: string[]
   editorialReview?: EditorialReview
   editorialComments?: EditorialComment[]
 }) {
@@ -296,7 +288,6 @@ export function EntryEditor({
         </Form>
         {entry && (
           <EntryFooterPanels
-            assignedTermIds={assignedTermIds}
             base={base}
             currentLocale={currentLocale}
             dirty={dirty}
@@ -308,7 +299,6 @@ export function EntryEditor({
             inverseRelations={inverseRelations}
             postType={postType}
             revisions={revisions}
-            taxonomies={taxonomies}
           />
         )}
       </Workspace>
@@ -326,8 +316,6 @@ export function EntryFooterPanels({
   inverseReferences,
   inverseRelations,
   revisions,
-  taxonomies,
-  assignedTermIds,
   editorialReview,
   editorialComments,
 }: {
@@ -340,8 +328,6 @@ export function EntryFooterPanels({
   inverseReferences?: InverseReference[]
   inverseRelations?: InverseRelation[]
   revisions?: EntryRevision[]
-  taxonomies?: TaxonomyWithTerms[]
-  assignedTermIds?: string[]
   editorialReview?: EditorialReview
   editorialComments?: EditorialComment[]
 }) {
@@ -361,16 +347,6 @@ export function EntryFooterPanels({
           currentLocale={currentLocale}
           entryId={entry.id}
           review={editorialReview}
-        />
-      )}
-      {taxonomies && taxonomies.length > 0 && (
-        <EntryTermsPanel
-          key={(assignedTermIds ?? emptyTermIds).join(",")}
-          assignedTermIds={assignedTermIds ?? emptyTermIds}
-          base={base}
-          currentLocale={currentLocale}
-          entryId={entry.id}
-          taxonomies={taxonomies}
         />
       )}
       {inverseRelations && inverseRelations.length > 0 && (

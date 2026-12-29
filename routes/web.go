@@ -18,7 +18,6 @@ import (
 	"github.com/halowebid/halo-cms/handlers/serviceworker"
 	"github.com/halowebid/halo-cms/handlers/site"
 	"github.com/halowebid/halo-cms/handlers/siteindex"
-	"github.com/halowebid/halo-cms/handlers/taxonomies"
 	"github.com/halowebid/halo-cms/handlers/welcome"
 	"github.com/halowebid/halo-cms/handlers/wpmigrations"
 	"go.laravel.com/config"
@@ -57,7 +56,6 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Post("/dashboard/content/{type}/{document}/unpublish", entries.Unpublish).Middleware(web.MiddlewareFunc(accounts.RequirePublishContent))
 	route.Post("/dashboard/content/{type}/{document}/discard", entries.Discard).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Get("/dashboard/content/{type}/{document}/preview", entries.Preview).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
-	route.Post("/dashboard/content/{type}/{document}/terms", entries.SyncTerms).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/inverse-relations", entries.UpdateInverse).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/review", editorial.UpdateReview).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/comments", editorial.StoreComment).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
@@ -65,12 +63,6 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Get("/dashboard/content/{type}/{document}/revisions/compare", editorial.CompareRevisions).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Get("/dashboard/backups/export.json", editorial.ExportBackup).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/backups/preview", editorial.PreviewBackup).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
-	route.Get("/dashboard/taxonomies", taxonomies.Index).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
-	route.Post("/dashboard/taxonomies", taxonomies.Store).Middleware(web.MiddlewareFunc(accounts.RequireDesignTypes))
-	route.Delete("/dashboard/taxonomies/{taxonomy}", taxonomies.Destroy).Middleware(web.MiddlewareFunc(accounts.RequireDesignTypes))
-	route.Post("/dashboard/taxonomies/{taxonomy}/terms", taxonomies.StoreTerm).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
-	route.Post("/dashboard/taxonomies/{taxonomy}/terms/{term}/merge", taxonomies.MergeTerm).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
-	route.Delete("/dashboard/taxonomies/{taxonomy}/terms/{term}", taxonomies.DestroyTerm).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Get("/dashboard/menus", site.MenusIndex).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/menus", site.SaveMenu).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Delete("/dashboard/menus/{menu}", site.DestroyMenu).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))

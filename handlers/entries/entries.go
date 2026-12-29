@@ -4,13 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/halowebid/halo-cms/actions/editorial"
 	"github.com/halowebid/halo-cms/actions/entries"
 	"github.com/halowebid/halo-cms/actions/integrations"
 	"github.com/halowebid/halo-cms/actions/posttypes"
-	"github.com/halowebid/halo-cms/actions/taxonomies"
 	"github.com/halowebid/halo-cms/handlers/accounts"
 	"github.com/halowebid/halo-cms/models"
 	"github.com/halowebid/halo-cms/rules"
@@ -207,14 +205,6 @@ func Edit(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	entryTaxonomies, err := taxonomies.ListForPostType(r, postType.Key)
-	if err != nil {
-		return failure(err)
-	}
-	assignedTermIDs, err := taxonomies.DocumentTermIDs(r, entry.ID)
-	if err != nil {
-		return failure(err)
-	}
 	review, err := editorial.GetReview(r, entry.ID, entry.Locale)
 	if err != nil {
 		return failure(err)
@@ -231,8 +221,6 @@ func Edit(r *web.Request) *web.Response {
 		"inverseReferences": inverse,
 		"inverseRelations":  inverseRelations,
 		"revisions":         revisions,
-		"taxonomies":        entryTaxonomies,
-		"assignedTermIds":   assignedTermIDs,
 		"editorialReview":   review,
 		"editorialComments": comments,
 	})
@@ -284,48 +272,6 @@ func UpdateInverse(r *web.Request) *web.Response {
 		return failure(err)
 	}
 	return web.Redirect("/dashboard/content/" + typeID + "/" + documentID + "/edit").WithStatus(http.StatusSeeOther)
-}
-
-type syncTermsInput struct {
-	TermIDsJSON string `json:"termIdsJson"`
-	Locale      string `json:"locale"`
-}
-
-func (f *syncTermsInput) Rules() validation.Rules {
-	return validation.For(f,
-		rule.Field(&f.TermIDsJSON, rule.Max(16384)),
-		rule.Field(&f.Locale, rule.Max(64)),
-	)
-}
-
-func SyncTerms(r *web.Request) *web.Response {
-	form, err := r.Validate[syncTermsInput]()
-	if err != nil {
-		return web.Fail(err)
-	}
-	scope, err := accounts.AccessScope(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	typeID := r.PathValue("type")
-	docID := r.PathValue("document")
-	if _, err := entries.Get(r, scope, typeID, docID, form.Locale); err != nil {
-		return failure(err)
-	}
-	var ids []string
-	if strings.TrimSpace(form.TermIDsJSON) != "" {
-		if err := json.Unmarshal([]byte(form.TermIDsJSON), &ids); err != nil {
-			return web.Invalid("termIds", "Submitted term IDs must be valid JSON.")
-		}
-	}
-	if err := taxonomies.SetDocumentTerms(r, docID, ids); err != nil {
-		return failure(err)
-	}
-	path := "/dashboard/content/" + typeID + "/" + docID + "/edit"
-	if form.Locale != "" {
-		path += "?locale=" + form.Locale
-	}
-	return web.Redirect(path).WithStatus(http.StatusSeeOther)
 }
 
 func Store(r *web.Request) *web.Response     { return write(r, "create") }

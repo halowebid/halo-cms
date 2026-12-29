@@ -17,7 +17,6 @@ import {
   PanelLeftOpenIcon,
   PlusIcon,
   SettingsIcon,
-  TagIcon,
   UsersIcon,
 } from "lucide-react"
 import { useState, useSyncExternalStore } from "react"
@@ -239,13 +238,6 @@ export function WorkspaceNavigation({
                   title="Media library"
                   icon={ImageIcon}
                   active={path.startsWith("/dashboard/media")}
-                  onNavigate={onNavigate}
-                />
-                <WorkspaceLink
-                  href="/dashboard/taxonomies"
-                  title="Taxonomies"
-                  icon={TagIcon}
-                  active={path.startsWith("/dashboard/taxonomies")}
                   onNavigate={onNavigate}
                 />
                 <WorkspaceLink

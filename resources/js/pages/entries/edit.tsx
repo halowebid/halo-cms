@@ -7,7 +7,6 @@ import type {
   MediaAsset,
   PostType,
   RelationOption,
-  TaxonomyWithTerms,
 } from "@/types/content"
 
 import type { InverseRelation } from "./inverse-relations-panel"
@@ -22,8 +21,6 @@ export function EditEntry({
   inverseReferences,
   inverseRelations,
   revisions,
-  taxonomies,
-  assignedTermIds,
   editorialReview,
   editorialComments,
 }: {
@@ -34,8 +31,6 @@ export function EditEntry({
   inverseReferences?: InverseReference[]
   inverseRelations?: InverseRelation[]
   revisions?: EntryRevision[]
-  taxonomies?: TaxonomyWithTerms[]
-  assignedTermIds?: string[]
   editorialReview?: EditorialReview
   editorialComments?: EditorialComment[]
 }) {
@@ -49,8 +44,6 @@ export function EditEntry({
       inverseReferences={inverseReferences}
       inverseRelations={inverseRelations}
       revisions={revisions}
-      taxonomies={taxonomies}
-      assignedTermIds={assignedTermIds}
       editorialReview={editorialReview}
       editorialComments={editorialComments}
     />

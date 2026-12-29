@@ -373,18 +373,6 @@ export interface Term {
   usageCount: number
 }
 
-export interface TaxonomyWithTerms {
-  id: string
-  key: string
-  singular: string
-  plural: string
-  hierarchical: boolean
-  routeBase: string
-  postTypes: string[]
-  termCount: number
-  terms: Term[]
-}
-
 export interface MenuItem {
   id: string
   label: string
