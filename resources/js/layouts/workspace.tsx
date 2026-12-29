@@ -6,10 +6,12 @@ import {
   ArrowLeftRightIcon,
   ArrowUpRightIcon,
   ChevronRightIcon,
+  CornerUpRightIcon,
   FileTextIcon,
   ImageIcon,
   LayoutDashboardIcon,
   LayersIcon,
+  MenuIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PlusIcon,
@@ -238,6 +240,20 @@ export function WorkspaceNavigation({
                   title="Taxonomies"
                   icon={TagIcon}
                   active={path.startsWith("/dashboard/taxonomies")}
+                  onNavigate={onNavigate}
+                />
+                <WorkspaceLink
+                  href="/dashboard/menus"
+                  title="Menus"
+                  icon={MenuIcon}
+                  active={path.startsWith("/dashboard/menus")}
+                  onNavigate={onNavigate}
+                />
+                <WorkspaceLink
+                  href="/dashboard/redirects"
+                  title="Redirects"
+                  icon={CornerUpRightIcon}
+                  active={path.startsWith("/dashboard/redirects")}
                   onNavigate={onNavigate}
                 />
               </>

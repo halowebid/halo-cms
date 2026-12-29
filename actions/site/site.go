@@ -1,0 +1,427 @@
+package site
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"regexp"
+	"strings"
+
+	"github.com/halowebid/halo-cms/actions/entries"
+	"github.com/halowebid/halo-cms/actions/posttypes"
+	"github.com/halowebid/halo-cms/models"
+	nanoid "github.com/matoous/go-nanoid/v2"
+	"go.laravel.com/date"
+	"go.laravel.com/db"
+)
+
+var menuKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
+
+type menuRow struct {
+	ID        string `db:"id"`
+	Key       string `db:"key"`
+	Name      string `db:"name"`
+	Location  string `db:"location"`
+	ItemsJSON string `db:"items_json"`
+}
+
+type redirectRow struct {
+	ID         string `db:"id"`
+	SourcePath string `db:"source_path"`
+	TargetURL  string `db:"target_url"`
+	StatusCode int    `db:"status_code"`
+	Enabled    bool   `db:"enabled"`
+	Hits       int    `db:"hits"`
+	Notes      string `db:"notes"`
+}
+
+type SaveMenuInput struct {
+	Key      string
+	Name     string
+	Location string
+	Items    []models.MenuItem
+}
+
+type CreateRedirectInput struct {
+	SourcePath string
+	TargetURL  string
+	StatusCode int
+	Notes      string
+}
+
+func isSafeURL(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false
+	}
+	if strings.HasPrefix(trimmed, "/") && !strings.HasPrefix(trimmed, "//") {
+		return true
+	}
+	if strings.HasPrefix(trimmed, "#") {
+		return true
+	}
+	lower := strings.ToLower(trimmed)
+	return strings.HasPrefix(lower, "https://") ||
+		strings.HasPrefix(lower, "http://") ||
+		strings.HasPrefix(lower, "mailto:")
+}
+
+func NormalizePath(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if idx := strings.IndexAny(trimmed, "?#"); idx >= 0 {
+		trimmed = trimmed[:idx]
+	}
+	if !strings.HasPrefix(trimmed, "/") {
+		trimmed = "/" + trimmed
+	}
+	for strings.Contains(trimmed, "//") {
+		trimmed = strings.ReplaceAll(trimmed, "//", "/")
+	}
+	if len(trimmed) > 1 {
+		trimmed = strings.TrimRight(trimmed, "/")
+	}
+	return trimmed
+}
+
+func decodeMenu(row menuRow) models.SiteMenu {
+	var items []models.MenuItem
+	if strings.TrimSpace(row.ItemsJSON) != "" {
+		_ = json.Unmarshal([]byte(row.ItemsJSON), &items)
+	}
+	if items == nil {
+		items = []models.MenuItem{}
+	}
+	return models.SiteMenu{
+		ID:       row.ID,
+		Key:      row.Key,
+		Name:     row.Name,
+		Location: row.Location,
+		Items:    items,
+	}
+}
+
+func ListMenus(ctx context.Context) ([]models.SiteMenu, error) {
+	rows, err := db.Table("site_menus").
+		Select("id", "key", "name", "location", "items_json").
+		OrderBy("location").OrderBy("name").
+		Get[menuRow](ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]models.SiteMenu, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, decodeMenu(row))
+	}
+	return out, nil
+}
+
+func GetMenuByLocation(ctx context.Context, location string) (*models.SiteMenu, error) {
+	row, err := db.Table("site_menus").
+		Select("id", "key", "name", "location", "items_json").
+		WhereEq("location", location).
+		OrderBy("key").
+		First[menuRow](ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	menu := decodeMenu(row)
+	return &menu, nil
+}
+
+func SaveMenu(ctx context.Context, in SaveMenuInput) (models.SiteMenu, error) {
+	key := strings.ToLower(strings.TrimSpace(in.Key))
+	name := strings.TrimSpace(in.Name)
+	location := strings.ToLower(strings.TrimSpace(in.Location))
+	if location == "" {
+		location = "header"
+	}
+	if !menuKeyPattern.MatchString(key) {
+		return models.SiteMenu{}, &models.ValidationError{
+			Message: "Check the menu key.",
+			Fields:  map[string][]string{"key": {"Use lowercase letters, numbers, hyphens, or underscores starting with a letter."}},
+		}
+	}
+	if name == "" {
+		return models.SiteMenu{}, &models.ValidationError{
+			Message: "Menu name is required.",
+			Fields:  map[string][]string{"name": {"Enter a menu name."}},
+		}
+	}
+	if location != "header" && location != "footer" && location != "custom" {
+		return models.SiteMenu{}, &models.ValidationError{
+			Message: "Choose a valid menu location.",
+			Fields:  map[string][]string{"location": {"Location must be header, footer, or custom."}},
+		}
+	}
+
+	cleanItems := make([]models.MenuItem, 0, len(in.Items))
+	for _, item := range in.Items {
+		label := strings.TrimSpace(item.Label)
+		target := strings.TrimSpace(item.URL)
+		if label == "" && target == "" {
+			continue
+		}
+		if label == "" || !isSafeURL(target) {
+			return models.SiteMenu{}, &models.ValidationError{
+				Message: "Every menu link needs a label and a safe URL (relative path or http/https/mailto).",
+				Fields:  map[string][]string{"itemsJson": {"Invalid menu item label or URL."}},
+			}
+		}
+		itemID := strings.TrimSpace(item.ID)
+		if itemID == "" {
+			itemID, _ = nanoid.New()
+		}
+		cleanItems = append(cleanItems, models.MenuItem{
+			ID:           itemID,
+			Label:        label,
+			URL:          target,
+			OpenInNewTab: item.OpenInNewTab,
+		})
+	}
+
+	rawItems, err := json.Marshal(cleanItems)
+	if err != nil {
+		return models.SiteMenu{}, err
+	}
+	now := date.Now(ctx).UTC()
+
+	existing, err := db.Table("site_menus").
+		Select("id", "key", "name", "location", "items_json").
+		WhereEq("key", key).
+		First[menuRow](ctx)
+	if err == nil {
+		if _, err := db.Table("site_menus").
+			WhereEq("id", existing.ID).
+			Update(ctx, db.Values{
+				"name":       name,
+				"location":   location,
+				"items_json": string(rawItems),
+				"updated_at": now,
+			}); err != nil {
+			return models.SiteMenu{}, err
+		}
+		return models.SiteMenu{
+			ID:       existing.ID,
+			Key:      key,
+			Name:     name,
+			Location: location,
+			Items:    cleanItems,
+		}, nil
+	}
+	if !db.IsNotFound(err) {
+		return models.SiteMenu{}, err
+	}
+
+	id, err := nanoid.New()
+	if err != nil {
+		return models.SiteMenu{}, err
+	}
+	if err := db.Table("site_menus").Insert(ctx, db.Values{
+		"id":         id,
+		"key":        key,
+		"name":       name,
+		"location":   location,
+		"items_json": string(rawItems),
+		"created_at": now,
+		"updated_at": now,
+	}); err != nil {
+		return models.SiteMenu{}, err
+	}
+	return models.SiteMenu{
+		ID:       id,
+		Key:      key,
+		Name:     name,
+		Location: location,
+		Items:    cleanItems,
+	}, nil
+}
+
+func DeleteMenu(ctx context.Context, id string) error {
+	exists, err := db.Table("site_menus").WhereEq("id", id).Exists(ctx)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return models.ErrNotFound
+	}
+	_, err = db.Table("site_menus").WhereEq("id", id).Delete(ctx)
+	return err
+}
+
+func ListRedirects(ctx context.Context) ([]models.SiteRedirect, error) {
+	rows, err := db.Table("site_redirects").
+		Select("id", "source_path", "target_url", "status_code", "enabled", "hits", "notes").
+		OrderBy("source_path").
+		Get[redirectRow](ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]models.SiteRedirect, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, models.SiteRedirect{
+			ID:         row.ID,
+			SourcePath: row.SourcePath,
+			TargetURL:  row.TargetURL,
+			StatusCode: row.StatusCode,
+			Enabled:    row.Enabled,
+			Hits:       row.Hits,
+			Notes:      row.Notes,
+		})
+	}
+	return out, nil
+}
+
+func CreateRedirect(ctx context.Context, in CreateRedirectInput) (models.SiteRedirect, error) {
+	source := NormalizePath(in.SourcePath)
+	target := strings.TrimSpace(in.TargetURL)
+	status := in.StatusCode
+	if status == 0 {
+		status = http.StatusMovedPermanently
+	}
+	if source == "" || source == "/" || strings.HasPrefix(source, "/dashboard") || strings.HasPrefix(source, "/auth") || strings.HasPrefix(source, "/setup") {
+		return models.SiteRedirect{}, &models.ValidationError{
+			Message: "Enter a non-reserved source path starting with /.",
+			Fields:  map[string][]string{"sourcePath": {"Source path cannot be empty, /, or an admin/auth path."}},
+		}
+	}
+	if !isSafeURL(target) {
+		return models.SiteRedirect{}, &models.ValidationError{
+			Message: "Target URL must be a relative path or http/https URL.",
+			Fields:  map[string][]string{"targetUrl": {"Enter a valid relative path or http/https URL."}},
+		}
+	}
+	if NormalizePath(target) == source {
+		return models.SiteRedirect{}, &models.ValidationError{
+			Message: "Redirect source and target cannot be the same path.",
+			Fields:  map[string][]string{"targetUrl": {"Target path cannot match source path."}},
+		}
+	}
+	if status != http.StatusMovedPermanently && status != http.StatusFound && status != http.StatusTemporaryRedirect && status != http.StatusPermanentRedirect {
+		return models.SiteRedirect{}, &models.ValidationError{
+			Message: "Choose a supported redirect status code (301, 302, 307, or 308).",
+			Fields:  map[string][]string{"statusCode": {"Unsupported redirect status code."}},
+		}
+	}
+	dup, err := db.Table("site_redirects").WhereEq("source_path", source).Exists(ctx)
+	if err != nil {
+		return models.SiteRedirect{}, err
+	}
+	if dup {
+		return models.SiteRedirect{}, &models.ValidationError{
+			Message: "A redirect for that source path already exists.",
+			Fields:  map[string][]string{"sourcePath": {"Source path already has a redirect."}},
+		}
+	}
+
+	id, err := nanoid.New()
+	if err != nil {
+		return models.SiteRedirect{}, err
+	}
+	now := date.Now(ctx).UTC()
+	notes := strings.TrimSpace(in.Notes)
+	if err := db.Table("site_redirects").Insert(ctx, db.Values{
+		"id":          id,
+		"source_path": source,
+		"target_url":  target,
+		"status_code": status,
+		"enabled":     true,
+		"hits":        0,
+		"notes":       notes,
+		"created_at":  now,
+		"updated_at":  now,
+	}); err != nil {
+		return models.SiteRedirect{}, err
+	}
+
+	return models.SiteRedirect{
+		ID:         id,
+		SourcePath: source,
+		TargetURL:  target,
+		StatusCode: status,
+		Enabled:    true,
+		Hits:       0,
+		Notes:      notes,
+	}, nil
+}
+
+func ToggleRedirect(ctx context.Context, id string, enabled bool) error {
+	exists, err := db.Table("site_redirects").WhereEq("id", id).Exists(ctx)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return models.ErrNotFound
+	}
+	_, err = db.Table("site_redirects").
+		WhereEq("id", id).
+		Update(ctx, db.Values{"enabled": enabled, "updated_at": date.Now(ctx).UTC()})
+	return err
+}
+
+func DeleteRedirect(ctx context.Context, id string) error {
+	exists, err := db.Table("site_redirects").WhereEq("id", id).Exists(ctx)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return models.ErrNotFound
+	}
+	_, err = db.Table("site_redirects").WhereEq("id", id).Delete(ctx)
+	return err
+}
+
+func MatchRedirect(ctx context.Context, rawPath string) (string, int, bool, error) {
+	normalized := NormalizePath(rawPath)
+	if normalized == "" || normalized == "/" {
+		return "", 0, false, nil
+	}
+	row, err := db.Table("site_redirects").
+		Select("id", "source_path", "target_url", "status_code", "enabled", "hits", "notes").
+		WhereEq("source_path", normalized).
+		WhereEq("enabled", true).
+		First[redirectRow](ctx)
+	if db.IsNotFound(err) {
+		return "", 0, false, nil
+	}
+	if err != nil {
+		return "", 0, false, err
+	}
+	_, _ = db.Table("site_redirects").
+		WhereEq("id", row.ID).
+		Update(ctx, db.Values{"hits": row.Hits + 1, "updated_at": date.Now(ctx).UTC()})
+	code := row.StatusCode
+	if code == 0 {
+		code = http.StatusMovedPermanently
+	}
+	return row.TargetURL, code, true, nil
+}
+
+func ListPublishedPaths(ctx context.Context) ([]string, error) {
+	types, err := posttypes.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	paths := []string{}
+	for _, pt := range types {
+		if pt.ActiveID == "" {
+			continue
+		}
+		_, items, err := entries.ListPublishedByType(ctx, pt.Key, "")
+		if err != nil {
+			continue
+		}
+		if len(items) > 0 {
+			paths = append(paths, "/content/"+pt.Key)
+		}
+		for _, item := range items {
+			paths = append(paths, "/content/"+pt.Key+"/"+item.Slug)
+		}
+	}
+	return paths, nil
+}

@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"net/http"
+
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/middleware"
@@ -15,4 +17,8 @@ func API(route *routing.Router, _ *config.Config) {
 
 func version(*web.Request) *web.Response {
 	return web.JSON(map[string]string{"laravel": laravel.Version})
+}
+
+func notFound(*web.Request) *web.Response {
+	return web.Abort(http.StatusNotFound)
 }

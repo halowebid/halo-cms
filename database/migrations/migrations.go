@@ -33,4 +33,6 @@ var All = []db.Migration{
 	{Name: "2026_12_11_000000_create_taxonomies", Run: createTaxonomies},
 	{Name: "2026_12_11_000001_create_terms", Run: createTerms},
 	{Name: "2026_12_11_000002_create_document_terms", Run: createDocumentTerms},
+	{Name: "2026_12_12_000000_create_site_menus", Run: createSiteMenus},
+	{Name: "2026_12_12_000001_create_site_redirects", Run: createSiteRedirects},
 }

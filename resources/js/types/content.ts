@@ -380,3 +380,28 @@ export interface TaxonomyWithTerms {
   termCount: number
   terms: Term[]
 }
+
+export interface MenuItem {
+  id: string
+  label: string
+  url: string
+  openInNewTab?: boolean
+}
+
+export interface SiteMenu {
+  id: string
+  key: string
+  name: string
+  location: string
+  items: MenuItem[]
+}
+
+export interface SiteRedirect {
+  id: string
+  sourcePath: string
+  targetUrl: string
+  statusCode: number
+  enabled: boolean
+  hits: number
+  notes: string
+}

@@ -1,8 +1,6 @@
 package routes
 
 import (
-	"net/http"
-
 	"github.com/halowebid/halo-cms/handlers/accounts"
 	"github.com/halowebid/halo-cms/handlers/acfimports"
 	"github.com/halowebid/halo-cms/handlers/activations"
@@ -16,6 +14,7 @@ import (
 	"github.com/halowebid/halo-cms/handlers/roles"
 	"github.com/halowebid/halo-cms/handlers/schemaimports"
 	"github.com/halowebid/halo-cms/handlers/serviceworker"
+	"github.com/halowebid/halo-cms/handlers/site"
 	"github.com/halowebid/halo-cms/handlers/siteindex"
 	"github.com/halowebid/halo-cms/handlers/taxonomies"
 	"github.com/halowebid/halo-cms/handlers/welcome"
@@ -63,6 +62,15 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Post("/dashboard/taxonomies/{taxonomy}/terms", taxonomies.StoreTerm).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/taxonomies/{taxonomy}/terms/{term}/merge", taxonomies.MergeTerm).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Delete("/dashboard/taxonomies/{taxonomy}/terms/{term}", taxonomies.DestroyTerm).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Get("/dashboard/menus", site.MenusIndex).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/menus", site.SaveMenu).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Delete("/dashboard/menus/{menu}", site.DestroyMenu).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Get("/dashboard/redirects", site.RedirectsIndex).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/redirects", site.StoreRedirect).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Patch("/dashboard/redirects/{redirect}", site.UpdateRedirect).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Delete("/dashboard/redirects/{redirect}", site.DestroyRedirect).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Get("/content/{type}", site.PublicCollection)
+	route.Get("/content/{type}/{slug}", site.PublicEntry)
 	route.Get("/dashboard/media", media.Index).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/media/folders", media.StoreFolder).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Delete("/dashboard/media/folders/{folder}", media.DestroyFolder).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
@@ -97,7 +105,7 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Post("/auth/logout", accounts.Logout)
 	route.Post("/analytics/events", analytics.Store).Middleware(middleware.ThrottlePerMinute(60).WithBucket("analytics"))
 	route.View("/signed-out", "signed-out", nil)
-	route.Fallback(notFound)
+	route.Fallback(site.Fallback)
 }
 
 func Bare(route *routing.Router, _ *config.Config) {
@@ -109,8 +117,4 @@ func Bare(route *routing.Router, _ *config.Config) {
 	route.Get("/robots.txt", siteindex.Robots)
 	route.Get("/sitemap.xml", siteindex.Sitemap)
 	route.View("/offline.html", "offline", nil)
-}
-
-func notFound(*web.Request) *web.Response {
-	return web.Abort(http.StatusNotFound)
 }
