@@ -95,6 +95,7 @@ interface DesignerField {
 export function useDesignerFields(
   initial: PostType | undefined,
   markDirty: () => void,
+  companions?: TypeOption[],
 ) {
   const [fields, setFields] = useState<DesignerField[]>(() =>
     (
@@ -140,19 +141,31 @@ export function useDesignerFields(
       current.map((item) => {
         const { field } = item
 
-        if (
-          field.kind !== "relation" ||
-          field.constraints?.targetTypeKey !== previous
-        )
-          return item
+        const settings = field.constraints
 
-        return {
-          ...item,
-          field: {
-            ...field,
-            constraints: { ...field.constraints, targetTypeKey: next },
-          },
+        if (field.kind !== "relation" || !settings) return item
+
+        if (settings.targetTypeKey === previous) {
+          return {
+            ...item,
+            field: {
+              ...field,
+              constraints: { ...settings, targetTypeKey: next },
+            },
+          }
         }
+
+        if (
+          settings.inverseKey === previous &&
+          companions?.some((type) => type.key === settings.targetTypeKey)
+        ) {
+          return {
+            ...item,
+            field: { ...field, constraints: { ...settings, inverseKey: next } },
+          }
+        }
+
+        return item
       }),
     )
   })
@@ -375,7 +388,7 @@ export function PostTypeDesigner({
     removeField,
     renameTarget,
     moveField,
-  } = useDesignerFields(initial, markDirty)
+  } = useDesignerFields(initial, markDirty, starter?.companions)
 
   const { relationPattern, openRelation, openRelationPattern } =
     useRelationPicker(addRelation)
