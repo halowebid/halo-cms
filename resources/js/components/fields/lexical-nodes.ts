@@ -135,6 +135,10 @@ export class ImageNode extends DecoratorNode<ReactElement> {
     this.__caption = caption
   }
 
+  isInline(): false {
+    return false
+  }
+
   exportJSON(): SerializedImageNode {
     return {
       type: "image",
