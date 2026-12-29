@@ -3,6 +3,7 @@ package feature_test
 import (
 	"encoding/json"
 	"net/url"
+	"path/filepath"
 	"testing"
 
 	"github.com/halowebid/halo-cms/models"
@@ -20,7 +21,13 @@ type starterProps struct {
 }
 
 func TestPostTypeStarters(t *testing.T) {
-	client := tests.New(t)
+	database := filepath.Join(t.TempDir(), "starters.sqlite")
+	client := openSetupDatabase(t, setupToken, database)
+	client.WithHeader("Origin", setupOrigin).Post("/setup/database", url.Values{"setup_token": {setupToken}}).AssertRedirect("/setup")
+	client.Post("/setup", url.Values{
+		"setup_token": {setupToken}, "mode": {"off"}, "site_name": {"Starter Studio"},
+		"site_language": {"en"}, "site_timezone": {"UTC"},
+	}).AssertRedirect("/setup/complete")
 	var starters []starterProps
 	client.Get(postTypesPath + "/create").AssertOK().AssertInertia("post-types/create").AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("starters", func(value []starterProps) bool { starters = value; return len(value) == 5 }).Etc()
@@ -103,6 +110,42 @@ func TestPostTypeStarters(t *testing.T) {
 	client.Post(workspace, entry).AssertValid().AssertInertia("entries/edit").AssertProp("entry.values."+savedFAQ.Fields[0].ID, "What is Halo?")
 	client.Get(workspace+"?search=Halo").AssertOK().AssertProp("entries.0.title", "What is Halo?")
 	client.AssertDatabaseCount("documents", 1)
+	var draft models.Entry
+	client.Get(workspace).AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entries.0", func(value models.Entry) bool {
+			draft = value
+			return value.ID != "" && value.DraftID != ""
+		}).Etc()
+	})
+	path := workspace + "/" + draft.ID
+	entry.Set("expectedDraft", draft.DraftID)
+	entry.Set("operationId", "updateFAQExample00001")
+	entry.Set("changesJson", `{"`+savedFAQ.Fields[1].ID+`":"A publishing system."}`)
+	client.Patch(path, entry).AssertValid()
+
+	updatedFields, err := json.Marshal(append(savedFAQ.Fields, models.Field{Key: "source", Label: "Source", Kind: "text"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	designer := postTypesPath + "/" + savedFAQ.ID
+	client.Patch(designer, url.Values{
+		"label": {faq.Label}, "plural": {faq.Plural}, "key": {faq.Key}, "kind": {faq.Kind},
+		"candidateId": {savedFAQ.CandidateID}, "activeId": {savedFAQ.CandidateID}, "fieldsJson": {string(updatedFields)},
+	}).AssertValid().AssertRedirect(designer + "/edit")
+	var candidate string
+	client.Get(designer + "/edit").AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("postType.candidateId", func(value string) bool {
+			candidate = value
+			return value != "" && value != savedFAQ.CandidateID
+		}).Etc()
+	})
+	client.Post(designer+"/activations", url.Values{"candidateId": {candidate}, "activeId": {savedFAQ.CandidateID}}).AssertValid().AssertRedirect(workspace)
+	reopened := openSetupDatabase(t, setupToken, database)
+	reopened.Get(path+"/edit").AssertOK().AssertProp("entry.id", draft.ID).
+		AssertProp("postType.fields.2.label", "Source").
+		AssertProp("entry.values."+savedFAQ.Fields[0].ID, "What is Halo?").
+		AssertProp("entry.values."+savedFAQ.Fields[1].ID, "A publishing system.")
+	reopened.AssertDatabaseCount("content_revisions", 2)
 }
 
 func TestPostTypeStarterAccess(t *testing.T) {
