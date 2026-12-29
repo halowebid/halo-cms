@@ -32,7 +32,10 @@ import { Workspace } from "@/layouts/workspace"
 import { isFieldVisible } from "@/lib/field-kinds"
 import { tokens } from "@/styles/tokens.stylex"
 
+import type { InverseRelation } from "./inverse-relations-panel"
+
 import { EditorialWorkflowPanel } from "./editorial-panel"
+import { InverseRelationsPanel } from "./inverse-relations-panel"
 import { PublishBar } from "./publish-bar"
 import { RevisionsPanel } from "./revisions-panel"
 import { EntryTermsPanel } from "./terms-panel"
@@ -113,6 +116,7 @@ export function EntryEditor({
   relationOptions,
   mediaAssets,
   inverseReferences,
+  inverseRelations,
   revisions,
   taxonomies,
   assignedTermIds,
@@ -124,6 +128,7 @@ export function EntryEditor({
   relationOptions?: Record<string, RelationOption[]>
   mediaAssets?: MediaAsset[]
   inverseReferences?: InverseReference[]
+  inverseRelations?: InverseRelation[]
   revisions?: EntryRevision[]
   taxonomies?: TaxonomyWithTerms[]
   assignedTermIds?: string[]
@@ -300,6 +305,7 @@ export function EntryEditor({
             editorialReview={editorialReview}
             entry={entry}
             inverseReferences={inverseReferences}
+            inverseRelations={inverseRelations}
             postType={postType}
             revisions={revisions}
             taxonomies={taxonomies}
@@ -318,6 +324,7 @@ export function EntryFooterPanels({
   draftId,
   dirty,
   inverseReferences,
+  inverseRelations,
   revisions,
   taxonomies,
   assignedTermIds,
@@ -331,6 +338,7 @@ export function EntryFooterPanels({
   draftId: string
   dirty: boolean
   inverseReferences?: InverseReference[]
+  inverseRelations?: InverseRelation[]
   revisions?: EntryRevision[]
   taxonomies?: TaxonomyWithTerms[]
   assignedTermIds?: string[]
@@ -363,6 +371,13 @@ export function EntryFooterPanels({
           currentLocale={currentLocale}
           entryId={entry.id}
           taxonomies={taxonomies}
+        />
+      )}
+      {inverseRelations && inverseRelations.length > 0 && (
+        <InverseRelationsPanel
+          base={base}
+          entryId={entry.id}
+          relations={inverseRelations}
         />
       )}
       {inverseReferences && inverseReferences.length > 0 && (

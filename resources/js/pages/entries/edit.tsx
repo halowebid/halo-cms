@@ -10,6 +10,8 @@ import type {
   TaxonomyWithTerms,
 } from "@/types/content"
 
+import type { InverseRelation } from "./inverse-relations-panel"
+
 import { EntryEditor } from "./editor"
 
 export function EditEntry({
@@ -18,6 +20,7 @@ export function EditEntry({
   relationOptions,
   mediaAssets,
   inverseReferences,
+  inverseRelations,
   revisions,
   taxonomies,
   assignedTermIds,
@@ -29,6 +32,7 @@ export function EditEntry({
   relationOptions?: Record<string, RelationOption[]>
   mediaAssets?: MediaAsset[]
   inverseReferences?: InverseReference[]
+  inverseRelations?: InverseRelation[]
   revisions?: EntryRevision[]
   taxonomies?: TaxonomyWithTerms[]
   assignedTermIds?: string[]
@@ -43,6 +47,7 @@ export function EditEntry({
       relationOptions={relationOptions}
       mediaAssets={mediaAssets}
       inverseReferences={inverseReferences}
+      inverseRelations={inverseRelations}
       revisions={revisions}
       taxonomies={taxonomies}
       assignedTermIds={assignedTermIds}
