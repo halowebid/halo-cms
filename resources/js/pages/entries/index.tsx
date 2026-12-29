@@ -8,15 +8,6 @@ import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import {
-  Table,
-  TableCaption,
-  TableHeader,
-  TableRow,
-  TableHead,
-  TableCell,
-  TableBody,
-} from "@/components/ui/table"
 import { Text } from "@/components/ui/text"
 import { Workspace } from "@/layouts/workspace"
 import { tokens } from "@/styles/tokens.stylex"
@@ -62,38 +53,8 @@ export function EntriesIndex({
   }
 
   return (
-    <Workspace
-      title={postType.plural}
-      actions={
-        <Button render={<Link href={`${base}/create`} />} size="sm">
-          <PlusIcon size={16} aria-hidden />
-          New {postType.label}
-        </Button>
-      }
-    >
+    <Workspace title={postType.plural}>
       <Box render={<div {...stylex.props(styles.toolbar)} />}>
-        <Box
-          render={
-            <nav aria-label="Status filter" {...stylex.props(styles.actions)} />
-          }
-        >
-          {statusFilters.map((item) => (
-            <Button
-              key={item.value || "all"}
-              size="sm"
-              variant={status === item.value ? "secondary" : "ghost"}
-              render={
-                <Link
-                  href={listURL({ status: item.value, page: 1 })}
-                  aria-current={status === item.value ? "page" : undefined}
-                  {...stylex.props(styles.button)}
-                />
-              }
-            >
-              {item.label}
-            </Button>
-          ))}
-        </Box>
         <Form action={base} method="get" {...stylex.props(styles.searchForm)}>
           {({ processing }) => (
             <Box render={<div {...stylex.props(styles.search)} />}>
@@ -121,66 +82,49 @@ export function EntriesIndex({
             </Box>
           )}
         </Form>
+        <Box
+          render={
+            <nav aria-label="Status filter" {...stylex.props(styles.actions)} />
+          }
+        >
+          {statusFilters.map((item) => (
+            <Button
+              key={item.value || "all"}
+              size="sm"
+              variant={status === item.value ? "secondary" : "ghost"}
+              render={
+                <Link
+                  href={listURL({ status: item.value, page: 1 })}
+                  aria-current={status === item.value ? "page" : undefined}
+                />
+              }
+            >
+              {item.label}
+            </Button>
+          ))}
+        </Box>
+        <Button
+          render={<Link href={`${base}/create`} />}
+          size="sm"
+          xstyle={styles.create}
+        >
+          <PlusIcon size={16} aria-hidden />
+          New {postType.label}
+        </Button>
       </Box>
       {entries.length > 0 ? (
-        <>
-          <Box render={<div {...stylex.props(styles.desktopList)} />}>
-            <Table variant="card" rowBorders>
-              <TableCaption>
-                {postType.plural} · Page {page}
-              </TableCaption>
-              <TableHeader>
-                <TableRow>
-                  <TableHead scope="col">Title</TableHead>
-                  <TableHead scope="col">Status</TableHead>
-                  <TableHead scope="col">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {entries.map((entry) => (
-                  <EntryRow key={entry.id} entry={entry} base={base} />
-                ))}
-              </TableBody>
-            </Table>
-          </Box>
-          <Box
-            render={
-              <ul
-                aria-label={`${postType.plural} · Page ${page}`}
-                {...stylex.props(styles.mobileList)}
-              />
-            }
-          >
-            {entries.map((entry) => (
-              <Box
-                key={entry.id}
-                render={<li {...stylex.props(styles.mobileEntry)} />}
-              >
-                <Link
-                  href={`${base}/${entry.id}/edit`}
-                  {...stylex.props(styles.title)}
-                >
-                  {entry.title || "Untitled"}
-                </Link>
-                <Box render={<div {...stylex.props(styles.mobileDetails)} />}>
-                  <Badge variant="secondary">{entryStatus(entry)}</Badge>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    render={
-                      <Link
-                        href={`${base}/${entry.id}/edit`}
-                        aria-label={`Edit ${entry.title || "Untitled"}`}
-                      />
-                    }
-                  >
-                    Edit
-                  </Button>
-                </Box>
-              </Box>
-            ))}
-          </Box>
-        </>
+        <Box
+          render={
+            <ul
+              aria-label={`${postType.plural} · Page ${page}`}
+              {...stylex.props(styles.list)}
+            />
+          }
+        >
+          {entries.map((entry) => (
+            <EntryRow key={entry.id} entry={entry} base={base} />
+          ))}
+        </Box>
       ) : (
         <Box render={<div {...stylex.props(styles.empty)} />}>
           <Text tone="muted">
@@ -246,16 +190,12 @@ export function EntryRow({ entry, base }: { entry: Entry; base: string }) {
   const href = `${base}/${entry.id}/edit`
 
   return (
-    <TableRow>
-      <TableCell>
-        <Link href={href} {...stylex.props(styles.title)}>
-          {title}
-        </Link>
-      </TableCell>
-      <TableCell>
+    <Box render={<li {...stylex.props(styles.row)} />}>
+      <Link href={href} {...stylex.props(styles.title)}>
+        {title}
+      </Link>
+      <Box render={<div {...stylex.props(styles.rowDetails)} />}>
         <Badge variant="secondary">{entryStatus(entry)}</Badge>
-      </TableCell>
-      <TableCell>
         <Button
           variant="ghost"
           size="sm"
@@ -263,8 +203,8 @@ export function EntryRow({ entry, base }: { entry: Entry; base: string }) {
         >
           Edit
         </Button>
-      </TableCell>
-    </TableRow>
+      </Box>
+    </Box>
   )
 }
 
@@ -272,48 +212,29 @@ const styles = stylex.create({
   toolbar: {
     display: "flex",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: "1rem",
+    gap: "0.5rem",
     flexWrap: "wrap",
-    padding: "1rem",
-    borderColor: tokens["--border"],
-    borderStyle: "solid",
-    borderWidth: 1,
-    borderRadius: tokens["--radius"],
-    backgroundColor: tokens["--card"],
   },
   actions: {
     display: "flex",
     flexWrap: "wrap",
     gap: `calc(${tokens["--spacing"]} * 2)`,
   },
-  button: {
-    alignSelf: "flex-start",
-    maxInlineSize: "100%",
-    blockSize: "auto",
-    minBlockSize: "2.5rem",
-    whiteSpace: "normal",
-    overflowWrap: "anywhere",
-    textAlign: "center",
-  },
   searchForm: {
-    flexBasis: "20rem",
-    flexGrow: 1,
     minInlineSize: 0,
+    flex: "0 1 25rem",
   },
   search: {
     display: "flex",
     alignItems: "center",
+    flexWrap: "wrap",
     gap: "0.5rem",
-    maxInlineSize: "100%",
-    inlineSize: "100%",
-    justifyContent: "flex-end",
+    minInlineSize: 0,
   },
-  desktopList: {
-    display: { default: "block", "@media (max-width: 600px)": "none" },
+  create: {
+    marginInlineStart: "auto",
   },
-  mobileList: {
-    display: { default: "none", "@media (max-width: 600px)": "block" },
+  list: {
     listStyle: "none",
     padding: 0,
     margin: 0,
@@ -323,20 +244,24 @@ const styles = stylex.create({
     borderRadius: tokens["--radius"],
     backgroundColor: tokens["--card"],
   },
-  mobileEntry: {
-    padding: "1rem",
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: "0.5rem",
+    paddingBlock: "0.5rem",
+    paddingInline: "1rem",
     borderBlockEnd: {
       default: `1px solid ${tokens["--border"]}`,
       ":last-child": 0,
     },
-    overflowWrap: "anywhere",
   },
-  mobileDetails: {
+  rowDetails: {
     display: "flex",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: "1rem",
-    marginBlockStart: "0.5rem",
+    gap: "0.5rem",
+    marginInlineStart: "auto",
   },
   empty: {
     display: "flex",
@@ -358,7 +283,7 @@ const styles = stylex.create({
     whiteSpace: "normal",
     overflowWrap: "anywhere",
     lineHeight: 1.5,
-    fontWeight: 600,
+    fontWeight: 500,
     textDecoration: { default: "none", ":hover": "underline" },
   },
 })
