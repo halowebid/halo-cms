@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/halowebid/halo-cms/actions/entries"
@@ -17,13 +18,7 @@ import (
 )
 
 func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testing.T) {
-	const password = "sufficiently long password"
-	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}))
-	client.Post("/setup", url.Values{
-		"setup_token": {setupToken}, "mode": {"on"}, "name": {"CMS Admin"}, "email": {"admin@example.com"},
-		"password": {password}, "password_confirmation": {password},
-		"site_name": {"Migration Studio"}, "site_language": {"en"}, "site_timezone": {"UTC"},
-	}).AssertRedirect("/setup/complete")
+	client := migrationInstallation(t)
 
 	admin, _ := model.Query[models.User]().WhereEq("email", "admin@example.com").First(client.Context())
 
@@ -220,4 +215,72 @@ func TestWordPressWXRGutenbergToLexicalMigration(t *testing.T) {
 	if err != nil || rendered != "<h2>Intro</h2><p>Migrated cleanly.</p>" {
 		t.Fatalf("expected converted Lexical HTML, got err=%v html=%q", err, rendered)
 	}
+}
+
+func migrationInstallation(t *testing.T) *laraveltest.Client {
+	t.Helper()
+	const password = "sufficiently long password"
+	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}))
+	client.Post("/setup", url.Values{
+		"setup_token": {setupToken}, "mode": {"on"}, "name": {"CMS Admin"}, "email": {"admin@example.com"},
+		"password": {password}, "password_confirmation": {password},
+		"site_name": {"Migration Studio"}, "site_language": {"en"}, "site_timezone": {"UTC"},
+	}).AssertRedirect("/setup/complete")
+	return client
+}
+
+func TestWordPressMissingMediaBlocksOnlyAffectedProperty(t *testing.T) {
+	client := migrationInstallation(t)
+	admin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := client.ActingAs(&admin)
+	auth.Post(postTypesPath, url.Values{
+		"label": {"Property"}, "plural": {"Properties"}, "key": {"properties"}, "kind": {"collection"},
+		"fieldsJson": {`[{"key":"title","kind":"text","label":"Title","required":true}]`},
+	}).AssertValid()
+	var pt models.PostType
+	auth.Get(postTypesPath).AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { pt = value; return value.ID != "" }).Etc()
+	})
+	auth.Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{"candidateId": {pt.CandidateID}, "activeId": {""}}).AssertValid()
+	const snapshot = `{"installation":"fixture","sites":[{"blog_id":7,"posts":[
+		{"id":421,"type":"property","title":"Garden House","status":"publish"},
+		{"id":422,"type":"property","title":"Lake House","status":"publish"}],
+		"media_references":[{"id":94,"path":"property:421.rooms[0].photos[1]"},{"id":94,"path":"property:421.sections[2].image"}]}],
+		"media_manifest":{"attachments":[{"id":94,"present":false}]}}`
+	const base = "/dashboard/migrations/wordpress"
+	auth.Upload(base, url.Values{"name": {"Missing garden photo"}}, webtest.File{Field: "file", Name: "site.json", Content: []byte(snapshot)}).AssertValid()
+	var siteID string
+	auth.Get(base).AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("sites.0.id", func(id string) bool { siteID = id; return id != "" }).Etc()
+	})
+	path := base + "/" + siteID
+	findings := []string{
+		"Media attachment 94 is missing at property:421.rooms[0].photos[1].",
+		"Media attachment 94 is missing at property:421.sections[2].image.",
+	}
+	for _, action := range []string{"preview", "run"} {
+		auth.Post(path+"/"+action, nil).AssertRedirect(path)
+		auth.Get(path).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Where("detail", func(detail wpmigrations.SiteDetail) bool {
+				report := detail.LastReport
+				if report == nil || report.ErrorCount != 1 || report.CreatedCount != 1 {
+					return false
+				}
+				for _, record := range report.Records {
+					if record.SourceID == "421" {
+						return record.Action == "error" && slices.Equal(record.Diagnostics, findings)
+					}
+				}
+				return false
+			}).Etc()
+		})
+		if action == "preview" {
+			client.AssertDatabaseCount("documents", 0)
+		}
+	}
+	client.AssertDatabaseCount("documents", 1)
+	auth.Get("/dashboard/content/"+pt.ID).AssertProp("entries.0.title", "Lake House").AssertProp("entries.0.publicationState", "draft")
 }
