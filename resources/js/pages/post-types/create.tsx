@@ -112,10 +112,9 @@ export function CreatePostType({
     <Box render={<section aria-labelledby="starter-heading" />}>
       <Stack>
         <Box render={<div {...stylex.props(styles.options)} />}>
-          <Text id="starter-heading">Templates</Text>
-          <Button size="sm" variant="outline" onClick={startBlank}>
-            Start blank
-          </Button>
+          <Text id="starter-heading" tone="muted" size="small">
+            Start from a template
+          </Text>
           {starters.map((starter) => (
             <Button
               id={`preview-starter-${starter.key}`}
@@ -130,6 +129,10 @@ export function CreatePostType({
               {starter.name}
             </Button>
           ))}
+
+          <Button size="sm" variant="ghost" onClick={startBlank}>
+            Start blank
+          </Button>
         </Box>
         {preview && (
           <Box render={<section aria-labelledby="starter-preview-heading" />}>
@@ -138,7 +141,7 @@ export function CreatePostType({
                 render={<h3 id="starter-preview-heading">{preview.name}</h3>}
               />
               <Text>{preview.description}</Text>
-              <Text>
+              <Text tone="muted" size="small">
                 Singular: {preview.definition.label} · Plural:{" "}
                 {preview.definition.plural} · Key: {preview.definition.key} ·
                 Type: {preview.definition.kind}
@@ -151,10 +154,12 @@ export function CreatePostType({
                   </Box>
                 ))}
               </Box>
-              <Button onClick={applyPreview}>Use this template</Button>
-              <Button variant="outline" onClick={cancelPreview}>
-                Cancel preview
-              </Button>
+              <Box render={<div {...stylex.props(styles.options)} />}>
+                <Button onClick={applyPreview}>Use this template</Button>
+                <Button variant="outline" onClick={cancelPreview}>
+                  Cancel preview
+                </Button>
+              </Box>
             </Stack>
           </Box>
         )}
