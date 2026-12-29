@@ -147,7 +147,7 @@ func TestEditorialWorkflowCommentsRevisionDiffAndBackupExport(t *testing.T) {
 	form := url.Values{"bundleJson": {export.Body}}
 	client.NewBrowser().Post(preview, form).AssertRedirect("/auth/login")
 	writer.Post(preview, form).AssertStatus(http.StatusForbidden)
-	auth.Post(preview, form).AssertOK().AssertHeader("Cache-Control", "no-store").
+	auth.PostJSON(preview, map[string]string{"bundleJson": export.Body}).AssertOK().AssertHeader("Cache-Control", "no-store").
 		AssertSee(`"schemaConflicts":[]`).AssertSee(`"variants":1`).AssertDontSee("Updated Headline")
 	for _, invalid := range []string{"{", `{"version":"2.0"}`, `{"version":"1.0"}`} {
 		auth.Post(preview, url.Values{"bundleJson": {invalid}}).AssertInvalid("bundleJson")
