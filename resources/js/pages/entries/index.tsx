@@ -8,6 +8,15 @@ import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import {
+  Table,
+  TableCaption,
+  TableHeader,
+  TableRow,
+  TableHead,
+  TableCell,
+  TableBody,
+} from "@/components/ui/table"
 import { Text } from "@/components/ui/text"
 import { Workspace } from "@/layouts/workspace"
 import { tokens } from "@/styles/tokens.stylex"
@@ -113,18 +122,64 @@ export function EntriesIndex({
         </Button>
       </Box>
       {entries.length > 0 ? (
-        <Box
-          render={
-            <ul
-              aria-label={`${postType.plural} · Page ${page}`}
-              {...stylex.props(styles.list)}
-            />
-          }
-        >
-          {entries.map((entry) => (
-            <EntryRow key={entry.id} entry={entry} base={base} />
-          ))}
-        </Box>
+        <>
+          <Box render={<div {...stylex.props(styles.desktopList)} />}>
+            <Table variant="card" rowBorders>
+              <TableCaption>
+                {postType.plural} · Page {page}
+              </TableCaption>
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col">Title</TableHead>
+                  <TableHead scope="col">Status</TableHead>
+                  <TableHead scope="col">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {entries.map((entry) => (
+                  <EntryRow key={entry.id} entry={entry} base={base} />
+                ))}
+              </TableBody>
+            </Table>
+          </Box>
+          <Box
+            render={
+              <ul
+                aria-label={`${postType.plural} · Page ${page}`}
+                {...stylex.props(styles.mobileList)}
+              />
+            }
+          >
+            {entries.map((entry) => (
+              <Box
+                key={entry.id}
+                render={<li {...stylex.props(styles.mobileEntry)} />}
+              >
+                <Link
+                  href={`${base}/${entry.id}/edit`}
+                  {...stylex.props(styles.title)}
+                >
+                  {entry.title || "Untitled"}
+                </Link>
+                <Box render={<div {...stylex.props(styles.mobileDetails)} />}>
+                  <Badge variant="secondary">{entryStatus(entry)}</Badge>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    render={
+                      <Link
+                        href={`${base}/${entry.id}/edit`}
+                        aria-label={`Edit ${entry.title || "Untitled"}`}
+                      />
+                    }
+                  >
+                    Edit
+                  </Button>
+                </Box>
+              </Box>
+            ))}
+          </Box>
+        </>
       ) : (
         <Box render={<div {...stylex.props(styles.empty)} />}>
           <Text tone="muted">
@@ -190,12 +245,16 @@ export function EntryRow({ entry, base }: { entry: Entry; base: string }) {
   const href = `${base}/${entry.id}/edit`
 
   return (
-    <Box render={<li {...stylex.props(styles.row)} />}>
-      <Link href={href} {...stylex.props(styles.title)}>
-        {title}
-      </Link>
-      <Box render={<div {...stylex.props(styles.rowDetails)} />}>
+    <TableRow>
+      <TableCell>
+        <Link href={href} {...stylex.props(styles.title)}>
+          {title}
+        </Link>
+      </TableCell>
+      <TableCell>
         <Badge variant="secondary">{entryStatus(entry)}</Badge>
+      </TableCell>
+      <TableCell>
         <Button
           variant="ghost"
           size="sm"
@@ -203,8 +262,8 @@ export function EntryRow({ entry, base }: { entry: Entry; base: string }) {
         >
           Edit
         </Button>
-      </Box>
-    </Box>
+      </TableCell>
+    </TableRow>
   )
 }
 
@@ -234,7 +293,11 @@ const styles = stylex.create({
   create: {
     marginInlineStart: "auto",
   },
-  list: {
+  desktopList: {
+    display: { default: "block", "@media (max-width: 600px)": "none" },
+  },
+  mobileList: {
+    display: { default: "none", "@media (max-width: 600px)": "block" },
     listStyle: "none",
     padding: 0,
     margin: 0,
@@ -244,24 +307,20 @@ const styles = stylex.create({
     borderRadius: tokens["--radius"],
     backgroundColor: tokens["--card"],
   },
-  row: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    flexWrap: "wrap",
-    gap: "0.5rem",
-    paddingBlock: "0.5rem",
-    paddingInline: "1rem",
+  mobileEntry: {
+    padding: "1rem",
     borderBlockEnd: {
       default: `1px solid ${tokens["--border"]}`,
       ":last-child": 0,
     },
+    overflowWrap: "anywhere",
   },
-  rowDetails: {
+  mobileDetails: {
     display: "flex",
     alignItems: "center",
-    gap: "0.5rem",
-    marginInlineStart: "auto",
+    justifyContent: "space-between",
+    gap: "1rem",
+    marginBlockStart: "0.5rem",
   },
   empty: {
     display: "flex",
