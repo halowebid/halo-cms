@@ -56,9 +56,10 @@ func Index(r *web.Request) *web.Response {
 }
 
 type typeOption struct {
-	Key    string `json:"key"`
-	Label  string `json:"label"`
-	Plural string `json:"plural"`
+	Key             string `json:"key"`
+	Label           string `json:"label"`
+	Plural          string `json:"plural"`
+	DraftRevisionID string `json:"draftRevisionId,omitempty"`
 }
 
 func availableTypes(r *web.Request) ([]typeOption, error) {
@@ -66,9 +67,13 @@ func availableTypes(r *web.Request) ([]typeOption, error) {
 	if err != nil {
 		return nil, err
 	}
+	revisions, err := posttypes.DraftRevisions(r)
+	if err != nil {
+		return nil, err
+	}
 	options := make([]typeOption, 0, len(list))
 	for _, item := range list {
-		options = append(options, typeOption{Key: item.Key, Label: item.Label, Plural: item.Plural})
+		options = append(options, typeOption{Key: item.Key, Label: item.Label, Plural: item.Plural, DraftRevisionID: revisions[item.Key]})
 	}
 	return options, nil
 }

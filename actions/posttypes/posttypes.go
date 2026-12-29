@@ -1022,7 +1022,21 @@ func Save(ctx context.Context, actor, id string, input models.PostType, starterK
 	return id, nil
 }
 
-func Activate(ctx context.Context, actor, id, candidateID, activeID string) error {
+func DraftRevisions(ctx context.Context) (map[string]string, error) {
+	rows, err := db.Table("post_types").WhereEq("status", "draft").WhereEq("kind", "collection").WhereEq("active_id", "").Get[typeRow](ctx)
+	if err != nil {
+		return nil, err
+	}
+	revisions := make(map[string]string, len(rows))
+	for _, row := range rows {
+		if row.CandidateID != "" {
+			revisions[row.Key] = row.CandidateID
+		}
+	}
+	return revisions, nil
+}
+
+func Activate(ctx context.Context, actor, id, candidateID, activeID string, linked map[string]string) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
 		rows, err := db.Table("post_types").OrderBy("id").LockForUpdate().Get[typeRow](ctx)
 		if err != nil {
@@ -1051,8 +1065,72 @@ func Activate(ctx context.Context, actor, id, candidateID, activeID string) erro
 		if err := checkActiveDefinition(ctx, activeID, candidate); err != nil {
 			return err
 		}
+		targets := map[string]bool{}
+		var collect func([]models.Field)
+		collect = func(fields []models.Field) {
+			for _, field := range fields {
+				if field.Kind == "relation" && field.Constraints != nil {
+					targets[field.Constraints.TargetTypeKey] = true
+				}
+				collect(field.Fields)
+				for _, layout := range field.Layouts {
+					collect(layout.Fields)
+				}
+			}
+		}
+		collect(candidate.Fields)
+		selected := make([]typeRow, 0, len(linked))
+		for key, revision := range linked {
+			if key == candidate.Key || !targets[key] || revision == "" {
+				return invalid("The linked revisions are invalid.")
+			}
+			found := false
+			for i, target := range rows {
+				if target.Key != key {
+					continue
+				}
+				if target.Status != "draft" || target.Kind != "collection" || target.ActiveID != "" || target.CandidateID != revision {
+					return invalid("A linked definition changed. Reload and try again.")
+				}
+				definition, base, err := loadRevision(ctx, target.ID, revision)
+				if err != nil {
+					return err
+				}
+				if base != "" || definition.ID != target.ID || definition.Key != target.Key || definition.Kind != target.Kind {
+					return invalid("A linked definition does not match its type.")
+				}
+				if err := validate(definition); err != nil {
+					return err
+				}
+				selected = append(selected, target)
+				rows[i].ActiveID, rows[i].Status = revision, "active"
+				found = true
+				break
+			}
+			if !found {
+				return invalid("A linked definition was not found.")
+			}
+		}
+		for _, target := range selected {
+			definition, _, err := loadRevision(ctx, target.ID, target.CandidateID)
+			if err != nil {
+				return err
+			}
+			if err := checkRelationGraph(ctx, definition, rows); err != nil {
+				return err
+			}
+		}
 		if err := checkRelationGraph(ctx, candidate, rows); err != nil {
 			return err
+		}
+		for _, target := range selected {
+			count, err := db.Table("post_types").WhereEq("id", target.ID).WhereEq("candidate_id", target.CandidateID).WhereEq("active_id", "").WhereEq("status", "draft").WhereEq("generation", target.Generation).Update(ctx, db.Values{"active_id": target.CandidateID, "status": "active", "generation": target.Generation + 1, "updated_at": date.Now(ctx).UTC()})
+			if err != nil {
+				return err
+			}
+			if count != 1 {
+				return invalid("A linked definition changed. Reload and try again.")
+			}
 		}
 		count, err := db.Table("post_types").WhereEq("id", id).WhereEq("candidate_id", candidateID).WhereEq("active_id", activeID).WhereEq("generation", row.Generation).Update(ctx, db.Values{"active_id": candidateID, "status": "active", "generation": row.Generation + 1, "updated_at": date.Now(ctx).UTC()})
 		if err != nil {
