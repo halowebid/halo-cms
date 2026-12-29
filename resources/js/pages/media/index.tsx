@@ -1,17 +1,27 @@
 import { Form, Link } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
+import { useState } from "react"
 
 import type { MediaAsset, MediaFolder } from "@/types/content"
 
 import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
+import { FileUpload } from "@/components/ui/file-upload"
 import { Heading } from "@/components/ui/heading"
 import { HStack } from "@/components/ui/hstack"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
+import { useEventCallback } from "@/hooks/use-event-callback"
 import { Workspace } from "@/layouts/workspace"
 import { tokens } from "@/styles/tokens.stylex"
 
@@ -71,6 +81,16 @@ export function MediaUploadForm({
   folders: MediaFolder[]
   currentFolder: string
 }) {
+  const [files, setFiles] = useState<File[]>([])
+  const resetFiles = useEventCallback(() => setFiles([]))
+
+  const addFile = useEventCallback(
+    (data: Record<string, string | File | null>) => ({
+      ...data,
+      file: files[0] ?? null,
+    }),
+  )
+
   return (
     <Box render={<section {...stylex.props(styles.card)} />}>
       <Form
@@ -79,6 +99,8 @@ export function MediaUploadForm({
         errorBag="uploadMedia"
         method="post"
         resetOnSuccess
+        onSuccess={resetFiles}
+        transform={addFile}
       >
         {({ errors, processing }) => (
           <Stack>
@@ -88,17 +110,15 @@ export function MediaUploadForm({
                 {errors.form}
               </Text>
             )}
+            <FileUpload
+              label="File (max 16 MiB)"
+              accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain,text/csv,application/json,application/zip"
+              maxSize={16 * 1024 * 1024}
+              value={files}
+              onValueChange={setFiles}
+              disabled={processing}
+            />
             <Box render={<div {...stylex.props(styles.formGrid)} />}>
-              <Stack>
-                <Label htmlFor="media-file">File (max 16 MiB)</Label>
-                <Input
-                  id="media-file"
-                  name="file"
-                  type="file"
-                  accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain,text/csv,application/json,application/zip"
-                  required
-                />
-              </Stack>
               <Stack>
                 <Label htmlFor="media-name">Display name (optional)</Label>
                 <Input id="media-name" name="name" maxLength={255} />
@@ -113,23 +133,23 @@ export function MediaUploadForm({
               </Stack>
               <Stack>
                 <Label htmlFor="media-folder">Folder</Label>
-                <select
-                  id="media-folder"
-                  name="folderId"
-                  defaultValue={currentFolder}
-                  {...stylex.props(styles.select)}
-                >
-                  <option value="">Library root</option>
-                  {folders.map((folder) => (
-                    <option key={folder.id} value={folder.id}>
-                      {folder.name}
-                    </option>
-                  ))}
-                </select>
+                <Select name="folderId" defaultValue={currentFolder}>
+                  <SelectTrigger id="media-folder">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectPopup>
+                    <SelectItem value="">Library root</SelectItem>
+                    {folders.map((folder) => (
+                      <SelectItem key={folder.id} value={folder.id}>
+                        {folder.name}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
               </Stack>
             </Box>
             <HStack>
-              <Button type="submit" disabled={processing}>
+              <Button type="submit" disabled={processing || files.length === 0}>
                 Upload file
               </Button>
             </HStack>
