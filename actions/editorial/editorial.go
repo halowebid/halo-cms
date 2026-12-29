@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	mediaactions "github.com/halowebid/halo-cms/actions/media"
 	"github.com/halowebid/halo-cms/actions/posttypes"
 	siteactions "github.com/halowebid/halo-cms/actions/site"
 	"github.com/halowebid/halo-cms/actions/taxonomies"
@@ -508,6 +509,16 @@ func PreviewBackup(ctx context.Context, data []byte) (BackupPreview, error) {
 			preview.MissingMedia = append(preview.MissingMedia, asset.ID)
 		} else if local != asset {
 			preview.MediaConflicts = append(preview.MediaConflicts, asset.ID)
+		} else {
+			exists, matches, err := mediaactions.VerifyBackupFile(ctx, asset)
+			if err != nil {
+				return BackupPreview{}, err
+			}
+			if !exists {
+				preview.MissingMedia = append(preview.MissingMedia, asset.ID)
+			} else if !matches {
+				preview.MediaConflicts = append(preview.MediaConflicts, asset.ID)
+			}
 		}
 	}
 	return preview, nil

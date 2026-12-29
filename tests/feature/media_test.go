@@ -9,10 +9,12 @@ import (
 	"net/url"
 	"testing"
 
+	mediaactions "github.com/halowebid/halo-cms/actions/media"
 	"github.com/halowebid/halo-cms/models"
 	"github.com/halowebid/halo-cms/tests"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
+	"go.laravel.com/storage"
 	"go.laravel.com/webtest"
 )
 
@@ -93,7 +95,33 @@ func TestMediaLibraryUploadFoldersReplaceAndDelete(t *testing.T) {
 
 	const preview = "/dashboard/backups/preview"
 	form := url.Values{"bundleJson": {export.Body}}
-	client.ActingAs(&admin).Post(preview, form).AssertOK().AssertSee(`"mediaConflicts":[]`)
+	client.ActingAs(&admin).Post(preview, form).AssertOK().
+		AssertSee(`"missingMedia":[]`).AssertSee(`"mediaConflicts":[]`)
+
+	storedAsset, err := mediaactions.GetAsset(client.Context(), asset.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk := storage.From(client.Context())
+	changed := bytes.Clone(imgBytes)
+	changed[0] ^= 0xff
+	for _, content := range [][]byte{changed, imgBytes[:len(imgBytes)-1], append(bytes.Clone(imgBytes), 0)} {
+		if err := disk.Put(client.Context(), storedAsset.StoragePath, content); err != nil {
+			t.Fatal(err)
+		}
+		client.ActingAs(&admin).Post(preview, form).AssertOK().
+			AssertSee(`"missingMedia":[]`).AssertSee(`"mediaConflicts":["` + asset.ID + `"]`)
+	}
+	if err := disk.Delete(client.Context(), storedAsset.StoragePath); err != nil {
+		t.Fatal(err)
+	}
+	client.ActingAs(&admin).Post(preview, form).AssertOK().
+		AssertSee(`"missingMedia":["` + asset.ID + `"]`).AssertSee(`"mediaConflicts":[]`)
+	if err := disk.Put(client.Context(), storedAsset.StoragePath, imgBytes); err != nil {
+		t.Fatal(err)
+	}
+	client.ActingAs(&admin).Post(preview, form).AssertOK().
+		AssertSee(`"missingMedia":[]`).AssertSee(`"mediaConflicts":[]`)
 
 	// File endpoint streams bytes with safe headers.
 	fileRes := client.ActingAs(&admin).Get("/dashboard/media/assets/" + asset.ID + "/file").AssertOK()
