@@ -3,6 +3,12 @@ import * as stylex from "@stylexjs/stylex"
 import { themeMarker, tokens } from "@/styles/tokens.stylex"
 
 export const styles = stylex.create({
+  pageHeader: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: "0.875rem",
+  },
   shell: {
     minHeight: "100dvh",
     display: "grid",
