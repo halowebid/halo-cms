@@ -94,7 +94,7 @@ export function EntriesIndex({
             </Button>
           ))}
         </Box>
-        <Form action={base} method="get">
+        <Form action={base} method="get" {...stylex.props(styles.searchForm)}>
           {({ processing }) => (
             <Box render={<div {...stylex.props(styles.search)} />}>
               {status && <input type="hidden" name="status" value={status} />}
@@ -110,38 +110,95 @@ export function EntriesIndex({
                 <SearchIcon size={16} aria-hidden />
                 Search
               </Button>
+              {search && (
+                <Button
+                  variant="ghost"
+                  render={<Link href={listURL({ search: "" })} />}
+                >
+                  Clear
+                </Button>
+              )}
             </Box>
           )}
         </Form>
       </Box>
-      <Table variant="card" rowBorders>
-        <TableCaption>
-          {postType.plural} · Page {page}
-        </TableCaption>
-        <TableHeader>
-          <TableRow>
-            <TableHead scope="col">Title</TableHead>
-            <TableHead scope="col">Status</TableHead>
-            <TableHead scope="col">Actions</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {entries.map((entry) => (
-            <EntryRow key={entry.id} entry={entry} base={base} />
-          ))}
-          {entries.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={3}>
-                <Text tone="muted">
-                  {search
-                    ? "No matches. Try a different search."
-                    : "No entries found."}
-                </Text>
-              </TableCell>
-            </TableRow>
+      {entries.length > 0 ? (
+        <>
+          <Box render={<div {...stylex.props(styles.desktopList)} />}>
+            <Table variant="card" rowBorders>
+              <TableCaption>
+                {postType.plural} · Page {page}
+              </TableCaption>
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col">Title</TableHead>
+                  <TableHead scope="col">Status</TableHead>
+                  <TableHead scope="col">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {entries.map((entry) => (
+                  <EntryRow key={entry.id} entry={entry} base={base} />
+                ))}
+              </TableBody>
+            </Table>
+          </Box>
+          <Box
+            render={
+              <ul
+                aria-label={`${postType.plural} · Page ${page}`}
+                {...stylex.props(styles.mobileList)}
+              />
+            }
+          >
+            {entries.map((entry) => (
+              <Box
+                key={entry.id}
+                render={<li {...stylex.props(styles.mobileEntry)} />}
+              >
+                <Link
+                  href={`${base}/${entry.id}/edit`}
+                  {...stylex.props(styles.title)}
+                >
+                  {entry.title || "Untitled"}
+                </Link>
+                <Box render={<div {...stylex.props(styles.mobileDetails)} />}>
+                  <Badge variant="secondary">{entryStatus(entry)}</Badge>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    render={
+                      <Link
+                        href={`${base}/${entry.id}/edit`}
+                        aria-label={`Edit ${entry.title || "Untitled"}`}
+                      />
+                    }
+                  >
+                    Edit
+                  </Button>
+                </Box>
+              </Box>
+            ))}
+          </Box>
+        </>
+      ) : (
+        <Box render={<div {...stylex.props(styles.empty)} />}>
+          <Text tone="muted">
+            {search
+              ? "No matches. Try a different search or clear your filters."
+              : status === "in_trash"
+                ? "Trash is empty."
+                : status
+                  ? "No entries in this status."
+                  : "No entries yet. Create one to get started."}
+          </Text>
+          {(search || status) && (
+            <Button variant="outline" size="sm" render={<Link href={base} />}>
+              Clear filters
+            </Button>
           )}
-        </TableBody>
-      </Table>
+        </Box>
+      )}
       <Box render={<div {...stylex.props(styles.actions)} />}>
         {page > 1 && (
           <Button
@@ -216,8 +273,14 @@ const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: "0.75rem",
+    gap: "1rem",
     flexWrap: "wrap",
+    padding: "1rem",
+    borderColor: tokens["--border"],
+    borderStyle: "solid",
+    borderWidth: 1,
+    borderRadius: tokens["--radius"],
+    backgroundColor: tokens["--card"],
   },
   actions: {
     display: "flex",
@@ -233,15 +296,68 @@ const styles = stylex.create({
     overflowWrap: "anywhere",
     textAlign: "center",
   },
+  searchForm: {
+    flexBasis: "20rem",
+    flexGrow: 1,
+    minInlineSize: 0,
+  },
   search: {
     display: "flex",
     alignItems: "center",
     gap: "0.5rem",
     maxInlineSize: "100%",
-    inlineSize: "min(23rem,100%)",
+    inlineSize: "100%",
+    justifyContent: "flex-end",
+  },
+  desktopList: {
+    display: { default: "block", "@media (max-width: 600px)": "none" },
+  },
+  mobileList: {
+    display: { default: "none", "@media (max-width: 600px)": "block" },
+    listStyle: "none",
+    padding: 0,
+    margin: 0,
+    borderColor: tokens["--border"],
+    borderStyle: "solid",
+    borderWidth: 1,
+    borderRadius: tokens["--radius"],
+    backgroundColor: tokens["--card"],
+  },
+  mobileEntry: {
+    padding: "1rem",
+    borderBlockEnd: {
+      default: `1px solid ${tokens["--border"]}`,
+      ":last-child": 0,
+    },
+    overflowWrap: "anywhere",
+  },
+  mobileDetails: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "1rem",
+    marginBlockStart: "0.5rem",
+  },
+  empty: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: "1rem",
+    padding: "3rem 1rem",
+    textAlign: "center",
+    borderColor: tokens["--border"],
+    borderStyle: "solid",
+    borderWidth: 1,
+    borderRadius: tokens["--radius"],
+    backgroundColor: tokens["--card"],
   },
   title: {
     color: tokens["--foreground"],
+    display: "inline-block",
+    maxInlineSize: "100%",
+    whiteSpace: "normal",
+    overflowWrap: "anywhere",
+    lineHeight: 1.5,
     fontWeight: 600,
     textDecoration: { default: "none", ":hover": "underline" },
   },
