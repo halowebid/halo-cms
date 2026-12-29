@@ -23,7 +23,7 @@ import (
 	"go.laravel.com/db"
 )
 
-var allowedScopes = []string{"content:read", "taxonomies:read", "menus:read"}
+var allowedScopes = []string{"content:read", "menus:read"}
 var allowedEvents = []string{"content.published", "content.unpublished"}
 
 type tokenRow struct {

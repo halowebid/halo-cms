@@ -8,7 +8,6 @@ import (
 
 	"github.com/halowebid/halo-cms/actions/entries"
 	siteactions "github.com/halowebid/halo-cms/actions/site"
-	"github.com/halowebid/halo-cms/actions/taxonomies"
 	"github.com/halowebid/halo-cms/models"
 	"go.laravel.com/config"
 	"go.laravel.com/inertia"
@@ -179,11 +178,9 @@ func PublicEntry(r *web.Request) *web.Response {
 	}
 	headerMenu, _ := siteactions.GetMenuByLocation(r, "header")
 	footerMenu, _ := siteactions.GetMenuByLocation(r, "footer")
-	assignedTerms := assignedTermsFor(r, doc.DocumentID)
 	base := strings.TrimRight(config.From(r).App.URL, "/")
 	return inertia.Render("public/entry", inertia.Props{
 		"document":     doc,
-		"terms":        assignedTerms,
 		"headerMenu":   headerMenu,
 		"footerMenu":   footerMenu,
 		"canonicalUrl": base + "/content/" + doc.TypeKey + "/" + doc.Slug,
@@ -197,30 +194,6 @@ func Fallback(r *web.Request) *web.Response {
 		}
 	}
 	return web.Abort(http.StatusNotFound)
-}
-
-func assignedTermsFor(r *web.Request, documentID string) []models.Term {
-	ids, err := taxonomies.DocumentTermIDs(r, documentID)
-	if err != nil || len(ids) == 0 {
-		return []models.Term{}
-	}
-	allTax, err := taxonomies.List(r)
-	if err != nil {
-		return []models.Term{}
-	}
-	byID := map[string]models.Term{}
-	for _, tax := range allTax {
-		for _, term := range tax.Terms {
-			byID[term.ID] = term
-		}
-	}
-	out := make([]models.Term, 0, len(ids))
-	for _, id := range ids {
-		if term, ok := byID[id]; ok {
-			out = append(out, term)
-		}
-	}
-	return out
 }
 
 func failure(err error) *web.Response {

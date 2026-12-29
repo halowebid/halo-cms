@@ -58,8 +58,8 @@ export function IntegrationsIndex({
           <Stack>
             <Heading render={<h2>Content backup export</h2>} />
             <Text size="small" tone="muted">
-              Download a full JSON snapshot of post types, taxonomies, menus,
-              redirects, and entries.
+              Download a full JSON snapshot of post types, menus, redirects, and
+              entries.
             </Text>
             <Box>
               <Button
@@ -103,7 +103,7 @@ export function CreateTokenPanel() {
                   <Input
                     id="token-scopes"
                     name="scopesCsv"
-                    defaultValue="content:read,taxonomies:read,menus:read"
+                    defaultValue="content:read,menus:read"
                   />
                 </Stack>
               </Box>

@@ -71,9 +71,21 @@ func TestContentRESTAPITokensAndSignedWebhooks(t *testing.T) {
 	}
 	bearer := client.WithHeader("Authorization", "Bearer "+rawToken)
 
-	// Token can read types, but cannot read taxonomies (missing taxonomies:read scope -> 403).
+	// Content tokens cannot read menus; the removed taxonomy endpoint returns 404.
 	bearer.Get("/api/v1/types").AssertOK().AssertSee(`"articles"`)
-	bearer.Get("/api/v1/taxonomies").AssertStatus(http.StatusForbidden)
+	bearer.Get("/api/v1/menus").AssertStatus(http.StatusForbidden)
+	bearer.Get("/api/v1/taxonomies").AssertStatus(http.StatusNotFound)
+
+	menuToken, rawMenuToken, err := integrations.CreateToken(client.Context(), "Menu Reader", []string{"menus:read", "taxonomies:read"}, admin.ID)
+	if err != nil {
+		t.Fatalf("create menu token: %v", err)
+	}
+	if len(menuToken.Scopes) != 1 || menuToken.Scopes[0] != "menus:read" {
+		t.Fatalf("unexpected menu token scopes: %v", menuToken.Scopes)
+	}
+	menuBearer := client.WithHeader("Authorization", "Bearer "+rawMenuToken)
+	menuBearer.Get("/api/v1/menus").AssertOK().AssertSee(`"menus"`)
+	menuBearer.Get("/api/v1/types").AssertStatus(http.StatusForbidden)
 
 	// Draft entry is NOT exposed over the REST API until published.
 	bearer.Get("/api/v1/content/articles/api-hello").AssertStatus(http.StatusNotFound)
@@ -84,7 +96,10 @@ func TestContentRESTAPITokensAndSignedWebhooks(t *testing.T) {
 	}).AssertRedirect("/dashboard/content/" + pt.ID + "/" + docID + "/edit")
 
 	bearer.Get("/api/v1/content/articles").AssertOK().AssertSee(`"API Hello"`)
-	bearer.Get("/api/v1/content/articles/api-hello").AssertOK().AssertSee(`"API Hello"`)
+	bearer.Get("/api/v1/content/articles/api-hello").AssertOK().AssertSee(`"API Hello"`).AssertDontSee(`"termIds"`)
+	client.Get("/content/articles/api-hello").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Equals("document.title", "API Hello").Missing("terms").Etc()
+	})
 
 	// Unknown API route returns JSON 404 (not HTML).
 	client.Get("/api/v1/does-not-exist").AssertStatus(http.StatusNotFound)

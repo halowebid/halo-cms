@@ -9,7 +9,6 @@ import (
 	"github.com/halowebid/halo-cms/actions/integrations"
 	"github.com/halowebid/halo-cms/actions/posttypes"
 	siteactions "github.com/halowebid/halo-cms/actions/site"
-	"github.com/halowebid/halo-cms/actions/taxonomies"
 	"github.com/halowebid/halo-cms/models"
 	"go.laravel.com/web"
 )
@@ -87,22 +86,7 @@ func Entry(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	termIDs, _ := taxonomies.DocumentTermIDs(r, doc.DocumentID)
-	return web.JSON(map[string]any{
-		"document": doc,
-		"termIds":  termIDs,
-	})
-}
-
-func Taxonomies(r *web.Request) *web.Response {
-	if denied := requireScope(r, "taxonomies:read"); denied != nil {
-		return denied
-	}
-	items, err := taxonomies.List(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	return web.JSON(map[string]any{"taxonomies": items})
+	return web.JSON(map[string]any{"document": doc})
 }
 
 func Menus(r *web.Request) *web.Response {

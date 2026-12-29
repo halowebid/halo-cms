@@ -16,7 +16,6 @@ func API(route *routing.Router, _ *config.Config) {
 	route.Get("/v1/types", contentapi.Types).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
 	route.Get("/v1/content/{type}", contentapi.Collection).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
 	route.Get("/v1/content/{type}/{slug}", contentapi.Entry).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
-	route.Get("/v1/taxonomies", contentapi.Taxonomies).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
 	route.Get("/v1/menus", contentapi.Menus).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
 	route.Fallback(notFound)
 }
