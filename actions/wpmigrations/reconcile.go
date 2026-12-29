@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	siteactions "github.com/halowebid/halo-cms/actions/site"
@@ -145,6 +146,22 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 			Passed: preview.ErrorCount == 0,
 			Detail: fmt.Sprintf("%d records reported mapping or validation errors.", preview.ErrorCount),
 		},
+	}
+
+	present := make(map[string]bool, len(preview.Records))
+	for _, r := range preview.Records {
+		present[recordKey(r.SourceType, r.SourceID, r.Locale)] = true
+	}
+	var absent []string
+	for key := range records {
+		if !present[key] {
+			absent = append(absent, key)
+		}
+	}
+	slices.Sort(absent)
+	if len(absent) > 0 {
+		checks = append(checks, CutoverCheck{Key: "source_absent", Label: "Review previously imported records missing from this mapping", Passed: false,
+			Detail: fmt.Sprintf("%d absent. Check export coverage before withdrawal. No documents were removed. First missing keys: %s", len(absent), strings.Join(absent[:min(10, len(absent))], ", "))})
 	}
 
 	ready := true

@@ -144,4 +144,12 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	auth.Get("/dashboard/migrations/wordpress/" + siteID + "/reconciliation.json").
 		AssertOK().
 		AssertSee(`"readyForCutover":true`)
+
+	// An incomplete export must not remove a previously imported document.
+	partial := strings.Replace(v2, `"id": 103`, `"id": 104`, 1)
+	partial = strings.Replace(partial, `"type": "post", "status": "publish", "slug": "third-post"`, `"type": "attachment", "status": "inherit", "slug": "third-post"`, 1)
+	auth.Post(path+"/sync", url.Values{"sourceText": {partial}}).AssertRedirect(path)
+	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).AssertSee(`"key":"source_absent"`).AssertSee(`post:103`)
+	client.AssertDatabaseCount("documents", 3)
+	client.AssertDatabaseCount("wp_migration_records", 3)
 }
