@@ -19,7 +19,7 @@ type GutenbergConversionResult struct {
 }
 
 var (
-	wpOpenTagRe = regexp.MustCompile(`<!--\s*wp:([a-z0-9-]+(?:/[a-z0-9-]+)?)(?:\s+(\{[\s\S]*?\}))?\s*(/?)-->`)
+	wpDelimiter = regexp.MustCompile(`^(/?)wp:([a-z0-9-]+(?:/[a-z0-9-]+)?)(?:\s+(\{[\s\S]*\}))?\s*(/?)$`)
 	htmlTagRe   = regexp.MustCompile(`<(/?)([a-zA-Z0-9]+)([^>]*)>`)
 	attrRe      = regexp.MustCompile(`([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>` + "`" + `]+))`)
 )
@@ -36,44 +36,7 @@ func ConvertGutenbergToLexical(source string, mediaByURL map[string]string) Gute
 		Diagnostics: []GutenbergDiagnostic{},
 	}
 
-	remaining := source
-	for len(remaining) > 0 {
-		loc := wpOpenTagRe.FindStringSubmatchIndex(remaining)
-		if loc == nil {
-			convertClassicHTML(remaining, mediaByURL, &res)
-			break
-		}
-		if loc[0] > 0 {
-			convertClassicHTML(remaining[:loc[0]], mediaByURL, &res)
-		}
-		blockName := normalizeWPBlockName(remaining[loc[2]:loc[3]])
-		attrsJSON := ""
-		if loc[4] >= 0 && loc[5] >= 0 {
-			attrsJSON = remaining[loc[4]:loc[5]]
-		}
-		selfClosing := loc[6] >= 0 && loc[7] > loc[6]
-		afterOpen := remaining[loc[1]:]
-
-		if selfClosing {
-			convertWPBlock(blockName, attrsJSON, "", mediaByURL, &res)
-			remaining = afterOpen
-			continue
-		}
-
-		closeMarker := findMatchingWPClose(afterOpen, remaining[loc[2]:loc[3]])
-		if closeMarker < 0 {
-			res.Diagnostics = append(res.Diagnostics, GutenbergDiagnostic{
-				BlockName: blockName,
-				Reason:    "Unclosed Gutenberg block comment.",
-				RawSample: truncateSample(remaining[loc[0]:]),
-			})
-			break
-		}
-		closeEnd := strings.Index(afterOpen[closeMarker:], "-->")
-		innerHTML := afterOpen[:closeMarker]
-		convertWPBlock(blockName, attrsJSON, innerHTML, mediaByURL, &res)
-		remaining = afterOpen[closeMarker+closeEnd+3:]
-	}
+	convertBlocks(source, mediaByURL, &res)
 
 	if len(res.Document.Root.Children) == 0 {
 		res.Document.Root.Children = append(res.Document.Root.Children, LexicalNode{
@@ -92,36 +55,62 @@ func normalizeWPBlockName(raw string) string {
 	return "core/" + raw
 }
 
-func findMatchingWPClose(s, rawName string) int {
-	closeTag := "<!-- /wp:" + rawName
-	depth := 1
-	pos := 0
-	for pos < len(s) {
-		nextOpen := wpOpenTagRe.FindStringSubmatchIndex(s[pos:])
-		nextClose := strings.Index(s[pos:], closeTag)
-		if nextClose < 0 {
-			return -1
+func convertBlocks(source string, mediaByURL map[string]string, res *GutenbergConversionResult) {
+	var stack []string
+	var leaf, attrs string
+	cursor := 0
+	for pos := 0; pos < len(source); {
+		start := strings.Index(source[pos:], "<!--")
+		if start < 0 {
+			break
 		}
-		if nextOpen != nil && nextOpen[0] < nextClose {
-			openName := s[pos+nextOpen[2] : pos+nextOpen[3]]
-			selfClosing := nextOpen[6] >= 0 && nextOpen[7] > nextOpen[6]
-			if openName == rawName && !selfClosing {
-				depth++
-			}
-			pos += nextOpen[1]
+		start += pos
+		body, _, closed := strings.Cut(source[start+4:], "-->")
+		pos = start + 4 + len(body) + 3
+		body = strings.TrimSpace(body)
+		if !strings.HasPrefix(body, "wp:") && !strings.HasPrefix(body, "/wp:") {
 			continue
 		}
-		depth--
-		if depth == 0 {
-			return pos + nextClose
+		parts := wpDelimiter.FindStringSubmatch(body)
+		if !closed || parts == nil || parts[3] != "" && !json.Valid([]byte(parts[3])) {
+			res.Diagnostics = append(res.Diagnostics, GutenbergDiagnostic{BlockName: "delimiter", Reason: "Invalid Gutenberg block comment.", RawSample: truncateSample(body)})
+			return
 		}
-		endIdx := strings.Index(s[pos+nextClose:], "-->")
-		if endIdx < 0 {
-			return -1
+		name := normalizeWPBlockName(parts[2])
+		if parts[1] == "/" {
+			if len(stack) == 0 || stack[len(stack)-1] != name || parts[3] != "" || parts[4] != "" {
+				res.Diagnostics = append(res.Diagnostics, GutenbergDiagnostic{BlockName: name, Reason: "Unexpected Gutenberg closing comment."})
+				return
+			}
+			stack = stack[:len(stack)-1]
+			if len(stack) > 0 {
+				continue
+			}
+			convertWPBlock(leaf, attrs, source[cursor:start], mediaByURL, res)
+			cursor = pos
+			continue
 		}
-		pos += nextClose + endIdx + 3
+		if len(stack) == 0 {
+			convertClassicHTML(source[cursor:start], mediaByURL, res)
+			cursor = pos
+			leaf, attrs = name, parts[3]
+			if parts[4] != "" {
+				convertWPBlock(name, attrs, "", mediaByURL, res)
+			}
+		}
+		if parts[4] == "" {
+			if len(stack) >= maxRichTextDepth {
+				res.Diagnostics = append(res.Diagnostics, GutenbergDiagnostic{BlockName: name, Reason: "Gutenberg nesting limit exceeded."})
+				return
+			}
+			stack = append(stack, name)
+		}
 	}
-	return -1
+	if len(stack) != 0 {
+		res.Diagnostics = append(res.Diagnostics, GutenbergDiagnostic{BlockName: stack[len(stack)-1], Reason: "Unclosed Gutenberg block comment.", RawSample: truncateSample(source[cursor:])})
+		return
+	}
+	convertClassicHTML(source[cursor:], mediaByURL, res)
 }
 
 func truncateSample(s string) string {
@@ -138,6 +127,8 @@ func convertWPBlock(blockName, attrsJSON, innerHTML string, mediaByURL map[strin
 		_ = json.Unmarshal([]byte(attrsJSON), &attrs)
 	}
 	switch blockName {
+	case "core/group", "core/columns", "core/column":
+		convertBlocks(innerHTML, mediaByURL, res)
 	case "core/paragraph":
 		body := extractTagInner(innerHTML, "p")
 		if body == "" {

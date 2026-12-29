@@ -117,3 +117,39 @@ func TestConvertGutenbergReportsUnmappedImagesAndStripsUnsafeLinks(t *testing.T)
 		t.Fatalf("expected safe text preserved, got %s", rendered)
 	}
 }
+
+func TestGutenbergContainerOrder(t *testing.T) {
+	source := `<!-- wp:group --><div><p>Before</p>
+<!-- wp:group --><div><!-- wp:heading --><h2>Middle</h2><!-- /wp:heading -->
+<!-- wp:separator /--></div><!-- /wp:group -->
+<!-- wp:columns --><div><!-- wp:column --><div><!-- wp:paragraph --><p>After</p><!-- /wp:paragraph --></div><!-- /wp:column --></div><!-- /wp:columns -->
+<p>Last</p></div><!--  /wp:group  -->`
+	result := ConvertGutenbergToLexical(source, nil)
+	if len(result.Diagnostics) != 0 {
+		t.Fatalf("unexpected diagnostics: %+v", result.Diagnostics)
+	}
+	encoded, err := json.Marshal(result.Document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, err := RenderLexicalHTML(encoded)
+	if err != nil || rendered != "<p>Before</p><h2>Middle</h2><hr><p>After</p><p>Last</p>" {
+		t.Fatalf("unexpected block order: %s (%v)", rendered, err)
+	}
+}
+
+func TestGutenbergInvalidDelimiters(t *testing.T) {
+	for _, source := range []string{
+		`<!-- wp:list --><li>One</li><!-- /wp:list-item -->`,
+		`<!-- wp:paragraph --><p>Incomplete</p><!-- /wp:paragraph`,
+		`<!-- wp:group --><!-- wp:paragraph --><!-- /wp:group --><!-- /wp:paragraph -->`,
+		`<!-- wp:heading {bad} --><h2>Invalid</h2><!-- /wp:heading -->`,
+		`<!-- /wp:paragraph -->`,
+		strings.Repeat(`<!-- wp:group -->`, 20) + strings.Repeat(`<!-- /wp:group -->`, 20),
+	} {
+		result := ConvertGutenbergToLexical(source, nil)
+		if len(result.Diagnostics) == 0 {
+			t.Errorf("missing diagnostic for %s", source)
+		}
+	}
+}
