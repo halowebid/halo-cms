@@ -272,3 +272,83 @@ func TestMediaFieldValidationGalleryAndReferenceTracking(t *testing.T) {
 	client.ActingAs(&admin).Delete("/dashboard/media/assets/" + fileAsset.ID).AssertRedirect("/dashboard/media")
 	client.ActingAs(&admin).Get("/dashboard/media/assets/" + fileAsset.ID + "/file").AssertStatus(404)
 }
+
+func TestPublishedMediaCannotBeReplacedOrDeleted(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk())
+	original := tinyPNG(t, 4, 3, color.RGBA{R: 20, G: 120, B: 220, A: 255})
+	replacement := tinyPNG(t, 8, 6, color.RGBA{R: 200, G: 50, B: 50, A: 255})
+	client.Upload("/dashboard/media/assets", url.Values{"name": {"Live image"}}, webtest.File{
+		Field: "file", Name: "live.png", Content: original,
+	}).AssertRedirect("/dashboard/media")
+	var asset models.MediaAsset
+	client.Get("/dashboard/media").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("assets.0", func(value models.MediaAsset) bool { asset = value; return value.ID != "" }).Etc()
+	})
+
+	fieldsJSON, _ := json.Marshal([]models.Field{
+		{Key: "title", Label: "Title", Kind: "text", Required: true},
+		{Key: "slug", Label: "Slug", Kind: "slug", Required: true},
+		{Key: "cover", Label: "Cover", Kind: "media", Constraints: &models.Constraints{Cardinality: "one"}},
+	})
+	client.Post(postTypesPath, url.Values{
+		"label": {"Article"}, "plural": {"Articles"}, "key": {"articles"}, "kind": {"collection"}, "fieldsJson": {string(fieldsJSON)},
+	}).AssertValid()
+	var pt models.PostType
+	client.Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { pt = value; return value.ID != "" }).Etc()
+	})
+	client.Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{
+		"candidateId": {pt.CandidateID}, "activeId": {""},
+	}).AssertValid()
+	ids := map[string]string{}
+	for _, field := range pt.Fields {
+		ids[field.Key] = field.ID
+	}
+	workspace := "/dashboard/content/" + pt.ID
+	payload, _ := json.Marshal(map[string]any{ids["title"]: "Live article", ids["slug"]: "live-article", ids["cover"]: asset.ID})
+	client.Post(workspace, url.Values{
+		"schemaRevision": {pt.CandidateID}, "operationId": {"mediaLiveCreate000001"}, "changesJson": {string(payload)}, "clearJson": {"[]"},
+	}).AssertValid()
+	var entry models.Entry
+	client.Get(workspace).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entries.0", func(value models.Entry) bool { entry = value; return value.ID != "" }).Etc()
+	})
+	client.Post(workspace+"/"+entry.ID+"/publish", url.Values{
+		"schemaRevision": {pt.CandidateID}, "expectedDraft": {entry.DraftID},
+	}).AssertValid()
+
+	assertProtected := func() {
+		t.Helper()
+		client.Upload("/dashboard/media/assets/"+asset.ID+"/replace", nil, webtest.File{
+			Field: "file", Name: "replacement.png", Content: replacement,
+		}).AssertInvalid("form")
+		client.Delete("/dashboard/media/assets/" + asset.ID).AssertInvalid("form")
+		response := client.Get("/dashboard/media/assets/" + asset.ID + "/file").AssertOK()
+		if !bytes.Equal([]byte(response.Body), original) {
+			t.Fatal("published media bytes changed")
+		}
+		stored, err := mediaactions.GetAsset(client.Context(), asset.ID)
+		if err != nil || stored.SHA256 != asset.SHA256 || stored.Width != asset.Width || stored.Height != asset.Height {
+			t.Fatalf("published media metadata changed: %+v, %v", stored, err)
+		}
+	}
+	assertProtected()
+
+	clearCover, _ := json.Marshal([]string{ids["cover"]})
+	client.Patch(workspace+"/"+entry.ID, url.Values{
+		"schemaRevision": {pt.CandidateID}, "expectedDraft": {entry.DraftID}, "operationId": {"mediaLiveEdit0000001"},
+		"changesJson": {"{}"}, "clearJson": {string(clearCover)},
+	}).AssertValid()
+	client.Get(workspace + "/" + entry.ID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entry", func(value models.Entry) bool { entry = value; return value.PublicationState == "modified" }).Etc()
+	})
+	assertProtected()
+
+	client.Post(workspace+"/"+entry.ID+"/unpublish", url.Values{
+		"schemaRevision": {pt.CandidateID}, "expectedDraft": {entry.DraftID}, "mode": {"keep_draft"},
+	}).AssertValid()
+	client.Upload("/dashboard/media/assets/"+asset.ID+"/replace", nil, webtest.File{
+		Field: "file", Name: "replacement.png", Content: replacement,
+	}).AssertRedirect("/dashboard/media")
+	client.Delete("/dashboard/media/assets/" + asset.ID).AssertRedirect("/dashboard/media")
+}

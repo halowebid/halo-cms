@@ -388,6 +388,9 @@ func ReplaceFile(ctx context.Context, assetID string, file *web.Upload) (models.
 	if err != nil {
 		return models.MediaAsset{}, err
 	}
+	if err := protectPublishedAsset(ctx, assetID); err != nil {
+		return models.MediaAsset{}, err
+	}
 	inspected, err := inspectUpload(file)
 	if err != nil {
 		return models.MediaAsset{}, err
@@ -428,9 +431,26 @@ func ReplaceFile(ctx context.Context, assetID string, file *web.Upload) (models.
 	return GetAsset(ctx, assetID)
 }
 
+func protectPublishedAsset(ctx context.Context, assetID string) error {
+	exists, err := db.Table("revision_media_references").
+		Join("document_variants", "document_variants.published_id", "=", "revision_media_references.revision_id").
+		WhereEq("revision_media_references.asset_id", assetID).
+		Exists(ctx)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return invalid("Media used by published content cannot be replaced or deleted.")
+	}
+	return nil
+}
+
 func DeleteAsset(ctx context.Context, assetID string) error {
 	existing, err := GetAsset(ctx, assetID)
 	if err != nil {
+		return err
+	}
+	if err := protectPublishedAsset(ctx, assetID); err != nil {
 		return err
 	}
 	if _, err := db.Table("revision_media_references").WhereEq("asset_id", assetID).Delete(ctx); err != nil {
