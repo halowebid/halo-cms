@@ -9,6 +9,7 @@ import (
 	"github.com/halowebid/halo-cms/actions/editorial"
 	"github.com/halowebid/halo-cms/models"
 	"github.com/halowebid/halo-cms/tests"
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/webtest"
@@ -138,5 +139,32 @@ func TestEditorialWorkflowCommentsRevisionDiffAndBackupExport(t *testing.T) {
 		AssertOK().
 		AssertHeader("Cache-Control", "no-store").
 		AssertSee(`"version":"1.0"`).
-		AssertSee(`"Updated Headline"`)
+		AssertSee(`"Updated Headline"`).
+		AssertSee(`"Stable summary"`)
+
+	if err := db.Table("document_variants").Insert(client.Context(), db.Values{
+		"id": "other-variant", "document_id": docID, "locale": "fr",
+		"draft_id": "", "published_id": "", "version": 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, draft := range []string{rev2ID, "missing-revision"} {
+		if _, err := db.Table("document_variants").WhereEq("id", "other-variant").Update(client.Context(), db.Values{"draft_id": draft}); err != nil {
+			t.Fatal(err)
+		}
+		auth.Get("/dashboard/backups/export.json").AssertStatus(http.StatusInternalServerError).
+			AssertDontSee(`"Stable summary"`)
+	}
+	if _, err := db.Table("document_variants").WhereEq("id", "other-variant").Update(client.Context(), db.Values{"draft_id": ""}); err != nil {
+		t.Fatal(err)
+	}
+	auth.Get("/dashboard/backups/export.json").AssertOK()
+
+	for _, payload := range []string{"null", "[]", "{"} {
+		if _, err := db.Table("content_revisions").WhereEq("id", rev2ID).Update(client.Context(), db.Values{"payload": payload}); err != nil {
+			t.Fatal(err)
+		}
+		auth.Get("/dashboard/backups/export.json").AssertStatus(http.StatusInternalServerError).
+			AssertDontSee(`"Stable summary"`)
+	}
 }

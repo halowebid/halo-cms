@@ -321,9 +321,10 @@ func BuildBackupBundle(ctx context.Context) (models.BackupBundle, error) {
 	fullTypes := make([]models.PostType, 0, len(allTypes))
 	for _, pt := range allTypes {
 		loaded, err := posttypes.Get(ctx, pt.ID, false)
-		if err == nil {
-			fullTypes = append(fullTypes, loaded)
+		if err != nil {
+			return models.BackupBundle{}, err
 		}
+		fullTypes = append(fullTypes, loaded)
 	}
 	taxList, err := taxonomies.List(ctx)
 	if err != nil {
@@ -357,9 +358,9 @@ func BuildBackupBundle(ctx context.Context) (models.BackupBundle, error) {
 	if err != nil {
 		return models.BackupBundle{}, err
 	}
-	revByID := make(map[string]string, len(revs))
+	revByID := make(map[string]revisionPayloadRow, len(revs))
 	for _, r := range revs {
-		revByID[r.ID] = r.Payload
+		revByID[r.ID] = r
 	}
 	variantsByDoc := map[string][]variantRow{}
 	for _, v := range variants {
@@ -370,8 +371,14 @@ func BuildBackupBundle(ctx context.Context) (models.BackupBundle, error) {
 	for _, doc := range docs {
 		for _, v := range variantsByDoc[doc.ID] {
 			vals := map[string]any{}
-			if raw, ok := revByID[v.DraftID]; ok && raw != "" {
-				_ = json.Unmarshal([]byte(raw), &vals)
+			if v.DraftID != "" {
+				rev, ok := revByID[v.DraftID]
+				if !ok || rev.VariantID != v.ID {
+					return models.BackupBundle{}, fmt.Errorf("missing draft for variant %s", v.ID)
+				}
+				if err := json.Unmarshal([]byte(rev.Payload), &vals); err != nil || vals == nil {
+					return models.BackupBundle{}, fmt.Errorf("invalid draft payload for variant %s", v.ID)
+				}
 			}
 			exportedDocs = append(exportedDocs, models.BackupDocument{
 				ID:      doc.ID,
