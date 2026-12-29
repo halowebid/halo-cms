@@ -268,7 +268,16 @@ func ParseACFJSON(raw []byte) (ACFImportResult, error) {
 		}
 		groups = []acfGroup{single}
 	}
+	if len(groups) != 1 {
+		return ACFImportResult{}, invalid("Import one ACF field group at a time.")
+	}
 	group := groups[0]
+	if strings.TrimSpace(group.Key) == "" || group.Key != strings.TrimSpace(group.Key) {
+		return ACFImportResult{}, invalid("Provide an ACF group key without surrounding spaces.")
+	}
+	if err := checkACFKeys(group.Fields, make(map[string]bool)); err != nil {
+		return ACFImportResult{}, err
+	}
 	label := strings.TrimSpace(group.Title)
 	if label == "" {
 		label = "Imported type"
@@ -290,6 +299,24 @@ func ParseACFJSON(raw []byte) (ACFImportResult, error) {
 		},
 		Report: report,
 	}, nil
+}
+
+func checkACFKeys(fields []acfField, seen map[string]bool) error {
+	for _, field := range fields {
+		if field.Key == "" || field.Key != strings.TrimSpace(field.Key) || seen[field.Key] {
+			return invalid("Each ACF field must have a unique key without surrounding spaces.")
+		}
+		seen[field.Key] = true
+		if err := checkACFKeys(field.SubFields, seen); err != nil {
+			return err
+		}
+		for _, layout := range field.Layouts {
+			if err := checkACFKeys(layout.SubFields, seen); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func convertACFFields(source []acfField, depth int, report *[]ACFImportItem) []models.Field {

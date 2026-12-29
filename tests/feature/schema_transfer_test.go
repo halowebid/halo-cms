@@ -91,6 +91,22 @@ func TestSchemaExportAndDuplicateTemplate(t *testing.T) {
 		AssertProp("migrationPreview.changes.0.change", "added")
 }
 
+func TestACFImportRejectsAmbiguousSources(t *testing.T) {
+	client := tests.New(t)
+	for _, payload := range []string{
+		`[{"key":"group_one","fields":[]},{"key":"group_two","fields":[]}]`,
+		`{"title":"Missing key","fields":[]}`,
+		`{"key":"group_one","fields":[{"name":"title","type":"text"}]}`,
+		`{"key":"group_one","fields":[{"key":"field_a","type":"text"},{"key":"field_a","type":"text"}]}`,
+		`{"key":"group_one","fields":[{"key":"field_a","type":"repeater","sub_fields":[{"key":"field_a","type":"text"}]}]}`,
+		`{"key":"group_one","fields":[{"key":"field_a","type":"flexible_content","layouts":{"layout_1":{"sub_fields":[{"key":"field_a","type":"text"}]}}}]}`,
+	} {
+		client.PostJSON(postTypesPath+"/imports/acf", map[string]string{"acfJson": payload}).AssertStatus(422).AssertInvalid("acfJson")
+	}
+	client.AssertDatabaseCount("post_types", 0)
+	client.AssertDatabaseCount("type_revisions", 0)
+}
+
 func TestACFJSONImportPreviewAndSave(t *testing.T) {
 	client := tests.New(t)
 	acfPayload := `[
