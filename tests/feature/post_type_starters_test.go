@@ -2,6 +2,7 @@ package feature_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"path/filepath"
 	"testing"
@@ -45,23 +46,51 @@ func TestPostTypeStarters(t *testing.T) {
 		if starter.Name == "" || starter.Description == "" || starter.Definition.Kind != "collection" {
 			t.Fatalf("invalid starter: %+v", starter)
 		}
+		var related bool
 		for _, field := range starter.Definition.Fields {
 			if field.ID != "" {
 				t.Fatal("starter field contains a persisted ID")
 			}
+			if field.Kind == "relation" && !field.Required && field.Constraints != nil && field.Constraints.TargetTypeKey == starter.Definition.Key && field.Constraints.Cardinality == "many" {
+				related = true
+			}
+		}
+		if !related {
+			t.Fatalf("starter %s has no optional self-relation", starter.Key)
+		}
+	}
+	for starterKey, expected := range map[string]map[string]string{
+		"blog_post":    {"published_at": "datetime", "related_posts": "relation"},
+		"shop_product": {"price": "money", "product_url": "url", "related_products": "relation"},
+		"review":       {"rating": "integer", "reviewed_at": "date", "related_reviews": "relation"},
+		"faq":          {"reference_url": "url", "related_questions": "relation"},
+		"event":        {"starts_at": "datetime", "ends_at": "datetime", "capacity": "integer", "related_events": "relation"},
+	} {
+		for _, field := range byKey[starterKey].Definition.Fields {
+			if kind, ok := expected[field.Key]; ok && field.Kind == kind {
+				delete(expected, field.Key)
+			}
+		}
+		if len(expected) != 0 {
+			t.Fatalf("starter %s missing typed fields: %v", starterKey, expected)
 		}
 	}
 	blog := byKey["blog_post"].Definition
-	if len(blog.Fields) != 3 || blog.Fields[0].Key != "title" || blog.Fields[1].Key != "body" || blog.Fields[2].Key != "summary" || !blog.Fields[0].Required || !blog.Fields[1].Required || blog.Fields[2].Required {
+	if len(blog.Fields) < 4 || blog.Fields[0].Key != "title" || blog.Fields[1].Key != "body" || blog.Fields[2].Key != "summary" || !blog.Fields[0].Required || !blog.Fields[1].Required || blog.Fields[2].Required {
 		t.Fatalf("invalid blog starter: %+v", blog.Fields)
 	}
 	faq := byKey["faq"].Definition
-	if len(faq.Fields) != 2 || faq.Fields[0].Key != "question" || faq.Fields[1].Key != "answer" || !faq.Fields[0].Required || !faq.Fields[1].Required {
+	if len(faq.Fields) < 3 || faq.Fields[0].Key != "question" || faq.Fields[1].Key != "answer" || !faq.Fields[0].Required || !faq.Fields[1].Required {
 		t.Fatalf("invalid FAQ starter: %+v", faq.Fields)
 	}
 	var saved []models.PostType
 	for _, key := range []string{"news", "articles"} {
 		blog.Label, blog.Plural, blog.Key = "News item", "News items", key
+		for i := range blog.Fields {
+			if blog.Fields[i].Kind == "relation" {
+				blog.Fields[i].Constraints.TargetTypeKey = key
+			}
+		}
 		blog.Fields[0].Label = "Headline"
 		fields, err := json.Marshal(blog.Fields)
 		if err != nil {
@@ -96,7 +125,7 @@ func TestPostTypeStarters(t *testing.T) {
 			savedFAQ = definition
 		}
 	}
-	if savedFAQ.ID == "" || len(savedFAQ.Fields) != 2 {
+	if savedFAQ.ID == "" || len(savedFAQ.Fields) != len(faq.Fields) {
 		t.Fatalf("missing FAQ: %+v", savedFAQ)
 	}
 	workspace := "/dashboard/content/" + savedFAQ.ID
@@ -142,7 +171,7 @@ func TestPostTypeStarters(t *testing.T) {
 	client.Post(designer+"/activations", url.Values{"candidateId": {candidate}, "activeId": {savedFAQ.CandidateID}}).AssertValid().AssertRedirect(workspace)
 	reopened := openSetupDatabase(t, setupToken, database)
 	reopened.Get(path+"/edit").AssertOK().AssertProp("entry.id", draft.ID).
-		AssertProp("postType.fields.2.label", "Source").
+		AssertProp("postType.fields."+fmt.Sprint(len(savedFAQ.Fields))+".label", "Source").
 		AssertProp("entry.values."+savedFAQ.Fields[0].ID, "What is Halo?").
 		AssertProp("entry.values."+savedFAQ.Fields[1].ID, "A publishing system.")
 	reopened.AssertDatabaseCount("content_revisions", 2)
@@ -202,6 +231,18 @@ func TestShopProductReviewAndEventStarters(t *testing.T) {
 		t.Fatalf("saved starter %s not found", def.Key)
 		return models.PostType{}, nil
 	}
+
+	blog, bIDs := saveAndActivate(starterByKey["blog_post"])
+	bBase := "/dashboard/content/" + blog.ID
+	badRelation, err := json.Marshal(map[string]interface{}{
+		bIDs["title"]: "First post", bIDs["body"]: "Body", bIDs["related_posts"]: []string{"missing"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.From(bBase+"/create").Post(bBase, url.Values{
+		"schemaRevision": {blog.CandidateID}, "operationId": {"badBlogRelation00001"}, "changesJson": {string(badRelation)}, "clearJson": {"[]"},
+	}).AssertInvalid("form", "related_posts")
 
 	// B59: Shop product rejects invalid money and preserves valid price + leading-zero SKU.
 	product, pIDs := saveAndActivate(starterByKey["shop_product"])
@@ -281,4 +322,24 @@ func TestShopProductReviewAndEventStarters(t *testing.T) {
 	}).AssertValid().AssertInertia("entries/edit").
 		AssertProp("entry.values."+eIDs["starts_at"]+".timezone", "America/New_York").
 		AssertProp("entry.values."+eIDs["ends_at"]+".value", "2026-08-15T20:30")
+
+	firstPost, err := json.Marshal(map[string]interface{}{bIDs["title"]: "First", bIDs["body"]: "Body"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first models.Entry
+	client.Post(bBase, url.Values{
+		"schemaRevision": {blog.CandidateID}, "operationId": {"firstBlogPost0000001"}, "changesJson": {string(firstPost)}, "clearJson": {"[]"},
+	}).AssertValid().AssertInertia("entries/edit").AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entry", func(value models.Entry) bool { first = value; return value.ID != "" }).Etc()
+	})
+	secondPost, err := json.Marshal(map[string]interface{}{
+		bIDs["title"]: "Second", bIDs["body"]: "Body", bIDs["related_posts"]: []string{first.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Post(bBase, url.Values{
+		"schemaRevision": {blog.CandidateID}, "operationId": {"secondBlogPost000001"}, "changesJson": {string(secondPost)}, "clearJson": {"[]"},
+	}).AssertValid().AssertInertia("entries/edit").AssertProp("entry.values."+bIDs["related_posts"]+".0", first.ID)
 }
