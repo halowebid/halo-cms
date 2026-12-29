@@ -357,3 +357,26 @@ export interface WPSiteDetail {
   lastReport?: MigrationReport
   runs: WPMigrationRun[]
 }
+
+export interface Term {
+  id: string
+  taxonomyId: string
+  parentId: string
+  name: string
+  slug: string
+  description: string
+  sortOrder: number
+  usageCount: number
+}
+
+export interface TaxonomyWithTerms {
+  id: string
+  key: string
+  singular: string
+  plural: string
+  hierarchical: boolean
+  routeBase: string
+  postTypes: string[]
+  termCount: number
+  terms: Term[]
+}

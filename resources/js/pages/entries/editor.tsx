@@ -12,6 +12,7 @@ import type {
   MediaAsset,
   PostType,
   RelationOption,
+  TaxonomyWithTerms,
 } from "@/types/content"
 
 import { FormErrors } from "@/components/content-page"
@@ -31,6 +32,9 @@ import { tokens } from "@/styles/tokens.stylex"
 
 import { PublishBar } from "./publish-bar"
 import { RevisionsPanel } from "./revisions-panel"
+import { EntryTermsPanel } from "./terms-panel"
+
+const emptyTermIds: string[] = []
 
 function tabName(field: Field): string {
   const trimmed = field.tab?.trim() ?? ""
@@ -105,6 +109,8 @@ export function EntryEditor({
   mediaAssets,
   inverseReferences,
   revisions,
+  taxonomies,
+  assignedTermIds,
 }: {
   postType: PostType
   entry?: Entry
@@ -112,6 +118,8 @@ export function EntryEditor({
   mediaAssets?: MediaAsset[]
   inverseReferences?: InverseReference[]
   revisions?: EntryRevision[]
+  taxonomies?: TaxonomyWithTerms[]
+  assignedTermIds?: string[]
 }) {
   const [values, setValues] = useState<Record<string, FieldValue>>(() =>
     initialEntryValues(postType, entry),
@@ -274,13 +282,16 @@ export function EntryEditor({
         </Form>
         {entry && (
           <EntryFooterPanels
+            assignedTermIds={assignedTermIds}
             base={base}
+            currentLocale={currentLocale}
             dirty={dirty}
             draftId={autosave.draftId}
             entry={entry}
             inverseReferences={inverseReferences}
             postType={postType}
             revisions={revisions}
+            taxonomies={taxonomies}
           />
         )}
       </Workspace>
@@ -290,20 +301,26 @@ export function EntryEditor({
 
 export function EntryFooterPanels({
   base,
+  currentLocale,
   postType,
   entry,
   draftId,
   dirty,
   inverseReferences,
   revisions,
+  taxonomies,
+  assignedTermIds,
 }: {
   base: string
+  currentLocale: string
   postType: PostType
   entry: Entry
   draftId: string
   dirty: boolean
   inverseReferences?: InverseReference[]
   revisions?: EntryRevision[]
+  taxonomies?: TaxonomyWithTerms[]
+  assignedTermIds?: string[]
 }) {
   return (
     <>
@@ -314,6 +331,16 @@ export function EntryFooterPanels({
         draftId={draftId}
         dirty={dirty}
       />
+      {taxonomies && taxonomies.length > 0 && (
+        <EntryTermsPanel
+          key={(assignedTermIds ?? emptyTermIds).join(",")}
+          assignedTermIds={assignedTermIds ?? emptyTermIds}
+          base={base}
+          currentLocale={currentLocale}
+          entryId={entry.id}
+          taxonomies={taxonomies}
+        />
+      )}
       {inverseReferences && inverseReferences.length > 0 && (
         <InverseReferencesPanel
           label={postType.label}

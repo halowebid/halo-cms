@@ -30,4 +30,7 @@ var All = []db.Migration{
 	{Name: "2026_12_10_000000_create_wp_migration_sites", Run: createWPMigrationSites},
 	{Name: "2026_12_10_000001_create_wp_migration_runs", Run: createWPMigrationRuns},
 	{Name: "2026_12_10_000002_create_wp_migration_records", Run: createWPMigrationRecords},
+	{Name: "2026_12_11_000000_create_taxonomies", Run: createTaxonomies},
+	{Name: "2026_12_11_000001_create_terms", Run: createTerms},
+	{Name: "2026_12_11_000002_create_document_terms", Run: createDocumentTerms},
 }

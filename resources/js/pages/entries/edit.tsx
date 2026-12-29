@@ -5,6 +5,7 @@ import type {
   MediaAsset,
   PostType,
   RelationOption,
+  TaxonomyWithTerms,
 } from "@/types/content"
 
 import { EntryEditor } from "./editor"
@@ -16,6 +17,8 @@ export function EditEntry({
   mediaAssets,
   inverseReferences,
   revisions,
+  taxonomies,
+  assignedTermIds,
 }: {
   postType: PostType
   entry: Entry
@@ -23,6 +26,8 @@ export function EditEntry({
   mediaAssets?: MediaAsset[]
   inverseReferences?: InverseReference[]
   revisions?: EntryRevision[]
+  taxonomies?: TaxonomyWithTerms[]
+  assignedTermIds?: string[]
 }) {
   return (
     <EntryEditor
@@ -33,6 +38,8 @@ export function EditEntry({
       mediaAssets={mediaAssets}
       inverseReferences={inverseReferences}
       revisions={revisions}
+      taxonomies={taxonomies}
+      assignedTermIds={assignedTermIds}
     />
   )
 }
