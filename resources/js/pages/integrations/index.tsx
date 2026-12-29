@@ -54,6 +54,26 @@ export function IntegrationsIndex({
         <TokensListPanel tokens={apiTokens} />
         <CreateWebhookPanel />
         <WebhooksListPanel webhooks={webhooks} />
+        <Box render={<section {...stylex.props(styles.card)} />}>
+          <Stack>
+            <Heading render={<h2>Content backup export</h2>} />
+            <Text size="small" tone="muted">
+              Download a full JSON snapshot of post types, taxonomies, menus,
+              redirects, and entries.
+            </Text>
+            <Box>
+              <Button
+                size="sm"
+                variant="outline"
+                render={
+                  <a href="/dashboard/backups/export.json">
+                    Download CMS JSON backup
+                  </a>
+                }
+              />
+            </Box>
+          </Stack>
+        </Box>
       </Stack>
     </Workspace>
   )

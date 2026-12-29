@@ -1,0 +1,183 @@
+package editorial
+
+import (
+	"errors"
+	"net/http"
+
+	edactions "github.com/halowebid/halo-cms/actions/editorial"
+	"github.com/halowebid/halo-cms/actions/entries"
+	"github.com/halowebid/halo-cms/handlers/accounts"
+	"github.com/halowebid/halo-cms/models"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+	"go.laravel.com/web"
+)
+
+type reviewStageForm struct {
+	Stage  string `json:"stage"`
+	Note   string `json:"note"`
+	Locale string `json:"locale"`
+}
+
+func (f *reviewStageForm) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Stage, rule.Required, rule.In("draft", "in_review", "approved", "changes_requested")),
+		rule.Field(&f.Note, rule.Max(1000)),
+		rule.Field(&f.Locale, rule.Max(64)),
+	)
+}
+
+type commentForm struct {
+	Body   string `json:"body"`
+	Locale string `json:"locale"`
+}
+
+func (f *commentForm) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Body, rule.Required, rule.Max(2000)),
+		rule.Field(&f.Locale, rule.Max(64)),
+	)
+}
+
+type resolveCommentForm struct {
+	Resolved bool   `json:"resolved"`
+	Locale   string `json:"locale"`
+}
+
+func (f *resolveCommentForm) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Locale, rule.Max(64)))
+}
+
+type compareQuery struct {
+	Left  string `json:"left"`
+	Right string `json:"right"`
+}
+
+func (f *compareQuery) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Left, rule.Required, rule.Max(64)),
+		rule.Field(&f.Right, rule.Required, rule.Max(64)),
+	)
+}
+
+func UpdateReview(r *web.Request) *web.Response {
+	form, err := r.Validate[reviewStageForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	// Approving content for publication requires publishing privilege.
+	if form.Stage == "approved" && !scope.CanPublishContent && !scope.FullAdmin {
+		return web.Abort(http.StatusForbidden)
+	}
+	typeID := r.PathValue("type")
+	docID := r.PathValue("document")
+	if _, err := entries.Get(r, scope, typeID, docID, form.Locale); err != nil {
+		return failure(err)
+	}
+	if _, err := edactions.SetReviewStage(r, docID, form.Locale, form.Stage, accounts.Actor(r), form.Note); err != nil {
+		return failure(err)
+	}
+	return redirectToEdit(typeID, docID, form.Locale)
+}
+
+func StoreComment(r *web.Request) *web.Response {
+	form, err := r.Validate[commentForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	typeID := r.PathValue("type")
+	docID := r.PathValue("document")
+	if _, err := entries.Get(r, scope, typeID, docID, form.Locale); err != nil {
+		return failure(err)
+	}
+	if _, err := edactions.AddComment(r, docID, form.Locale, accounts.Actor(r), form.Body); err != nil {
+		return failure(err)
+	}
+	return redirectToEdit(typeID, docID, form.Locale)
+}
+
+func ResolveComment(r *web.Request) *web.Response {
+	form, err := r.Validate[resolveCommentForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	typeID := r.PathValue("type")
+	docID := r.PathValue("document")
+	if _, err := entries.Get(r, scope, typeID, docID, form.Locale); err != nil {
+		return failure(err)
+	}
+	if err := edactions.ToggleCommentResolved(r, docID, r.PathValue("comment"), form.Resolved); err != nil {
+		return failure(err)
+	}
+	return redirectToEdit(typeID, docID, form.Locale)
+}
+
+func CompareRevisions(r *web.Request) *web.Response {
+	query, err := r.Query[compareQuery]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	typeID := r.PathValue("type")
+	docID := r.PathValue("document")
+	if _, err := entries.Get(r, scope, typeID, docID, ""); err != nil {
+		return failure(err)
+	}
+	diff, err := edactions.CompareRevisions(r, typeID, docID, query.Left, query.Right)
+	if err != nil {
+		return failure(err)
+	}
+	return web.JSON(diff)
+}
+
+func ExportBackup(r *web.Request) *web.Response {
+	bundle, err := edactions.BuildBackupBundle(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(bundle).WithHeader("Content-Disposition", "attachment; filename=\"halo-cms-backup.json\"")
+}
+
+func redirectToEdit(typeID, docID, locale string) *web.Response {
+	path := "/dashboard/content/" + typeID + "/" + docID + "/edit"
+	if locale != "" {
+		path += "?locale=" + locale
+	}
+	return web.Redirect(path).WithStatus(http.StatusSeeOther)
+}
+
+func failure(err error) *web.Response {
+	if errors.Is(err, models.ErrForbidden) {
+		return web.Abort(http.StatusForbidden)
+	}
+	if errors.Is(err, models.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	}
+	var ve *models.ValidationError
+	if errors.As(err, &ve) {
+		var invalid validation.Errors
+		invalid.Add("form", ve.Message)
+		for field, messages := range ve.Fields {
+			for _, message := range messages {
+				invalid.Add(field, message)
+			}
+		}
+		return web.InvalidErrors(invalid)
+	}
+	return web.Fail(err)
+}

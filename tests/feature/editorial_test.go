@@ -1,0 +1,141 @@
+package feature_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"testing"
+
+	"github.com/halowebid/halo-cms/actions/editorial"
+	"github.com/halowebid/halo-cms/models"
+	"github.com/halowebid/halo-cms/tests"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
+	"go.laravel.com/webtest"
+)
+
+func TestEditorialWorkflowCommentsRevisionDiffAndBackupExport(t *testing.T) {
+	const password = "sufficiently long password"
+	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}))
+	client.Post("/setup", url.Values{
+		"setup_token": {setupToken}, "mode": {"on"}, "name": {"CMS Admin"}, "email": {"admin@example.com"},
+		"password": {password}, "password_confirmation": {password},
+		"site_name": {"Editorial Studio"}, "site_language": {"en"}, "site_timezone": {"UTC"},
+	}).AssertRedirect("/setup/complete")
+
+	admin, _ := model.Query[models.User]().WhereEq("email", "admin@example.com").First(client.Context())
+	auth := client.ActingAs(&admin)
+
+	// Create a writer without publish/approval rights.
+	auth.Post("/dashboard/users", url.Values{
+		"name": {"Writer"}, "email": {"writer@example.com"}, "password": {password},
+	}).AssertRedirect("/dashboard/users")
+	writerUser, _ := model.Query[models.User]().WhereEq("email", "writer@example.com").First(client.Context())
+	auth.Post("/dashboard/roles", url.Values{
+		"name": {"Writer"}, "key": {"writer"}, "manageContent": {"true"}, "publishContent": {"false"}, "contentScope": {"all"},
+	}).AssertRedirect("/dashboard/users")
+	rolesList, _ := models.ListRoles(client.Context())
+	auth.Post("/dashboard/roles/assignments", url.Values{
+		"subject": {writerUser.ID}, "roleId": {rolesList[0].ID},
+	}).AssertRedirect("/dashboard/users")
+	writer := client.NewBrowser()
+	writer.Post("/auth/login", url.Values{"email": {"writer@example.com"}, "password": {password}}).AssertRedirect("/dashboard")
+
+	// Create and activate Articles post type.
+	fieldsJSON, _ := json.Marshal([]models.Field{
+		{Key: "title", Label: "Title", Kind: "text", Required: true},
+		{Key: "summary", Label: "Summary", Kind: "textarea"},
+	})
+	auth.Post(postTypesPath, url.Values{
+		"label": {"Article"}, "plural": {"Articles"}, "key": {"articles"}, "kind": {"collection"}, "fieldsJson": {string(fieldsJSON)},
+	}).AssertValid()
+	var pt models.PostType
+	auth.Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { pt = value; return value.ID != "" }).Etc()
+	})
+	auth.Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{
+		"candidateId": {pt.CandidateID}, "activeId": {""},
+	}).AssertValid()
+
+	ids := map[string]string{}
+	for _, f := range pt.Fields {
+		ids[f.Key] = f.ID
+	}
+
+	// Create v1 draft.
+	v1, _ := json.Marshal(map[string]any{ids["title"]: "Initial Headline", ids["summary"]: "Stable summary"})
+	writer.Post("/dashboard/content/"+pt.ID, url.Values{
+		"schemaRevision": {pt.CandidateID}, "operationId": {"ed-1"}, "changesJson": {string(v1)}, "clearJson": {"[]"},
+	}).AssertValid()
+
+	var docID, rev1ID string
+	writer.Get("/dashboard/content/" + pt.ID).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entries.0.id", func(v string) bool { docID = v; return v != "" }).
+			Where("entries.0.draftId", func(v string) bool { rev1ID = v; return v != "" }).Etc()
+	})
+
+	// Update title in v2 while leaving summary unchanged.
+	v2, _ := json.Marshal(map[string]any{ids["title"]: "Updated Headline"})
+	writer.Patch("/dashboard/content/"+pt.ID+"/"+docID, url.Values{
+		"schemaRevision": {pt.CandidateID}, "expectedDraft": {rev1ID}, "operationId": {"ed-2"}, "changesJson": {string(v2)}, "clearJson": {"[]"},
+	}).AssertValid()
+
+	var rev2ID string
+	writer.Get("/dashboard/content/" + pt.ID + "/" + docID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entry.draftId", func(v string) bool { rev2ID = v; return v != "" }).Etc()
+	})
+
+	// Compare v1 vs v2 revisions via JSON diff endpoint.
+	diffResp := writer.Get("/dashboard/content/" + pt.ID + "/" + docID + "/revisions/compare?left=" + rev1ID + "&right=" + rev2ID)
+	diffResp.AssertOK()
+	diffResp.AssertSee(`"leftValue":"Initial Headline"`)
+	diffResp.AssertSee(`"rightValue":"Updated Headline"`)
+	diffResp.AssertSee(`"changed":true`)
+	diffResp.AssertSee(`"changed":false`)
+
+	// Writer submits for review, cannot approve (403), then admin approves.
+	writer.Post("/dashboard/content/"+pt.ID+"/"+docID+"/review", url.Values{
+		"stage": {"in_review"},
+		"note":  {"Ready for copy review"},
+	}).AssertRedirect("/dashboard/content/" + pt.ID + "/" + docID + "/edit")
+
+	writer.Post("/dashboard/content/"+pt.ID+"/"+docID+"/review", url.Values{
+		"stage": {"approved"},
+	}).AssertStatus(http.StatusForbidden)
+
+	auth.Post("/dashboard/content/"+pt.ID+"/"+docID+"/review", url.Values{
+		"stage": {"approved"},
+		"note":  {"Looks great"},
+	}).AssertRedirect("/dashboard/content/" + pt.ID + "/" + docID + "/edit")
+
+	revState, err := editorial.GetReview(client.Context(), docID, "")
+	if err != nil || revState.Stage != "approved" {
+		t.Fatalf("expected approved review stage, got err=%v review=%+v", err, revState)
+	}
+
+	// Add and resolve editorial comment.
+	writer.Post("/dashboard/content/"+pt.ID+"/"+docID+"/comments", url.Values{
+		"body": {"Please double-check the second paragraph."},
+	}).AssertRedirect("/dashboard/content/" + pt.ID + "/" + docID + "/edit")
+
+	comments, err := editorial.ListComments(client.Context(), docID, "")
+	if err != nil || len(comments) != 1 || comments[0].Resolved {
+		t.Fatalf("expected 1 open comment, got err=%v comments=%+v", err, comments)
+	}
+
+	auth.Patch("/dashboard/content/"+pt.ID+"/"+docID+"/comments/"+comments[0].ID, url.Values{
+		"resolved": {"true"},
+	}).AssertRedirect("/dashboard/content/" + pt.ID + "/" + docID + "/edit")
+
+	commentsAfter, _ := editorial.ListComments(client.Context(), docID, "")
+	if len(commentsAfter) != 1 || !commentsAfter[0].Resolved {
+		t.Fatalf("expected comment to be resolved, got %+v", commentsAfter)
+	}
+
+	// Admin downloads full CMS JSON backup export; writer gets 403.
+	writer.Get("/dashboard/backups/export.json").AssertStatus(http.StatusForbidden)
+	auth.Get("/dashboard/backups/export.json").
+		AssertOK().
+		AssertSee(`"version":"1.0"`).
+		AssertSee(`"Updated Headline"`)
+}

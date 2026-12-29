@@ -448,3 +448,23 @@ export interface Webhook {
   lastStatus: number
   lastError: string
 }
+
+export interface EditorialReview {
+  id: string
+  documentId: string
+  locale: string
+  stage: string
+  reviewer: string
+  note: string
+  updatedAt: string
+}
+
+export interface EditorialComment {
+  id: string
+  documentId: string
+  locale: string
+  author: string
+  body: string
+  resolved: boolean
+  createdAt: string
+}

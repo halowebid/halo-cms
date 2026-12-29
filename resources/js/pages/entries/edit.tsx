@@ -1,4 +1,6 @@
 import type {
+  EditorialComment,
+  EditorialReview,
   Entry,
   EntryRevision,
   InverseReference,
@@ -19,6 +21,8 @@ export function EditEntry({
   revisions,
   taxonomies,
   assignedTermIds,
+  editorialReview,
+  editorialComments,
 }: {
   postType: PostType
   entry: Entry
@@ -28,6 +32,8 @@ export function EditEntry({
   revisions?: EntryRevision[]
   taxonomies?: TaxonomyWithTerms[]
   assignedTermIds?: string[]
+  editorialReview?: EditorialReview
+  editorialComments?: EditorialComment[]
 }) {
   return (
     <EntryEditor
@@ -40,6 +46,8 @@ export function EditEntry({
       revisions={revisions}
       taxonomies={taxonomies}
       assignedTermIds={assignedTermIds}
+      editorialReview={editorialReview}
+      editorialComments={editorialComments}
     />
   )
 }

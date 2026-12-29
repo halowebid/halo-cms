@@ -58,6 +58,8 @@ export function RevisionsPanel({
   revisions: EntryRevision[]
   dirty: boolean
 }) {
+  const currentRevision = revisions.find((rev) => rev.current)
+
   return (
     <Box render={<section {...stylex.props(styles.panel)} />}>
       <Stack>
@@ -71,6 +73,7 @@ export function RevisionsPanel({
             <RevisionItem
               key={revision.id}
               base={base}
+              currentRevision={currentRevision}
               dirty={dirty}
               draftId={draftId}
               entry={entry}
@@ -92,6 +95,7 @@ export function RevisionItem({
   draftId,
   fields,
   revision,
+  currentRevision,
   dirty,
 }: {
   base: string
@@ -100,10 +104,21 @@ export function RevisionItem({
   draftId: string
   fields: Field[]
   revision: EntryRevision
+  currentRevision?: EntryRevision
   dirty: boolean
 }) {
   const [operationId] = useState(() => nanoid())
   const label = originLabels.get(revision.origin) ?? revision.origin
+
+  const changedFields =
+    !revision.current && currentRevision
+      ? fields.filter((field) => {
+          const prev = summarizeRevisionValue(revision.values[field.id])
+          const curr = summarizeRevisionValue(currentRevision.values[field.id])
+
+          return prev !== curr
+        })
+      : []
 
   return (
     <Box render={<li {...stylex.props(styles.item)} />}>
@@ -118,18 +133,33 @@ export function RevisionItem({
           <Text size="small" tone="muted">
             by {revision.actor}
           </Text>
+          {changedFields.length > 0 && (
+            <Badge variant="outline">
+              {changedFields.length}{" "}
+              {changedFields.length === 1 ? "field changed" : "fields changed"}
+            </Badge>
+          )}
         </HStack>
         <Box render={<details {...stylex.props(styles.details)} />}>
           <Box render={<summary {...stylex.props(styles.summary)} />}>
-            Inspect snapshot values
+            {revision.current
+              ? "Inspect snapshot values"
+              : "Compare snapshot with current draft"}
           </Box>
           <Stack>
             {fields.map((field) => {
-              const raw = revision.values[field.id]
+              const prev = summarizeRevisionValue(revision.values[field.id])
+
+              const curr = currentRevision
+                ? summarizeRevisionValue(currentRevision.values[field.id])
+                : prev
+
+              const changed = !revision.current && prev !== curr
 
               return (
                 <Text key={field.id} size="small" tone="muted">
-                  {field.label}: {summarizeRevisionValue(raw)}
+                  {field.label}: {prev}
+                  {changed ? ` -> ${curr}` : ""}
                 </Text>
               )
             })}

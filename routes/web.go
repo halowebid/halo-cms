@@ -6,6 +6,7 @@ import (
 	"github.com/halowebid/halo-cms/handlers/activations"
 	"github.com/halowebid/halo-cms/handlers/analytics"
 	"github.com/halowebid/halo-cms/handlers/dashboard"
+	"github.com/halowebid/halo-cms/handlers/editorial"
 	"github.com/halowebid/halo-cms/handlers/entries"
 	"github.com/halowebid/halo-cms/handlers/integrations"
 	"github.com/halowebid/halo-cms/handlers/media"
@@ -57,6 +58,11 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Post("/dashboard/content/{type}/{document}/discard", entries.Discard).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Get("/dashboard/content/{type}/{document}/preview", entries.Preview).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/terms", entries.SyncTerms).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/content/{type}/{document}/review", editorial.UpdateReview).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/content/{type}/{document}/comments", editorial.StoreComment).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Patch("/dashboard/content/{type}/{document}/comments/{comment}", editorial.ResolveComment).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Get("/dashboard/content/{type}/{document}/revisions/compare", editorial.CompareRevisions).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Get("/dashboard/backups/export.json", editorial.ExportBackup).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/taxonomies", taxonomies.Index).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/taxonomies", taxonomies.Store).Middleware(web.MiddlewareFunc(accounts.RequireDesignTypes))
 	route.Delete("/dashboard/taxonomies/{taxonomy}", taxonomies.Destroy).Middleware(web.MiddlewareFunc(accounts.RequireDesignTypes))

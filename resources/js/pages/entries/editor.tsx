@@ -4,6 +4,8 @@ import { nanoid } from "nanoid"
 import { useRef, useState } from "react"
 
 import type {
+  EditorialComment,
+  EditorialReview,
   Entry,
   EntryRevision,
   Field,
@@ -30,11 +32,14 @@ import { Workspace } from "@/layouts/workspace"
 import { isFieldVisible } from "@/lib/field-kinds"
 import { tokens } from "@/styles/tokens.stylex"
 
+import { EditorialWorkflowPanel } from "./editorial-panel"
 import { PublishBar } from "./publish-bar"
 import { RevisionsPanel } from "./revisions-panel"
 import { EntryTermsPanel } from "./terms-panel"
 
 const emptyTermIds: string[] = []
+
+const emptyComments: EditorialComment[] = []
 
 function tabName(field: Field): string {
   const trimmed = field.tab?.trim() ?? ""
@@ -111,6 +116,8 @@ export function EntryEditor({
   revisions,
   taxonomies,
   assignedTermIds,
+  editorialReview,
+  editorialComments,
 }: {
   postType: PostType
   entry?: Entry
@@ -120,6 +127,8 @@ export function EntryEditor({
   revisions?: EntryRevision[]
   taxonomies?: TaxonomyWithTerms[]
   assignedTermIds?: string[]
+  editorialReview?: EditorialReview
+  editorialComments?: EditorialComment[]
 }) {
   const [values, setValues] = useState<Record<string, FieldValue>>(() =>
     initialEntryValues(postType, entry),
@@ -287,6 +296,8 @@ export function EntryEditor({
             currentLocale={currentLocale}
             dirty={dirty}
             draftId={autosave.draftId}
+            editorialComments={editorialComments}
+            editorialReview={editorialReview}
             entry={entry}
             inverseReferences={inverseReferences}
             postType={postType}
@@ -310,6 +321,8 @@ export function EntryFooterPanels({
   revisions,
   taxonomies,
   assignedTermIds,
+  editorialReview,
+  editorialComments,
 }: {
   base: string
   currentLocale: string
@@ -321,6 +334,8 @@ export function EntryFooterPanels({
   revisions?: EntryRevision[]
   taxonomies?: TaxonomyWithTerms[]
   assignedTermIds?: string[]
+  editorialReview?: EditorialReview
+  editorialComments?: EditorialComment[]
 }) {
   return (
     <>
@@ -331,6 +346,15 @@ export function EntryFooterPanels({
         draftId={draftId}
         dirty={dirty}
       />
+      {editorialReview && (
+        <EditorialWorkflowPanel
+          base={base}
+          comments={editorialComments ?? emptyComments}
+          currentLocale={currentLocale}
+          entryId={entry.id}
+          review={editorialReview}
+        />
+      )}
       {taxonomies && taxonomies.length > 0 && (
         <EntryTermsPanel
           key={(assignedTermIds ?? emptyTermIds).join(",")}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/halowebid/halo-cms/actions/editorial"
 	"github.com/halowebid/halo-cms/actions/entries"
 	"github.com/halowebid/halo-cms/actions/integrations"
 	"github.com/halowebid/halo-cms/actions/posttypes"
@@ -199,6 +200,14 @@ func Edit(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
+	review, err := editorial.GetReview(r, entry.ID, entry.Locale)
+	if err != nil {
+		return failure(err)
+	}
+	comments, err := editorial.ListComments(r, entry.ID, entry.Locale)
+	if err != nil {
+		return failure(err)
+	}
 	return inertia.Render("entries/edit", inertia.Props{
 		"postType":          visibleType,
 		"entry":             entry,
@@ -208,6 +217,8 @@ func Edit(r *web.Request) *web.Response {
 		"revisions":         revisions,
 		"taxonomies":        entryTaxonomies,
 		"assignedTermIds":   assignedTermIDs,
+		"editorialReview":   review,
+		"editorialComments": comments,
 	})
 }
 
