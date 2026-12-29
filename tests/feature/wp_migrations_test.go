@@ -17,6 +17,22 @@ import (
 	"go.laravel.com/webtest"
 )
 
+func previewApproval(t *testing.T, client *laraveltest.Client, path string) url.Values {
+	t.Helper()
+	client.Post(path+"/preview", nil).AssertRedirect(path)
+	var plan string
+	client.Get(path).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("detail", func(detail wpmigrations.SiteDetail) bool {
+			if detail.LastReport == nil {
+				return false
+			}
+			plan = detail.LastReport.PlanID
+			return plan != "" && detail.LastReport.Mode == "dry_run"
+		}).Etc()
+	})
+	return url.Values{"planId": {plan}}
+}
+
 func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testing.T) {
 	client := migrationInstallation(t)
 
@@ -95,7 +111,14 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 	})
 
 	// Execute migration: creates 3 EN properties + 1 FR translation attached to Garden House + resolves related_properties!
-	client.ActingAs(&admin).Post("/dashboard/migrations/wordpress/"+siteID+"/run", nil).AssertRedirect("/dashboard/migrations/wordpress/" + siteID)
+	path := "/dashboard/migrations/wordpress/" + siteID
+	auth := client.ActingAs(&admin)
+	auth.Post(path+"/run", nil).AssertInvalid("planId")
+	auth.Post(path+"/run", url.Values{"planId": {"stale"}}).AssertInvalid("form")
+	client.AssertDatabaseCount("documents", 0)
+	approval := url.Values{"planId": {previewDetail.LastReport.PlanID}}
+	auth.Post(path+"/run", approval).AssertRedirect(path)
+	auth.Post(path+"/run", approval).AssertInvalid("form")
 	var execDetail wpmigrations.SiteDetail
 	client.ActingAs(&admin).Get("/dashboard/migrations/wordpress/" + siteID).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("detail", func(value wpmigrations.SiteDetail) bool { execDetail = value; return value.LastReport != nil }).Etc()
@@ -141,7 +164,8 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 	}
 
 	// Re-running migration is idempotent (0 created, 4 skipped).
-	client.ActingAs(&admin).Post("/dashboard/migrations/wordpress/"+siteID+"/run", nil).AssertRedirect("/dashboard/migrations/wordpress/" + siteID)
+	rerun := previewApproval(t, auth, path)
+	auth.Post(path+"/run", rerun).AssertRedirect(path)
 	var rerunDetail wpmigrations.SiteDetail
 	client.ActingAs(&admin).Get("/dashboard/migrations/wordpress/" + siteID).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("detail", func(value wpmigrations.SiteDetail) bool { rerunDetail = value; return value.LastReport != nil }).Etc()
@@ -150,7 +174,6 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 		t.Fatalf("expected idempotent rerun (0 created, 4 skipped), got %+v", rerunDetail.LastReport)
 	}
 
-	path := "/dashboard/migrations/wordpress/" + siteID
 	assertReportCleared := func(runCount int) {
 		t.Helper()
 		client.ActingAs(&admin).Get(path).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
@@ -161,9 +184,10 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 	}
 	client.ActingAs(&admin).Post(path+"/sync", url.Values{"sourceText": {string(snapshotBytes)}}).AssertRedirect(path)
 	assertReportCleared(len(rerunDetail.Runs))
-	client.ActingAs(&admin).Post(path+"/preview", nil).AssertRedirect(path)
+	stale := previewApproval(t, auth, path)
 	client.ActingAs(&admin).Patch(path+"/mapping", url.Values{"mappingJson": {`{"types":[]}`}}).AssertRedirect(path)
 	assertReportCleared(len(rerunDetail.Runs) + 1)
+	auth.Post(path+"/run", stale).AssertInvalid("form")
 }
 
 func TestWordPressWXRGutenbergToLexicalMigration(t *testing.T) {
@@ -215,7 +239,10 @@ func TestWordPressWXRGutenbergToLexicalMigration(t *testing.T) {
 		props.Where("sites", func(value []models.WPMigrationSite) bool { sites = value; return len(value) == 1 }).Etc()
 	})
 
-	client.ActingAs(&admin).Post("/dashboard/migrations/wordpress/"+sites[0].ID+"/run", nil).AssertRedirect("/dashboard/migrations/wordpress/" + sites[0].ID)
+	path := "/dashboard/migrations/wordpress/" + sites[0].ID
+	auth := client.ActingAs(&admin)
+	approval := previewApproval(t, auth, path)
+	auth.Post(path+"/run", approval).AssertRedirect(path)
 
 	var imported []models.Entry
 	client.ActingAs(&admin).Get("/dashboard/content/" + pt.ID).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
@@ -276,14 +303,16 @@ func TestWordPressMissingMediaBlocksOnlyAffectedProperty(t *testing.T) {
 		"Media attachment 94 is missing at property:421.rooms[0].photos[1].",
 		"Media attachment 94 is missing at property:421.sections[2].image.",
 	}
+	var approval url.Values
 	for _, action := range []string{"preview", "run"} {
-		auth.Post(path+"/"+action, nil).AssertRedirect(path)
+		auth.Post(path+"/"+action, approval).AssertRedirect(path)
 		auth.Get(path).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 			props.Where("detail", func(detail wpmigrations.SiteDetail) bool {
 				report := detail.LastReport
 				if report == nil || report.ErrorCount != 1 || report.CreatedCount != 1 {
 					return false
 				}
+				approval = url.Values{"planId": {report.PlanID}}
 				for _, record := range report.Records {
 					if record.SourceID == "421" {
 						return record.Action == "error" && slices.Equal(record.Diagnostics, findings)

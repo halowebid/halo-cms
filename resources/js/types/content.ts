@@ -347,7 +347,9 @@ export interface PreviewRecord {
   diagnostics: string[]
 }
 
-export interface MigrationReport {
+export interface WordPressMigrationReport {
+  planId?: string
+  fingerprint?: string
   mode: string
   totalRecords: number
   createdCount: number
@@ -361,7 +363,7 @@ export interface WPSiteDetail {
   site: WPMigrationSite
   inventory: MigrationInventory
   mapping: MigrationMapping
-  lastReport?: MigrationReport
+  lastReport?: WordPressMigrationReport
   runs: WPMigrationRun[]
 }
 

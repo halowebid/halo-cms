@@ -3,7 +3,7 @@ import * as stylex from "@stylexjs/stylex"
 
 import type {
   MigrationInventory,
-  MigrationReport,
+  WordPressMigrationReport,
   PostType,
   ReconciliationReport,
   WPMigrationRun,
@@ -55,7 +55,7 @@ export function WordPressMigrationShow({
           postTypes={postTypes}
           siteId={site.id}
         />
-        <MigrationExecutionBar siteId={site.id} />
+        <MigrationExecutionBar siteId={site.id} report={lastReport} />
         {reconciliation && <ReconciliationPanel report={reconciliation} />}
         {lastReport && <MigrationReportPanel report={lastReport} />}
         {runs.length > 0 && <MigrationRunsPanel runs={runs} />}
@@ -84,7 +84,10 @@ export function InventorySummaryPanel({
         ))}
         <Box render={<div {...stylex.props(styles.grid)} />}>
           {inventory.postTypes.map((pt) => (
-            <Box key={pt.postType} render={<div {...stylex.props(styles.item)} />}>
+            <Box
+              key={pt.postType}
+              render={<div {...stylex.props(styles.item)} />}
+            >
               <Stack>
                 <HStack>
                   <Text variant="label">{pt.postType}</Text>
@@ -119,14 +122,20 @@ export function InventorySummaryPanel({
   )
 }
 
-export function MigrationExecutionBar({ siteId }: { siteId: string }) {
+export function MigrationExecutionBar({
+  siteId,
+  report,
+}: {
+  siteId: string
+  report?: WordPressMigrationReport
+}) {
   return (
     <Box render={<section {...stylex.props(styles.card)} />}>
       <Stack>
         <Heading render={<h2>Preview and execute</h2>} />
         <Text size="small" tone="muted">
-          Run a dry-run preview first to verify transformations without writing
-          content. Re-running an import skips unchanged records idempotently.
+          Preview the saved mapping before each import. Review the report below.
+          Only valid records will be imported as drafts.
         </Text>
         <HStack>
           <Form
@@ -139,23 +148,39 @@ export function MigrationExecutionBar({ siteId }: { siteId: string }) {
               </Button>
             )}
           </Form>
-          <Form
-            action={`/dashboard/migrations/wordpress/${siteId}/run`}
-            method="post"
-          >
-            {({ processing }) => (
-              <Button type="submit" disabled={processing}>
-                Execute import
-              </Button>
-            )}
-          </Form>
+          {report?.mode === "dry_run" && report.planId && (
+            <Form
+              action={`/dashboard/migrations/wordpress/${siteId}/run`}
+              method="post"
+            >
+              {({ processing, errors }) => (
+                <Stack>
+                  <input type="hidden" name="planId" value={report.planId} />
+                  <Button type="submit" disabled={processing}>
+                    {report.errorCount > 0
+                      ? "Approve and import valid records only"
+                      : "Approve and import drafts"}
+                  </Button>
+                  {(errors.form || errors.planId) && (
+                    <Text role="alert" tone="destructive">
+                      {errors.form || errors.planId}
+                    </Text>
+                  )}
+                </Stack>
+              )}
+            </Form>
+          )}
         </HStack>
       </Stack>
     </Box>
   )
 }
 
-export function MigrationReportPanel({ report }: { report: MigrationReport }) {
+export function MigrationReportPanel({
+  report,
+}: {
+  report: WordPressMigrationReport
+}) {
   return (
     <Box render={<section {...stylex.props(styles.card)} />}>
       <Stack>
@@ -179,13 +204,13 @@ export function MigrationReportPanel({ report }: { report: MigrationReport }) {
               <Stack>
                 <HStack>
                   <Badge
-                    variant={rec.action === "error" ? "destructive" : "secondary"}
+                    variant={
+                      rec.action === "error" ? "destructive" : "secondary"
+                    }
                   >
                     {rec.action}
                   </Badge>
-                  <Text variant="label">
-                    {rec.title || `#${rec.sourceId}`}
-                  </Text>
+                  <Text variant="label">{rec.title || `#${rec.sourceId}`}</Text>
                   <Text size="small" tone="muted">
                     {rec.sourceType} #{rec.sourceId}
                     {rec.locale ? ` (${rec.locale})` : ""} → {rec.targetTypeKey}

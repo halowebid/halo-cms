@@ -132,13 +132,25 @@ func Preview(r *web.Request) *web.Response {
 	return web.Redirect("/dashboard/migrations/wordpress/" + siteID).WithStatus(http.StatusSeeOther)
 }
 
+type approvalInput struct {
+	PlanID string `json:"planId"`
+}
+
+func (f *approvalInput) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.PlanID, rule.Required, rule.Max(64)))
+}
+
 func Run(r *web.Request) *web.Response {
+	form, err := r.Validate[approvalInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
 	siteID := r.PathValue("site")
 	scope, err := accounts.AccessScope(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	if _, err := wpactions.ExecuteMigration(r, scope, siteID); err != nil {
+	if _, err := wpactions.ExecuteMigration(r, scope, siteID, form.PlanID); err != nil {
 		return failure(err)
 	}
 	return web.Redirect("/dashboard/migrations/wordpress/" + siteID).WithStatus(http.StatusSeeOther)

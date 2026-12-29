@@ -47,6 +47,8 @@ type PreviewRecord struct {
 }
 
 type MigrationReport struct {
+	PlanID       string          `json:"planId,omitempty"`
+	Fingerprint  string          `json:"fingerprint,omitempty"`
 	Mode         string          `json:"mode"`
 	TotalRecords int             `json:"totalRecords"`
 	CreatedCount int             `json:"createdCount"`

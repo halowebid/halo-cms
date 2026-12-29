@@ -2,6 +2,7 @@ package wpmigrations
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -254,32 +255,68 @@ func recordKey(sourceType, sourceID, locale string) string {
 	return sourceType + ":" + sourceID + ":" + locale
 }
 
-func RunDryPreview(ctx context.Context, siteID, actor string) (MigrationReport, error) {
+type migrationPlan struct {
+	site     siteRow
+	snapshot NormalizedSnapshot
+	mapping  MigrationMapping
+	targets  map[string]models.PostType
+	existing map[string]migratedRecordRow
+	preview  MigrationReport
+}
+
+func loadPlan(ctx context.Context, siteID string) (migrationPlan, error) {
 	row, err := loadSiteRow(ctx, siteID)
 	if err != nil {
-		return MigrationReport{}, err
+		return migrationPlan{}, err
 	}
 	var snap NormalizedSnapshot
 	if err := json.Unmarshal([]byte(row.SnapshotJSON), &snap); err != nil {
-		return MigrationReport{}, err
+		return migrationPlan{}, err
 	}
 	var mapping MigrationMapping
 	if err := json.Unmarshal([]byte(row.MappingJSON), &mapping); err != nil {
-		return MigrationReport{}, err
+		return migrationPlan{}, err
 	}
 	targets, err := loadActiveTypesByID(ctx)
 	if err != nil {
-		return MigrationReport{}, err
+		return migrationPlan{}, err
 	}
 	existing, err := loadExistingRecords(ctx, siteID)
 	if err != nil {
-		return MigrationReport{}, err
+		return migrationPlan{}, err
 	}
 	hashes := make(map[string]string, len(existing))
 	for k, r := range existing {
 		hashes[k] = r.LastHash
 	}
 	report := PreviewMapping(snap, mapping, targets, hashes, nil)
+	schemas := make(map[string]string)
+	for _, rule := range mapping.Types {
+		schemas[rule.TargetTypeID] = targets[rule.TargetTypeID].ActiveID
+	}
+	inputs, err := json.Marshal(struct {
+		Converter, Site, Snapshot, Mapping string
+		Schemas                            map[string]string
+		Records                            map[string]migratedRecordRow
+		Totals                             [5]int
+	}{"wordpress-v1", siteID, row.SnapshotJSON, row.MappingJSON, schemas, existing, [5]int{report.TotalRecords, report.CreatedCount, report.UpdatedCount, report.SkippedCount, report.ErrorCount}})
+	if err != nil {
+		return migrationPlan{}, err
+	}
+	report.Fingerprint = fmt.Sprintf("%x", sha256.Sum256(inputs))
+	return migrationPlan{row, snap, mapping, targets, existing, report}, nil
+}
+
+func RunDryPreview(ctx context.Context, siteID, actor string) (MigrationReport, error) {
+	plan, err := loadPlan(ctx, siteID)
+	if err != nil {
+		return MigrationReport{}, err
+	}
+	report := plan.preview
+	report.PlanID, err = nanoid.New()
+	if err != nil {
+		return MigrationReport{}, err
+	}
 	if err := saveRunReport(ctx, siteID, "dry_run", actor, report); err != nil {
 		return MigrationReport{}, err
 	}
@@ -295,28 +332,25 @@ type pendingRelationPatch struct {
 	RecordIndex  int
 }
 
-func ExecuteMigration(ctx context.Context, scope models.AccessScope, siteID string) (MigrationReport, error) {
-	row, err := loadSiteRow(ctx, siteID)
+func ExecuteMigration(ctx context.Context, scope models.AccessScope, siteID, planID string) (MigrationReport, error) {
+	plan, err := loadPlan(ctx, siteID)
 	if err != nil {
 		return MigrationReport{}, err
 	}
-	var snap NormalizedSnapshot
-	if err := json.Unmarshal([]byte(row.SnapshotJSON), &snap); err != nil {
-		return MigrationReport{}, err
+	stale := fmt.Errorf("%w: Run a new preview and approve its results before importing.", models.ErrInvalid)
+	var reviewed MigrationReport
+	if json.Unmarshal([]byte(plan.site.LastReportJSON), &reviewed) != nil || reviewed.Mode != "dry_run" || planID == "" || reviewed.PlanID != planID || reviewed.Fingerprint != plan.preview.Fingerprint {
+		return MigrationReport{}, stale
 	}
-	var mapping MigrationMapping
-	if err := json.Unmarshal([]byte(row.MappingJSON), &mapping); err != nil {
-		return MigrationReport{}, err
-	}
-	targets, err := loadActiveTypesByID(ctx)
+	// Consume this preview once, even if two tabs submit it together.
+	claimed, err := db.Table("wp_migration_sites").WhereEq("id", siteID).WhereEq("last_report_json", plan.site.LastReportJSON).Update(ctx, db.Values{"last_report_json": ""})
 	if err != nil {
 		return MigrationReport{}, err
 	}
-	existing, err := loadExistingRecords(ctx, siteID)
-	if err != nil {
-		return MigrationReport{}, err
+	if claimed != 1 {
+		return MigrationReport{}, stale
 	}
-
+	snap, mapping, targets, existing := plan.snapshot, plan.mapping, plan.targets, plan.existing
 	// Track sourcePostID -> Halo CMS documentID across Pass 1 and existing records.
 	docBySourceID := map[string]string{}
 	for _, rec := range existing {
@@ -326,7 +360,7 @@ func ExecuteMigration(ctx context.Context, scope models.AccessScope, siteID stri
 	}
 
 	report := MigrationReport{
-		Mode:    "execute",
+		Mode: "execute", PlanID: planID, Fingerprint: reviewed.Fingerprint,
 		Records: []PreviewRecord{},
 	}
 	pendingRels := []pendingRelationPatch{}
