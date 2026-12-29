@@ -956,7 +956,9 @@ function describeField(field: Field) {
       item.inverseCardinality === inverseCardinality,
   )
 
-  return `${pattern?.label ?? "Relation"} → ${targetTypeKey ? targetTypeKey : "Choose target"}`
+  if (!targetTypeKey) return "Relation · Choose target"
+
+  return `${pattern?.label ?? "Relation"} → ${targetTypeKey}`
 }
 
 export function DesignerFieldRow({
