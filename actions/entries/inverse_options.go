@@ -9,14 +9,15 @@ import (
 )
 
 type InverseRelation struct {
-	Key          string           `json:"key"`
-	SourceTypeID string           `json:"sourceTypeId"`
-	FieldID      string           `json:"fieldId"`
-	SourceLabel  string           `json:"sourceLabel"`
-	SourcePlural string           `json:"sourcePlural"`
-	Cardinality  string           `json:"cardinality"`
-	Options      []RelationOption `json:"options"`
-	SelectedIDs  []string         `json:"selectedIds"`
+	SourceCardinality string           `json:"sourceCardinality"`
+	Key               string           `json:"key"`
+	SourceTypeID      string           `json:"sourceTypeId"`
+	FieldID           string           `json:"fieldId"`
+	SourceLabel       string           `json:"sourceLabel"`
+	SourcePlural      string           `json:"sourcePlural"`
+	Cardinality       string           `json:"cardinality"`
+	Options           []RelationOption `json:"options"`
+	SelectedIDs       []string         `json:"selectedIds"`
 }
 
 func InverseOptions(ctx context.Context, scope models.AccessScope, targetTypeKey, targetDocumentID string) ([]InverseRelation, error) {
@@ -80,7 +81,16 @@ func InverseOptions(ctx context.Context, scope models.AccessScope, targetTypeKey
 					seen[option.ID] = true
 				}
 			}
-			result = append(result, InverseRelation{Key: c.InverseKey, SourceTypeID: row.ID, FieldID: field.ID, SourceLabel: source.Label, SourcePlural: source.Plural, Cardinality: c.InverseCardinality, Options: options, SelectedIDs: ids})
+			sourceCardinality := "one"
+			if c.Cardinality == "many" {
+				sourceCardinality = "many"
+			}
+			result = append(result, InverseRelation{
+				Key: c.InverseKey, SourceTypeID: row.ID, FieldID: field.ID,
+				SourceLabel: source.Label, SourcePlural: source.Plural,
+				Cardinality: c.InverseCardinality, SourceCardinality: sourceCardinality,
+				Options: options, SelectedIDs: ids,
+			})
 		}
 	}
 	return result, nil

@@ -150,7 +150,7 @@ func TestRelationFieldsAndInverseReferences(t *testing.T) {
 		t.Fatal("missing source accepted")
 	}
 	gracePath := authorWorkspace + "/" + grace.ID
-	client.Get(gracePath+"/edit").AssertOK().AssertProp("inverseRelations.1.selectedIds.0", sourceID)
+	client.Get(gracePath+"/edit").AssertOK().AssertProp("inverseRelations.1.selectedIds.0", sourceID).AssertProp("inverseRelations.1.cardinality", "one").AssertProp("inverseRelations.1.sourceCardinality", "many")
 	selection, err := json.Marshal(change.ExpectedIDs)
 	if err != nil {
 		t.Fatal(err)
