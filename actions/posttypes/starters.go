@@ -28,7 +28,7 @@ func Starters() ([]Starter, error) {
 			Label: "Blog post", Plural: "Blog posts", Key: "blog_posts", Kind: "collection", Fields: []models.Field{
 				{Key: "title", Label: "Title", Kind: "text", Required: true},
 				{Key: "body", Label: "Body", Kind: "richtext", Constraints: &models.Constraints{EditorPreset: "article"}, Required: true},
-				{Key: "summary", Label: "Summary", Kind: "textarea", Help: "Add a short introduction for listings.", Constraints: &models.Constraints{MaxLength: intPtr(500)}},
+				{Key: "summary", Label: "Summary", Kind: "richtext", Help: "Add a short introduction for listings.", Constraints: &models.Constraints{EditorPreset: "compact"}},
 				{Key: "published_at", Label: "Publication date", Kind: "datetime", Help: "Record when the post was published."},
 				{Key: "tags", Label: "Tags", Kind: "relation", Constraints: &models.Constraints{TargetTypeKey: "tags", Cardinality: "many", InverseKey: "blog_posts", InverseCardinality: "many"}},
 				{Key: "categories", Label: "Categories", Kind: "relation", Constraints: &models.Constraints{TargetTypeKey: "categories", Cardinality: "many", InverseKey: "blog_posts", InverseCardinality: "many"}},

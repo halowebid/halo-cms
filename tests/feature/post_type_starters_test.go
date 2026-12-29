@@ -49,6 +49,9 @@ func TestPostTypeStarters(t *testing.T) {
 		}
 		var related, rich bool
 		for _, field := range starter.Definition.Fields {
+			if field.Kind == "textarea" {
+				t.Fatalf("%s: %s must use rich text", starter.Key, field.Key)
+			}
 			if field.Kind == "richtext" && field.Constraints != nil && field.Constraints.EditorPreset == "article" {
 				rich = true
 			}
@@ -90,7 +93,7 @@ func TestPostTypeStarters(t *testing.T) {
 		}
 	}
 	blog.Fields = blogFields
-	if len(blog.Fields) < 4 || blog.Fields[0].Key != "title" || blog.Fields[1].Key != "body" || blog.Fields[2].Key != "summary" || !blog.Fields[0].Required || !blog.Fields[1].Required || blog.Fields[2].Required {
+	if len(blog.Fields) < 4 || blog.Fields[0].Key != "title" || blog.Fields[1].Key != "body" || blog.Fields[2].Key != "summary" || blog.Fields[2].Kind != "richtext" || !blog.Fields[0].Required || !blog.Fields[1].Required || blog.Fields[2].Required {
 		t.Fatalf("invalid blog starter: %+v", blog.Fields)
 	}
 	faq := byKey["faq"].Definition
