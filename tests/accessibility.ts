@@ -98,9 +98,12 @@ async function install(page: Page, url: string, token: string) {
   await scan(page, "Users dashboard shell")
 
   if (viewport) await page.setViewportSize(viewport)
+  const installed = await page.goto(`${url}/setup`)
+  assert.equal(installed?.status(), 200)
+  assert.equal(page.url(), `${url}/dashboard`)
+  await page.getByRole("heading", { name: "Overview", exact: true }).waitFor()
   await page.goto(url)
   await page.waitForURL(`${url}/`)
-  assert.equal((await page.request.get(`${url}/setup`)).status(), 404)
   console.info("Fresh database installed from the browser")
 }
 
