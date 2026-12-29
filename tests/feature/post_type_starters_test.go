@@ -51,7 +51,7 @@ func TestPostTypeStarters(t *testing.T) {
 			if field.ID != "" {
 				t.Fatal("starter field contains a persisted ID")
 			}
-			if field.Kind == "relation" && !field.Required && field.Constraints != nil && field.Constraints.TargetTypeKey == starter.Definition.Key && field.Constraints.Cardinality == "many" {
+			if field.Kind == "relation" && !field.Required && field.Constraints != nil && field.Constraints.TargetTypeKey == starter.Definition.Key && field.Constraints.Cardinality == "many" && field.Constraints.InverseCardinality == "many" && field.Constraints.InverseKey != "" {
 				related = true
 			}
 		}
