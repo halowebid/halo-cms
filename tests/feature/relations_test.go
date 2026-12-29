@@ -2,6 +2,8 @@ package feature_test
 
 import (
 	"encoding/json"
+	"errors"
+	"github.com/halowebid/halo-cms/actions/entries"
 	"net/url"
 	"testing"
 
@@ -52,8 +54,8 @@ func TestRelationFieldsAndInverseReferences(t *testing.T) {
 	intPtr := func(v int) *int { return &v }
 	articleFields, _ := json.Marshal([]models.Field{
 		{Key: "title", Label: "Title", Kind: "text", Required: true},
-		{Key: "lead_author", Label: "Lead author", Kind: "relation", Required: true, Constraints: &models.Constraints{TargetTypeKey: "authors", Cardinality: "one"}},
-		{Key: "co_authors", Label: "Co-authors", Kind: "relation", Constraints: &models.Constraints{TargetTypeKey: "authors", Cardinality: "many", MaxItems: intPtr(2)}},
+		{Key: "lead_author", Label: "Lead author", Kind: "relation", Required: true, Constraints: &models.Constraints{TargetTypeKey: "authors", Cardinality: "one", InverseKey: "articles", InverseCardinality: "many"}},
+		{Key: "co_authors", Label: "Co-authors", Kind: "relation", Constraints: &models.Constraints{TargetTypeKey: "authors", Cardinality: "many", InverseKey: "contribution", InverseCardinality: "one", MaxItems: intPtr(2)}},
 	})
 	client.Post(postTypesPath, url.Values{
 		"label": {"Article"}, "plural": {"Articles"}, "key": {"articles"}, "kind": {"collection"}, "fieldsJson": {string(articleFields)},
@@ -115,6 +117,33 @@ func TestRelationFieldsAndInverseReferences(t *testing.T) {
 		AssertProp("inverseReferences.0.typePlural", "Articles")
 	client.Get(authorWorkspace+"/"+grace.ID+"/edit").AssertOK().
 		AssertProp("inverseReferences.0.title", "Analytical Engines")
+
+	client.From(articleWorkspace+"/create").Post(articleWorkspace, url.Values{
+		"schemaRevision": {articleType.CandidateID}, "operationId": {"duplicateContribution"}, "changesJson": {string(goodArticle)}, "clearJson": {"[]"},
+	}).AssertInvalid("form", "co_authors")
+	var sourceID string
+	client.Get(articleWorkspace).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entries.0", func(value models.Entry) bool { sourceID = value.ID; return sourceID != "" }).Etc()
+	})
+	scope := models.FullAccess("editor")
+	change := entries.InverseUpdate{TargetDocumentID: grace.ID, SourceTypeID: articleType.ID, FieldID: aIDs["co_authors"], ExpectedIDs: []string{sourceID}}
+	denied := models.AccessScope{Actor: "editor", CanManageContent: true, DeniedFields: map[string]bool{"articles.co_authors": true}}
+	if err := entries.UpdateInverse(client.Context(), denied, change); !errors.Is(err, models.ErrForbidden) {
+		t.Fatalf("denied field: %v", err)
+	}
+	if err := entries.UpdateInverse(client.Context(), scope, change); err != nil {
+		t.Fatal(err)
+	}
+	if err := entries.UpdateInverse(client.Context(), scope, change); !errors.Is(err, models.ErrConflict) {
+		t.Fatalf("stale inverse: %v", err)
+	}
+	client.Get(articleWorkspace+"/"+sourceID+"/edit").AssertOK().AssertProp("entry.values."+aIDs["co_authors"]+".0", ada.ID)
+	change.ExpectedIDs = nil
+	change.SourceDocumentIDs = []string{sourceID}
+	if err := entries.UpdateInverse(client.Context(), scope, change); err != nil {
+		t.Fatal(err)
+	}
+	client.Get(articleWorkspace+"/"+sourceID+"/edit").AssertOK().AssertProp("entry.values."+aIDs["co_authors"]+".1", grace.ID)
 
 	// Trashing Grace prevents new articles from selecting Grace.
 	client.Post(authorWorkspace+"/"+grace.ID+"/trash", url.Values{
