@@ -121,6 +121,11 @@ export function InverseRelationForm({
           <input type="hidden" name="fieldId" value={relation.fieldId} />
           <input
             type="hidden"
+            name="expectedIdsJson"
+            value={JSON.stringify(relation.selectedIds)}
+          />
+          <input
+            type="hidden"
             name="sourceIdsJson"
             value={JSON.stringify(selected)}
           />
