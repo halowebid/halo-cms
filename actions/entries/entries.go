@@ -663,6 +663,18 @@ func syncUniqueClaims(ctx context.Context, typeID, documentID, locale string, fi
 		return err
 	}
 	for _, field := range fields {
+		if field.Kind == "relation" && field.Constraints != nil && field.Constraints.InverseCardinality == "one" {
+			targets, err := relationIDs(field, values[field.ID])
+			if err != nil {
+				return err
+			}
+			for _, target := range targets {
+				if err := claimValue(ctx, typeID, documentID, locale, field, target); err != nil {
+					return err
+				}
+			}
+			continue
+		}
 		if !field.IsUnique() {
 			continue
 		}
@@ -670,30 +682,37 @@ func syncUniqueClaims(ctx context.Context, typeID, documentID, locale string, fi
 		if !ok {
 			continue
 		}
-		if len(normalized) > 255 {
-			normalized = digest([]byte(normalized))
-		}
-		claimID, err := nanoid.New()
-		if err != nil {
+		if err := claimValue(ctx, typeID, documentID, locale, field, normalized); err != nil {
 			return err
 		}
-		err = db.Table("field_unique_claims").Insert(ctx, db.Values{
-			"id":               claimID,
-			"type_id":          typeID,
-			"field_id":         field.ID,
-			"locale":           locale,
-			"normalized_value": normalized,
-			"document_id":      documentID,
-		})
-		if db.IsUniqueViolation(err) {
-			return &models.ValidationError{
-				Message: "Fix the highlighted fields and try again.",
-				Fields:  models.FieldErrors{field.Key: {fmt.Sprintf("%s is already in use.", field.Label)}},
-			}
+	}
+	return nil
+}
+
+func claimValue(ctx context.Context, typeID, documentID, locale string, field models.Field, normalized string) error {
+	if len(normalized) > 255 {
+		normalized = digest([]byte(normalized))
+	}
+	claimID, err := nanoid.New()
+	if err != nil {
+		return err
+	}
+	err = db.Table("field_unique_claims").Insert(ctx, db.Values{
+		"id":               claimID,
+		"type_id":          typeID,
+		"field_id":         field.ID,
+		"locale":           locale,
+		"normalized_value": normalized,
+		"document_id":      documentID,
+	})
+	if db.IsUniqueViolation(err) {
+		return &models.ValidationError{
+			Message: "Fix the highlighted fields and try again.",
+			Fields:  models.FieldErrors{field.Key: {fmt.Sprintf("%s is already in use.", field.Label)}},
 		}
-		if err != nil {
-			return err
-		}
+	}
+	if err != nil {
+		return err
 	}
 	return nil
 }

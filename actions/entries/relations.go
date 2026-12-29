@@ -42,6 +42,27 @@ type targetTypeRow struct {
 	ID string `db:"id"`
 }
 
+func relationIDs(field models.Field, raw json.RawMessage) ([]string, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	if field.Constraints.Cardinality == "many" {
+		var ids []string
+		if err := json.Unmarshal(raw, &ids); err != nil {
+			return nil, err
+		}
+		return ids, nil
+	}
+	var id string
+	if err := json.Unmarshal(raw, &id); err != nil {
+		return nil, err
+	}
+	if id == "" {
+		return nil, nil
+	}
+	return []string{id}, nil
+}
+
 func validateAndCollectReferences(ctx context.Context, scope models.AccessScope, fields []models.Field, values map[string]json.RawMessage) ([]referenceRecord, []mediaReferenceRecord, error) {
 	refs := []referenceRecord{}
 	mediaRefs := []mediaReferenceRecord{}
