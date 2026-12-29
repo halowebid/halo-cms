@@ -1,6 +1,7 @@
 import type { ChangeEvent } from "react"
 
 import * as stylex from "@stylexjs/stylex"
+import { ArrowDownIcon, ArrowUpIcon, XIcon } from "lucide-react"
 import { useState } from "react"
 
 import type {
@@ -534,124 +535,33 @@ function optionTitle(title: string | undefined, fallback: string): string {
   return title && title.length > 0 ? title : fallback
 }
 
-export function RelationFieldInput(props: StructuredInputProps) {
-  const { field, relationOptions } = props
+export function RelationFieldInput({
+  field,
+  value,
+  relationOptions,
+  preview,
+  controlId,
+  error,
+  describedBy,
+  onChange,
+}: StructuredInputProps) {
+  const [search, setSearch] = useState("")
   const options = relationOptions?.[field.id] ?? emptyRelations
-
-  if (field.constraints?.cardinality === "many") {
-    return (
-      <ManyRelationInput
-        field={field}
-        value={props.value}
-        options={options}
-        preview={props.preview}
-        controlId={props.controlId}
-        error={props.error}
-        describedBy={props.describedBy}
-        onChange={props.onChange}
-      />
-    )
-  }
-
-  return (
-    <SingleRelationInput
-      field={field}
-      value={props.value}
-      options={options}
-      preview={props.preview}
-      controlId={props.controlId}
-      error={props.error}
-      describedBy={props.describedBy}
-      onChange={props.onChange}
-    />
-  )
-}
-
-export function SingleRelationInput({
-  field,
-  value,
-  options,
-  preview,
-  controlId,
-  error,
-  describedBy,
-  onChange,
-}: {
-  field: Field
-  value: FieldValue | undefined
-  options: RelationOption[]
-  preview?: boolean
-  controlId?: string
-  error?: string
-  describedBy?: string
-  onChange?: (value: FieldValue) => void
-}) {
+  const many = field.constraints?.cardinality === "many"
   const current = scalarString(value)
-
-  const changeSingle = useEventCallback((next: string | null) => {
-    onChange?.(next === null || next === "" ? null : next)
-  })
-
-  const matched = options.find((opt) => opt.id === current)
-
-  const currentLabel = optionTitle(
-    matched?.title,
-    current ? "Selected entry" : "Choose a related entry",
-  )
-
-  return (
-    <Select
-      value={current}
-      disabled={Boolean(preview) || options.length === 0}
-      onValueChange={changeSingle}
-    >
-      <SelectTrigger
-        id={controlId}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy}
-      >
-        <SelectValue>
-          {options.length === 0 ? "No related entries available" : currentLabel}
-        </SelectValue>
-      </SelectTrigger>
-      <SelectPopup>
-        {!field.required && <SelectItem value="">None</SelectItem>}
-        {options.map((opt) => (
-          <SelectItem key={opt.id} value={opt.id}>
-            {optionTitle(opt.title, "Untitled")}
-          </SelectItem>
-        ))}
-      </SelectPopup>
-    </Select>
-  )
-}
-
-export function ManyRelationInput({
-  field,
-  value,
-  options,
-  preview,
-  controlId,
-  error,
-  describedBy,
-  onChange,
-}: {
-  field: Field
-  value: FieldValue | undefined
-  options: RelationOption[]
-  preview?: boolean
-  controlId?: string
-  error?: string
-  describedBy?: string
-  onChange?: (value: FieldValue) => void
-}) {
-  const selected = selectedKeys(value)
+  const selected = many ? selectedKeys(value) : current ? [current] : []
   const selectedSet = new Set(selected)
-  const optionById = new Map(options.map((opt) => [opt.id, opt]))
-  const remaining = options.filter((opt) => !selectedSet.has(opt.id))
+  const optionById = new Map(options.map((option) => [option.id, option]))
+  const query = search.trim().toLocaleLowerCase()
 
-  const addItem = useEventCallback((id: string | null) => {
-    if (id && !selectedSet.has(id)) onChange?.([...selected, id])
+  const remaining = options.filter(
+    (option) =>
+      !selectedSet.has(option.id) &&
+      optionTitle(option.title, "Untitled").toLocaleLowerCase().includes(query),
+  )
+
+  const removeItem = useEventCallback((id: string) => {
+    onChange?.(many ? selected.filter((item) => item !== id) : null)
   })
 
   const moveItem = useEventCallback((index: number, delta: number) => {
@@ -666,56 +576,94 @@ export function ManyRelationInput({
     onChange?.(next)
   })
 
-  const removeItem = useEventCallback((id: string) => {
-    onChange?.(selected.filter((item) => item !== id))
+  const changeSearch = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      setSearch(event.target.value)
+    },
+  )
+
+  const selectItem = useEventCallback((id: string) => {
+    onChange?.(many ? [...selected, id] : id)
+    setSearch("")
   })
 
   return (
     <Stack>
-      {selected.length === 0 && (
+      {selected.length === 0 ? (
         <Text tone="muted" size="small">
-          No related {field.label || "entries"} selected.
+          No entries selected.
         </Text>
+      ) : (
+        <Box
+          render={
+            <ul
+              aria-label={`Selected ${field.label || "entries"}`}
+              {...stylex.props(styles.relationList)}
+            />
+          }
+        >
+          {selected.map((id, index) => (
+            <RelationSelectedRow
+              key={id}
+              id={id}
+              title={optionTitle(optionById.get(id)?.title, "Selected entry")}
+              index={index}
+              count={selected.length}
+              many={many}
+              preview={preview}
+              onMove={moveItem}
+              onRemove={removeItem}
+            />
+          ))}
+        </Box>
       )}
-      {selected.map((id, index) => (
-        <ManyRelationRow
-          key={id}
-          id={id}
-          title={optionTitle(optionById.get(id)?.title, "Untitled")}
-          index={index}
-          count={selected.length}
-          preview={preview}
-          onMove={moveItem}
-          onRemove={removeItem}
-        />
-      ))}
-      {!preview && remaining.length > 0 && (
-        <Select value="" onValueChange={addItem}>
-          <SelectTrigger
-            id={controlId}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={describedBy}
-          >
-            <SelectValue>Add related entry</SelectValue>
-          </SelectTrigger>
-          <SelectPopup>
-            {remaining.map((opt) => (
-              <SelectItem key={opt.id} value={opt.id}>
-                {optionTitle(opt.title, "Untitled")}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
+      <Input
+        id={controlId}
+        type="search"
+        value={search}
+        placeholder="Search entries"
+        disabled={Boolean(preview) || options.length === 0}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        onChange={changeSearch}
+      />
+      {options.length === 0 ? (
+        <Text tone="muted" size="small">
+          No related entries available.
+        </Text>
+      ) : remaining.length === 0 ? (
+        <Text tone="muted" size="small">
+          {query ? "No matching entries." : "No more entries to select."}
+        </Text>
+      ) : (
+        <Box
+          render={
+            <ul
+              aria-label={`Available ${field.label || "entries"}`}
+              {...stylex.props(styles.relationOptions)}
+            />
+          }
+        >
+          {remaining.map((option) => (
+            <RelationOptionRow
+              key={option.id}
+              option={option}
+              preview={preview}
+              onSelect={selectItem}
+            />
+          ))}
+        </Box>
       )}
     </Stack>
   )
 }
 
-export function ManyRelationRow({
+export function RelationSelectedRow({
   id,
   title,
   index,
   count,
+  many,
   preview,
   onMove,
   onRemove,
@@ -724,6 +672,7 @@ export function ManyRelationRow({
   title: string
   index: number
   count: number
+  many: boolean
   preview?: boolean
   onMove: (index: number, delta: number) => void
   onRemove: (id: string) => void
@@ -733,31 +682,71 @@ export function ManyRelationRow({
   const remove = useEventCallback(() => onRemove(id))
 
   return (
-    <Box render={<div {...stylex.props(styles.relationRow)} />}>
-      <Text variant="label">{title}</Text>
-      {!preview && (
-        <HStack>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={index === 0}
-            onClick={moveUp}
-          >
-            Move up
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={index === count - 1}
-            onClick={moveDown}
-          >
-            Move down
-          </Button>
-          <Button size="sm" variant="destructive-outline" onClick={remove}>
-            Remove
-          </Button>
-        </HStack>
-      )}
+    <Box render={<li {...stylex.props(styles.relationRow)} />}>
+      <Box render={<div {...stylex.props(styles.relationTitle)} />}>
+        <Text variant="label">{title}</Text>
+      </Box>
+      <HStack>
+        {many && count > 1 && (
+          <>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={`Move ${title} up`}
+              disabled={Boolean(preview) || index === 0}
+              onClick={moveUp}
+            >
+              <ArrowUpIcon aria-hidden="true" size={14} />
+            </Button>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={`Move ${title} down`}
+              disabled={Boolean(preview) || index === count - 1}
+              onClick={moveDown}
+            >
+              <ArrowDownIcon aria-hidden="true" size={14} />
+            </Button>
+          </>
+        )}
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label={`Remove ${title}`}
+          disabled={preview}
+          onClick={remove}
+        >
+          <XIcon aria-hidden="true" size={14} />
+        </Button>
+      </HStack>
+    </Box>
+  )
+}
+
+export function RelationOptionRow({
+  option,
+  preview,
+  onSelect,
+}: {
+  option: RelationOption
+  preview?: boolean
+  onSelect: (id: string) => void
+}) {
+  const select = useEventCallback(() => onSelect(option.id))
+
+  return (
+    <Box render={<li />}>
+      <Button
+        variant="ghost"
+        size="sm"
+        xstyle={styles.relationOption}
+        disabled={preview}
+        onClick={select}
+      >
+        <Box render={<span {...stylex.props(styles.relationOptionTitle)} />}>
+          {optionTitle(option.title, "Untitled")}
+        </Box>
+      </Button>
     </Box>
   )
 }
@@ -787,6 +776,34 @@ const styles = stylex.create({
     overflow: "hidden",
     clipPath: "inset(50%)",
     whiteSpace: "nowrap",
+  },
+  relationList: {
+    display: "grid",
+    gap: `calc(${tokens["--spacing"]} * 1)`,
+    listStyle: "none",
+    margin: 0,
+    padding: 0,
+  },
+  relationOptions: {
+    listStyle: "none",
+    margin: 0,
+    padding: 0,
+    maxBlockSize: "12rem",
+    overflowY: "auto",
+  },
+  relationOption: {
+    inlineSize: "100%",
+  },
+  relationOptionTitle: {
+    inlineSize: "100%",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    textAlign: "start",
+  },
+  relationTitle: {
+    minInlineSize: 0,
+    overflowWrap: "anywhere",
+    flex: "1 1 5rem",
   },
   relationRow: {
     display: "flex",
