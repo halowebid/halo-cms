@@ -1,7 +1,7 @@
 import type { ChangeEvent } from "react"
 
 import * as stylex from "@stylexjs/stylex"
-import { ArrowDownIcon, ArrowUpIcon, XIcon } from "lucide-react"
+import { ArrowDownIcon, ArrowUpIcon, PlusIcon, XIcon } from "lucide-react"
 import { useState } from "react"
 
 import type {
@@ -589,11 +589,7 @@ export function RelationFieldInput({
 
   return (
     <Stack>
-      {selected.length === 0 ? (
-        <Text tone="muted" size="small">
-          No entries selected.
-        </Text>
-      ) : (
+      {selected.length > 0 && (
         <Box
           render={
             <ul
@@ -621,7 +617,7 @@ export function RelationFieldInput({
         id={controlId}
         type="search"
         value={search}
-        placeholder="Search entries"
+        placeholder={`Search ${field.label.toLocaleLowerCase()}`}
         disabled={Boolean(preview) || options.length === 0}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
@@ -736,13 +732,8 @@ export function RelationOptionRow({
 
   return (
     <Box render={<li />}>
-      <Button
-        variant="ghost"
-        size="sm"
-        xstyle={styles.relationOption}
-        disabled={preview}
-        onClick={select}
-      >
+      <Button variant="outline" size="sm" disabled={preview} onClick={select}>
+        <PlusIcon size={14} aria-hidden />
         <Box render={<span {...stylex.props(styles.relationOptionTitle)} />}>
           {optionTitle(option.title, "Untitled")}
         </Box>
@@ -754,7 +745,7 @@ export function RelationOptionRow({
 const styles = stylex.create({
   dateTimeGrid: {
     display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) minmax(8rem, 13rem)",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 15rem), 1fr))",
     gap: `calc(${tokens["--spacing"]} * 2)`,
     alignItems: "center",
   },
@@ -785,17 +776,17 @@ const styles = stylex.create({
     padding: 0,
   },
   relationOptions: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "0.5rem",
     listStyle: "none",
     margin: 0,
     padding: 0,
     maxBlockSize: "12rem",
     overflowY: "auto",
   },
-  relationOption: {
-    inlineSize: "100%",
-  },
   relationOptionTitle: {
-    inlineSize: "100%",
+    maxInlineSize: "min(18rem, 48vw)",
     overflow: "hidden",
     textOverflow: "ellipsis",
     textAlign: "start",
