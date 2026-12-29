@@ -28,6 +28,8 @@ export function UnsavedChanges({
 
   const cancel = useEventCallback(() => setResume(null))
 
+  const hasChanges = useEventCallback(() => dirty)
+
   const warnBeforeUnload = useEventCallback((event: BeforeUnloadEvent) => {
     if (dirty) event.preventDefault()
   })
@@ -40,7 +42,7 @@ export function UnsavedChanges({
       const visit = event.detail.visit
 
       if (
-        !dirty ||
+        !hasChanges() ||
         approved.current ||
         visit.method !== "get" ||
         visit.prefetch
