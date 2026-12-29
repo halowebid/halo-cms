@@ -41,4 +41,5 @@ var All = []db.Migration{
 	{Name: "2026_12_14_000001_create_editorial_comments", Run: createEditorialComments},
 	{Name: "2026_12_15_000000_create_acf_group_bindings", Run: createACFGroupBindings},
 	{Name: "2026_12_16_000000_drop_legacy_taxonomies", Run: dropLegacyTaxonomies},
+	{Name: "2026_12_17_000000_add_wp_migration_last_draft_id", Run: addWPMigrationLastDraftID},
 }
