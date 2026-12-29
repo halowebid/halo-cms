@@ -136,6 +136,7 @@ func TestEditorialWorkflowCommentsRevisionDiffAndBackupExport(t *testing.T) {
 	writer.Get("/dashboard/backups/export.json").AssertStatus(http.StatusForbidden)
 	auth.Get("/dashboard/backups/export.json").
 		AssertOK().
+		AssertHeader("Cache-Control", "no-store").
 		AssertSee(`"version":"1.0"`).
 		AssertSee(`"Updated Headline"`)
 }

@@ -150,7 +150,9 @@ func ExportBackup(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	return web.JSON(bundle).WithHeader("Content-Disposition", "attachment; filename=\"halo-cms-backup.json\"")
+	return web.JSON(bundle).
+		WithHeader("Cache-Control", "no-store").
+		WithHeader("Content-Disposition", "attachment; filename=\"halo-cms-backup.json\"")
 }
 
 func redirectToEdit(typeID, docID, locale string) *web.Response {
