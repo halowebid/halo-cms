@@ -178,13 +178,104 @@ func TestGroupsRepeatersFlexibleLayoutsAndConditions(t *testing.T) {
 		props.Where("entries.0", func(value models.Entry) bool { created = value; return value.ID != "" }).Etc()
 	})
 
+	client.Get(workspace + "/" + created.ID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entry", func(value models.Entry) bool { created = value; return value.ID != "" }).Etc()
+	})
+
+	// Reorder rows and require orientation only for the row with a window.
+	invalidRows, err := json.Marshal(map[string]any{
+		rooms.ID: []map[string]any{
+			{"id": "room_closet", "values": map[string]any{childID(rooms, "name"): "Closet", childID(rooms, "has_window"): false}},
+			{"id": "room_study", "values": map[string]any{childID(rooms, "name"): "Study", childID(rooms, "has_window"): true}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.From(workspace+"/"+created.ID+"/edit").Patch(workspace+"/"+created.ID, url.Values{
+		"schemaRevision": {pt.CandidateID}, "expectedDraft": {created.DraftID},
+		"operationId": {"invalidReorder0000001"}, "changesJson": {string(invalidRows)}, "clearJson": {"[]"},
+	}).AssertInvalid("rooms.room_study.orientation").AssertValid("rooms.room_closet.orientation")
+
+	duplicateRows, err := json.Marshal(map[string]any{
+		rooms.ID: []map[string]any{
+			{"id": "room_study", "values": map[string]any{childID(rooms, "name"): "Study", childID(rooms, "has_window"): false}},
+			{"id": "room_study", "values": map[string]any{childID(rooms, "name"): "Closet", childID(rooms, "has_window"): false}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.From(workspace+"/"+created.ID+"/edit").Patch(workspace+"/"+created.ID, url.Values{
+		"schemaRevision": {pt.CandidateID}, "expectedDraft": {created.DraftID},
+		"operationId": {"duplicateRows00000001"}, "changesJson": {string(duplicateRows)}, "clearJson": {"[]"},
+	}).AssertInvalid("rooms").AssertInvalidMessage("rooms", "unique ID")
+	client.Get(workspace + "/" + created.ID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entry", func(value models.Entry) bool {
+			return value.DraftID == created.DraftID && string(value.Values[rooms.ID]) == string(created.Values[rooms.ID])
+		}).Etc()
+	})
+
+	// Reordering and hiding orientation keeps the value with its row.
+	reorderedRows, err := json.Marshal(map[string]any{
+		rooms.ID: []map[string]any{
+			{"id": "room_closet", "values": map[string]any{childID(rooms, "name"): "Closet", childID(rooms, "has_window"): false}},
+			{"id": "room_study", "values": map[string]any{childID(rooms, "name"): "Study", childID(rooms, "has_window"): false, childID(rooms, "orientation"): "north"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Patch(workspace+"/"+created.ID, url.Values{
+		"schemaRevision": {pt.CandidateID}, "expectedDraft": {created.DraftID},
+		"operationId": {"reorderRooms000000001"}, "changesJson": {string(reorderedRows)}, "clearJson": {"[]"},
+	}).AssertValid().AssertInertia("entries/edit")
+	var reordered models.Entry
+	client.Get(workspace + "/" + created.ID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entry", func(value models.Entry) bool { reordered = value; return value.ID != "" }).Etc()
+	})
+	var savedRows []struct {
+		ID     string                     `json:"id"`
+		Values map[string]json.RawMessage `json:"values"`
+	}
+	if err := json.Unmarshal(reordered.Values[rooms.ID], &savedRows); err != nil {
+		t.Fatal(err)
+	}
+	if len(savedRows) != 2 || savedRows[0].ID != "room_closet" || savedRows[1].ID != "room_study" ||
+		string(savedRows[1].Values[childID(rooms, "orientation")]) != `"north"` {
+		t.Fatalf("reordered rows or hidden value not saved: %s", reordered.Values[rooms.ID])
+	}
+
+	revealedRows, err := json.Marshal(map[string]any{
+		rooms.ID: []map[string]any{
+			{"id": "room_closet", "values": map[string]any{childID(rooms, "name"): "Closet", childID(rooms, "has_window"): false}},
+			{"id": "room_study", "values": map[string]any{childID(rooms, "name"): "Study", childID(rooms, "has_window"): true, childID(rooms, "orientation"): "north"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Patch(workspace+"/"+created.ID, url.Values{
+		"schemaRevision": {pt.CandidateID}, "expectedDraft": {reordered.DraftID},
+		"operationId": {"revealRoom00000000001"}, "changesJson": {string(revealedRows)}, "clearJson": {"[]"},
+	}).AssertValid().AssertInertia("entries/edit")
+	client.Get(workspace + "/" + created.ID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entry", func(value models.Entry) bool { reordered = value; return value.ID != "" }).Etc()
+	})
+	if err := json.Unmarshal(reordered.Values[rooms.ID], &savedRows); err != nil {
+		t.Fatal(err)
+	}
+	if len(savedRows) != 2 || savedRows[1].ID != "room_study" || string(savedRows[1].Values[childID(rooms, "orientation")]) != `"north"` {
+		t.Fatalf("revealed row value not saved: %s", reordered.Values[rooms.ID])
+	}
+
 	// Hiding parking_note by toggling has_parking=false preserves the hidden parking_note value.
 	toggleParking, _ := json.Marshal(map[string]any{
 		fieldByKey["has_parking"].ID: false,
 	})
 	client.Patch(workspace+"/"+created.ID, url.Values{
 		"schemaRevision": {pt.CandidateID},
-		"expectedDraft":  {created.DraftID},
+		"expectedDraft":  {reordered.DraftID},
 		"operationId":    {"hideParking0000000001"},
 		"changesJson":    {string(toggleParking)},
 		"clearJson":      {"[]"},
@@ -210,7 +301,7 @@ func TestGroupsRepeatersFlexibleLayoutsAndConditions(t *testing.T) {
 	if err := json.Unmarshal(duplicated.Values[rooms.ID], &dupRooms); err != nil || len(dupRooms) != 2 {
 		t.Fatalf("unexpected duplicated rooms: %v %s", err, string(duplicated.Values[rooms.ID]))
 	}
-	if dupRooms[0].ID == "room_study" || dupRooms[1].ID == "room_closet" || dupRooms[0].ID == dupRooms[1].ID {
+	if dupRooms[0].ID == "" || dupRooms[1].ID == "" || dupRooms[0].ID == "room_study" || dupRooms[0].ID == "room_closet" || dupRooms[1].ID == "room_study" || dupRooms[1].ID == "room_closet" || dupRooms[0].ID == dupRooms[1].ID {
 		t.Fatalf("expected fresh row IDs on duplicate, got %+v", dupRooms)
 	}
 }
