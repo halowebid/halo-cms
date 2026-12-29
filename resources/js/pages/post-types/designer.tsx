@@ -118,7 +118,7 @@ export function useDesignerFields(
   const finish = useEventCallback((item: DesignerField) => {
     markDirty()
 
-    if (typeof editing === "string") {
+    if (editing === "new" || editing === "relation") {
       setFields([...fields, item])
       setAnnouncement(`${item.field.label} added.`)
     } else {
@@ -986,8 +986,10 @@ function newField(kind: FieldKind): DesignerField {
 
 export function FieldEditor(props: FieldEditorProps) {
   const { editing, onClose } = props
+
   const [draft, setDraft] = useState(() => {
     if (editing === "new") return null
+
     return editing === "relation" ? newField("relation") : editing
   })
 
@@ -1009,7 +1011,7 @@ export function FieldEditor(props: FieldEditorProps) {
         frameTitle={
           <DialogTitle>
             {draft
-              ? typeof editing === "string"
+              ? editing === "new" || editing === "relation"
                 ? `Configure field · ${fieldKindLabel(draft.field.kind)}`
                 : `Edit ${draft.field.label}`
               : `Choose a field type (${fieldKinds.length})`}
