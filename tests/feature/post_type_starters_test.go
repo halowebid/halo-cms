@@ -206,13 +206,16 @@ func TestShopProductReviewAndEventStarters(t *testing.T) {
 	// B59: Shop product rejects invalid money and preserves valid price + leading-zero SKU.
 	product, pIDs := saveAndActivate(starterByKey["shop_product"])
 	pBase := "/dashboard/content/" + product.ID
-	badPrice, _ := json.Marshal(map[string]any{
-		pIDs["name"]: "Lamp", pIDs["description"]: "Warm desk lamp",
-		pIDs["price"]: map[string]string{"amount": "-10.00", "currency": "USD"},
-	})
-	client.From(pBase+"/create").Post(pBase, url.Values{
-		"schemaRevision": {product.CandidateID}, "operationId": {"badProductPrice000001"}, "changesJson": {string(badPrice)}, "clearJson": {"[]"},
-	}).AssertInvalid("form", "price")
+	for _, amount := range []string{"-10.00", "1.001", "1e2", "1E-2", "1,299.00"} {
+		badPrice, _ := json.Marshal(map[string]any{
+			pIDs["name"]: "Lamp", pIDs["description"]: "Warm desk lamp",
+			pIDs["price"]: map[string]string{"amount": amount, "currency": "USD"},
+		})
+		client.From(pBase+"/create").Post(pBase, url.Values{
+			"schemaRevision": {product.CandidateID}, "operationId": {"badProductPrice000001"}, "changesJson": {string(badPrice)}, "clearJson": {"[]"},
+		}).AssertInvalid("form", "price")
+	}
+	client.AssertDatabaseCount("content_revisions", 0)
 	goodProduct, _ := json.Marshal(map[string]any{
 		pIDs["name"]: "Lamp", pIDs["description"]: "Warm desk lamp",
 		pIDs["price"]: map[string]string{"amount": "49.95", "currency": "USD"},

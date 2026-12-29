@@ -689,11 +689,10 @@ func validateFieldValue(field models.Field, raw json.RawMessage) (json.RawMessag
 		if field.Constraints != nil && len(field.Constraints.Currencies) > 0 && !slices.Contains(field.Constraints.Currencies, m.Currency) {
 			return nil, fmt.Sprintf("Currency must be one of: %s.", strings.Join(field.Constraints.Currencies, ", "))
 		}
-		defaultScale := 2
-		if field.Constraints != nil && field.Constraints.Scale != nil {
-			defaultScale = *field.Constraints.Scale
+		if strings.ContainsAny(m.Amount, "eE") {
+			return nil, "Enter the amount without an exponent."
 		}
-		parsed, msg := validateDecimalString(m.Amount, field.Constraints, defaultScale)
+		parsed, msg := validateDecimalString(m.Amount, field.Constraints, 2)
 		if msg != "" {
 			return nil, msg
 		}
