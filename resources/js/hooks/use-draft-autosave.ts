@@ -41,17 +41,39 @@ export function useDraftAutosave({
   const timerRef = useRef<number | null>(null)
   const draftIdRef = useRef(draftId)
   const savedValuesRef = useRef(savedValues)
+  const pendingValuesRef = useRef<Record<string, FieldValue> | null>(null)
+  const firstEditRef = useRef<number | null>(null)
+  const inFlightRef = useRef(false)
+  const dueRef = useRef(false)
 
   const cancel = useEventCallback(() => {
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current)
       timerRef.current = null
     }
+
+    pendingValuesRef.current = null
+    firstEditRef.current = null
+    dueRef.current = false
   })
 
-  const saveNow = useEventCallback(
-    async (nextValues: Record<string, FieldValue>) => {
-      if (entry?.status !== "draft") return
+  const saveNow = useEventCallback(async () => {
+    if (inFlightRef.current) {
+      timerRef.current = null
+      dueRef.current = true
+
+      return
+    }
+
+    while (true) {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+      timerRef.current = null
+      const nextValues = pendingValuesRef.current
+
+      if (entry?.status !== "draft" || nextValues === null) return
+      pendingValuesRef.current = null
+      firstEditRef.current = null
+      dueRef.current = false
 
       const diff = computeDiff(postType.fields, nextValues, {
         ...entry,
@@ -62,6 +84,7 @@ export function useDraftAutosave({
         return
       }
 
+      inFlightRef.current = true
       setStatus("saving")
 
       const response = await postDraftAutosave(`${base}/${entry.id}/autosave`, {
@@ -73,6 +96,8 @@ export function useDraftAutosave({
         clearJson: JSON.stringify(diff.clear),
       })
 
+      inFlightRef.current = false
+
       if (response.ok) {
         draftIdRef.current = response.draftId
         savedValuesRef.current = nextValues
@@ -82,21 +107,34 @@ export function useDraftAutosave({
         setStatus("saved")
         setNote(response.savedAt)
 
+        if (dueRef.current) continue
+
         return
       }
 
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+      timerRef.current = null
+      dueRef.current = false
       setStatus(response.conflict ? "conflict" : "error")
       setNote(response.message)
-    },
-  )
+
+      return
+    }
+  })
 
   const schedule = useEventCallback(
     (nextValues: Record<string, FieldValue>) => {
       if (entry?.status !== "draft") return
-      cancel()
-      timerRef.current = window.setTimeout(() => {
-        void saveNow(nextValues)
-      }, 1500)
+      pendingValuesRef.current = nextValues
+      const now = Date.now()
+      const firstEdit = firstEditRef.current ?? now
+      firstEditRef.current = firstEdit
+
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+      timerRef.current = window.setTimeout(
+        () => void saveNow(),
+        Math.max(0, Math.min(2000, firstEdit + 30000 - now)),
+      )
     },
   )
 
