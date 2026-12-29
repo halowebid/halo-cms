@@ -7,7 +7,6 @@ import {
   ArrowLeftIcon,
   ArrowUpIcon,
   ArrowDownIcon,
-  PencilIcon,
   Link2Icon,
   TypeIcon,
   HashIcon,
@@ -65,6 +64,7 @@ import { fieldKindLabel, fieldKinds, isChoiceKind } from "@/lib/field-kinds"
 import { tokens } from "@/styles/tokens.stylex"
 
 import { FieldConstraintSettings } from "./field-constraints"
+import { FieldIcon } from "./field-icon"
 import { FieldKindSelect } from "./nested-constraints"
 import { RelationConstraints, relationPatterns } from "./structured-constraints"
 
@@ -502,6 +502,7 @@ export function PostTypeDesigner({
                         onClick={openRelationPattern}
                         aria-haspopup="dialog"
                       >
+                        <FieldIcon kind="relation" constraints={pattern} />
                         {pattern.label}
                       </Button>
                     ))}
@@ -1012,7 +1013,7 @@ export function DesignerFieldRow({
           onClick={edit}
           {...stylex.props(styles.disclosure)}
         >
-          <PencilIcon size={15} aria-hidden />
+          <FieldIcon kind={field.kind} constraints={field.constraints} />
           <Box render={<span {...stylex.props(styles.fieldName)} />}>
             <strong>{name}</strong>
             <Box render={<span {...stylex.props(styles.meta)} />}>
@@ -1494,6 +1495,7 @@ export function FieldPicker({
                   variant="outline"
                   onClick={select}
                 >
+                  <FieldIcon kind={kind} />
                   {fieldKindLabel(kind)}
                 </Button>
               ))}

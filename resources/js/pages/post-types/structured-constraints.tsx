@@ -28,6 +28,7 @@ import { useEventCallback } from "@/hooks/use-event-callback"
 import { isMultiChoiceKind } from "@/lib/field-kinds"
 import { tokens } from "@/styles/tokens.stylex"
 
+import { FieldIcon } from "./field-icon"
 import { ItemBoundsInputs } from "./nested-constraints"
 
 function parseOptionalInt(value: string): number | undefined {
@@ -459,6 +460,7 @@ export function RelationConstraints({
                   value={pattern.label}
                   onClick={changePattern}
                 >
+                  <FieldIcon kind="relation" constraints={pattern} />
                   {pattern.label}
                 </Button>
                 <Text tone="muted" size="small">
