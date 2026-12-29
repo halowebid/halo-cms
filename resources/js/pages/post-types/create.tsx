@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Heading } from "@/components/ui/heading"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
+import { DiscardDialog } from "@/components/unsaved-changes"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { Workspace } from "@/layouts/workspace"
 import { fieldKindLabel } from "@/lib/field-kinds"
@@ -54,9 +55,17 @@ export function CreatePostType({
   const [version, setVersion] = useState(0)
   const dirty = useRef(false)
 
+  const [replacement, setReplacement] = useState<{
+    definition?: PostType
+  } | null>(null)
+
   function apply(definition?: PostType) {
-    if (dirty.current && !window.confirm("Replace your unsaved changes?"))
+    if (dirty.current) {
+      setReplacement({ definition })
+
       return
+    }
+
     setOverride({ active: true, definition })
     setPreview(null)
     dirty.current = false
@@ -66,6 +75,13 @@ export function CreatePostType({
 
   const setDirty = useEventCallback((value: boolean) => {
     dirty.current = value
+  })
+
+  const cancelReplacement = useEventCallback(() => setReplacement(null))
+
+  const replace = useEventCallback(() => {
+    dirty.current = false
+    apply(replacement?.definition)
   })
 
   const startBlank = useEventCallback(() => apply())
@@ -162,6 +178,14 @@ export function CreatePostType({
               </Box>
             </Stack>
           </Box>
+        )}
+        {replacement && (
+          <DiscardDialog
+            title="Replace this post type?"
+            description="Starting over will discard the names, fields and settings you have not saved."
+            onCancel={cancelReplacement}
+            onDiscard={replace}
+          />
         )}
         <details open={Boolean(importReport)}>
           <summary {...stylex.props(styles.summary)}>

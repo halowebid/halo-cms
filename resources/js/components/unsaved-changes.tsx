@@ -1,8 +1,19 @@
 import type { ReactNode } from "react"
 
 import { router } from "@inertiajs/react"
+import { useState, useRef } from "react"
 
 import { Box } from "@/components/ui/box"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogPopup,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+  DialogPanel,
+  DialogClose,
+} from "@/components/ui/dialog"
 import { useEventCallback } from "@/hooks/use-event-callback"
 
 export function UnsavedChanges({
@@ -12,9 +23,10 @@ export function UnsavedChanges({
   dirty: boolean
   children: ReactNode
 }) {
-  const confirmNavigation = useEventCallback(
-    () => !dirty || window.confirm("Discard unsaved changes?"),
-  )
+  const [resume, setResume] = useState<(() => void) | null>(null)
+  const approved = useRef(false)
+
+  const cancel = useEventCallback(() => setResume(null))
 
   const warnBeforeUnload = useEventCallback((event: BeforeUnloadEvent) => {
     if (dirty) event.preventDefault()
@@ -25,8 +37,25 @@ export function UnsavedChanges({
     window.addEventListener("beforeunload", warnBeforeUnload)
 
     const remove = router.on("before", (event) => {
-      if (event.detail.visit.method === "get" && !confirmNavigation())
-        event.preventDefault()
+      const visit = event.detail.visit
+
+      if (
+        !dirty ||
+        approved.current ||
+        visit.method !== "get" ||
+        visit.prefetch
+      )
+        return
+      event.preventDefault()
+      setResume(() => () => {
+        approved.current = true
+
+        try {
+          router.visit(visit.url, visit)
+        } finally {
+          approved.current = false
+        }
+      })
     })
 
     return () => {
@@ -35,5 +64,56 @@ export function UnsavedChanges({
     }
   })
 
-  return <Box ref={attach}>{children}</Box>
+  return (
+    <Box ref={attach}>
+      {children}
+      {resume && (
+        <DiscardDialog
+          title="Leave without saving?"
+          description="You will lose your changes on this page."
+          onCancel={cancel}
+          onDiscard={resume}
+        />
+      )}
+    </Box>
+  )
+}
+
+export function DiscardDialog({
+  title,
+  description,
+  onCancel,
+  onDiscard,
+}: {
+  title: string
+  description: string
+  onCancel: () => void
+  onDiscard: () => void
+}) {
+  const changeOpen = useEventCallback((open: boolean) => {
+    if (!open) onCancel()
+  })
+
+  const discard = useEventCallback(() => {
+    onCancel()
+    onDiscard()
+  })
+
+  return (
+    <Dialog open onOpenChange={changeOpen}>
+      <DialogPopup frameTitle={<DialogTitle>{title}</DialogTitle>}>
+        <DialogPanel>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogPanel>
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline" />}>
+            Keep editing
+          </DialogClose>
+          <Button variant="destructive" onClick={discard}>
+            Discard changes
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  )
 }
