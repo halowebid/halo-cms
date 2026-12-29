@@ -27,4 +27,7 @@ var All = []db.Migration{
 	{Name: "2026_12_09_000000_create_media_folders", Run: createMediaFolders},
 	{Name: "2026_12_09_000001_create_media_assets", Run: createMediaAssets},
 	{Name: "2026_12_09_000002_create_revision_media_references", Run: createRevisionMediaReferences},
+	{Name: "2026_12_10_000000_create_wp_migration_sites", Run: createWPMigrationSites},
+	{Name: "2026_12_10_000001_create_wp_migration_runs", Run: createWPMigrationRuns},
+	{Name: "2026_12_10_000002_create_wp_migration_records", Run: createWPMigrationRecords},
 }
