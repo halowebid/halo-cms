@@ -357,7 +357,7 @@ export function WorkspaceLink({
 }) {
   return (
     <Button
-      variant={active ? "secondary" : "ghost"}
+      variant={active ? "default" : "ghost"}
       render={
         <Link
           href={href}
