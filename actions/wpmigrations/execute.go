@@ -1,0 +1,662 @@
+package wpmigrations
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/halowebid/halo-cms/actions/entries"
+	"github.com/halowebid/halo-cms/actions/posttypes"
+	"github.com/halowebid/halo-cms/models"
+	nanoid "github.com/matoous/go-nanoid/v2"
+	"go.laravel.com/date"
+	"go.laravel.com/db"
+)
+
+type SiteDetail struct {
+	Site       models.WPMigrationSite  `json:"site"`
+	Inventory  MigrationInventory      `json:"inventory"`
+	Mapping    MigrationMapping        `json:"mapping"`
+	LastReport *MigrationReport        `json:"lastReport,omitempty"`
+	Runs       []models.WPMigrationRun `json:"runs"`
+}
+
+type siteRow struct {
+	ID             string `db:"id"`
+	Name           string `db:"name"`
+	SourceKind     string `db:"source_kind"`
+	Installation   string `db:"installation"`
+	Prefix         string `db:"prefix"`
+	Timezone       string `db:"timezone"`
+	Status         string `db:"status"`
+	InventoryJSON  string `db:"inventory_json"`
+	SnapshotJSON   string `db:"snapshot_json"`
+	MappingJSON    string `db:"mapping_json"`
+	LastReportJSON string `db:"last_report_json"`
+	Creator        string `db:"creator"`
+}
+
+type runRow struct {
+	ID           string    `db:"id"`
+	SiteID       string    `db:"site_id"`
+	Mode         string    `db:"mode"`
+	Status       string    `db:"status"`
+	Checkpoint   int       `db:"checkpoint"`
+	CreatedCount int       `db:"created_count"`
+	UpdatedCount int       `db:"updated_count"`
+	SkippedCount int       `db:"skipped_count"`
+	ErrorCount   int       `db:"error_count"`
+	Actor        string    `db:"actor"`
+	CreatedAt    time.Time `db:"created_at"`
+}
+
+type migratedRecordRow struct {
+	ID         string `db:"id"`
+	SourceType string `db:"source_type"`
+	SourceID   string `db:"source_id"`
+	Locale     string `db:"locale"`
+	DocumentID string `db:"document_id"`
+	LastHash   string `db:"last_hash"`
+}
+
+func (r siteRow) toModel() models.WPMigrationSite {
+	return models.WPMigrationSite{
+		ID:           r.ID,
+		Name:         r.Name,
+		SourceKind:   r.SourceKind,
+		Installation: r.Installation,
+		Prefix:       r.Prefix,
+		Timezone:     r.Timezone,
+		Status:       r.Status,
+		Creator:      r.Creator,
+	}
+}
+
+func ListSites(ctx context.Context) ([]models.WPMigrationSite, error) {
+	rows, err := db.Table("wp_migration_sites").
+		Select("id", "name", "source_kind", "installation", "prefix", "timezone", "status", "creator").
+		OrderByDesc("updated_at").OrderByDesc("id").
+		Get[models.WPMigrationSite](ctx)
+	if err != nil {
+		return nil, err
+	}
+	if rows == nil {
+		return []models.WPMigrationSite{}, nil
+	}
+	return rows, nil
+}
+
+func loadSiteRow(ctx context.Context, siteID string) (siteRow, error) {
+	row, err := db.Table("wp_migration_sites").WhereEq("id", siteID).First[siteRow](ctx)
+	if db.IsNotFound(err) {
+		return siteRow{}, models.ErrNotFound
+	}
+	return row, err
+}
+
+func GetSiteDetail(ctx context.Context, siteID string) (SiteDetail, error) {
+	row, err := loadSiteRow(ctx, siteID)
+	if err != nil {
+		return SiteDetail{}, err
+	}
+	var inv MigrationInventory
+	_ = json.Unmarshal([]byte(row.InventoryJSON), &inv)
+	var mapping MigrationMapping
+	_ = json.Unmarshal([]byte(row.MappingJSON), &mapping)
+	if mapping.Types == nil {
+		mapping.Types = []TypeMappingRule{}
+	}
+	var lastReport *MigrationReport
+	if strings.TrimSpace(row.LastReportJSON) != "" {
+		var rep MigrationReport
+		if json.Unmarshal([]byte(row.LastReportJSON), &rep) == nil {
+			lastReport = &rep
+		}
+	}
+	rawRuns, err := db.Table("wp_migration_runs").
+		WhereEq("site_id", siteID).
+		OrderByDesc("created_at").OrderByDesc("id").
+		Limit(20).
+		Get[runRow](ctx)
+	if err != nil {
+		return SiteDetail{}, err
+	}
+	runs := make([]models.WPMigrationRun, 0, len(rawRuns))
+	for _, rr := range rawRuns {
+		runs = append(runs, models.WPMigrationRun{
+			ID:           rr.ID,
+			SiteID:       rr.SiteID,
+			Mode:         rr.Mode,
+			Status:       rr.Status,
+			Checkpoint:   rr.Checkpoint,
+			CreatedCount: rr.CreatedCount,
+			UpdatedCount: rr.UpdatedCount,
+			SkippedCount: rr.SkippedCount,
+			ErrorCount:   rr.ErrorCount,
+			Actor:        rr.Actor,
+			CreatedAt:    rr.CreatedAt.UTC().Format(time.RFC3339),
+		})
+	}
+	return SiteDetail{
+		Site:       row.toModel(),
+		Inventory:  inv,
+		Mapping:    mapping,
+		LastReport: lastReport,
+		Runs:       runs,
+	}, nil
+}
+
+func CreateSite(ctx context.Context, name, actor string, rawSource []byte) (models.WPMigrationSite, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 120 {
+		return models.WPMigrationSite{}, invalid("Migration site name is required and must be at most 120 characters.")
+	}
+	snap, err := ParseSource(rawSource)
+	if err != nil {
+		return models.WPMigrationSite{}, err
+	}
+	inv := BuildInventory(snap)
+	allTypes, err := posttypes.List(ctx)
+	if err != nil {
+		return models.WPMigrationSite{}, err
+	}
+	mapping := AutoMatchMapping(inv, allTypes)
+
+	id, err := nanoid.New()
+	if err != nil {
+		return models.WPMigrationSite{}, err
+	}
+	invJSON, _ := json.Marshal(inv)
+	snapJSON, _ := json.Marshal(snap)
+	mapJSON, _ := json.Marshal(mapping)
+	now := date.Now(ctx).UTC()
+
+	err = db.Table("wp_migration_sites").Insert(ctx, db.Values{
+		"id":               id,
+		"name":             name,
+		"source_kind":      snap.SourceKind,
+		"installation":     snap.Installation,
+		"prefix":           snap.Prefix,
+		"timezone":         snap.Timezone,
+		"status":           "discovered",
+		"inventory_json":   string(invJSON),
+		"snapshot_json":    string(snapJSON),
+		"mapping_json":     string(mapJSON),
+		"last_report_json": "",
+		"creator":          actor,
+		"created_at":       now,
+		"updated_at":       now,
+	})
+	if err != nil {
+		return models.WPMigrationSite{}, err
+	}
+	row, err := loadSiteRow(ctx, id)
+	if err != nil {
+		return models.WPMigrationSite{}, err
+	}
+	return row.toModel(), nil
+}
+
+func SaveMapping(ctx context.Context, siteID string, mapping MigrationMapping) error {
+	if _, err := loadSiteRow(ctx, siteID); err != nil {
+		return err
+	}
+	if mapping.Types == nil {
+		mapping.Types = []TypeMappingRule{}
+	}
+	encoded, err := json.Marshal(mapping)
+	if err != nil {
+		return err
+	}
+	_, err = db.Table("wp_migration_sites").WhereEq("id", siteID).Update(ctx, db.Values{
+		"mapping_json": string(encoded),
+		"status":       "mapped",
+		"updated_at":   date.Now(ctx).UTC(),
+	})
+	return err
+}
+
+func loadActiveTypesByID(ctx context.Context) (map[string]models.PostType, error) {
+	allTypes, err := posttypes.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]models.PostType, len(allTypes))
+	for _, pt := range allTypes {
+		if pt.ActiveID != "" {
+			full, err := posttypes.Get(ctx, pt.ID, true)
+			if err != nil {
+				return nil, err
+			}
+			out[full.ID] = full
+		}
+	}
+	return out, nil
+}
+
+func loadExistingRecords(ctx context.Context, siteID string) (map[string]migratedRecordRow, error) {
+	rows, err := db.Table("wp_migration_records").WhereEq("site_id", siteID).Get[migratedRecordRow](ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]migratedRecordRow, len(rows))
+	for _, r := range rows {
+		out[recordKey(r.SourceType, r.SourceID, r.Locale)] = r
+	}
+	return out, nil
+}
+
+func recordKey(sourceType, sourceID, locale string) string {
+	return sourceType + ":" + sourceID + ":" + locale
+}
+
+func RunDryPreview(ctx context.Context, siteID, actor string) (MigrationReport, error) {
+	row, err := loadSiteRow(ctx, siteID)
+	if err != nil {
+		return MigrationReport{}, err
+	}
+	var snap NormalizedSnapshot
+	if err := json.Unmarshal([]byte(row.SnapshotJSON), &snap); err != nil {
+		return MigrationReport{}, err
+	}
+	var mapping MigrationMapping
+	if err := json.Unmarshal([]byte(row.MappingJSON), &mapping); err != nil {
+		return MigrationReport{}, err
+	}
+	targets, err := loadActiveTypesByID(ctx)
+	if err != nil {
+		return MigrationReport{}, err
+	}
+	existing, err := loadExistingRecords(ctx, siteID)
+	if err != nil {
+		return MigrationReport{}, err
+	}
+	hashes := make(map[string]string, len(existing))
+	for k, r := range existing {
+		hashes[k] = r.LastHash
+	}
+	report := PreviewMapping(snap, mapping, targets, hashes, nil)
+	if err := saveRunReport(ctx, siteID, "dry_run", actor, report); err != nil {
+		return MigrationReport{}, err
+	}
+	return report, nil
+}
+
+type pendingRelationPatch struct {
+	Target       models.PostType
+	DocumentID   string
+	Locale       string
+	SourcePostID string
+	RelationRefs map[string][]string
+	RecordIndex  int
+}
+
+func ExecuteMigration(ctx context.Context, scope models.AccessScope, siteID string) (MigrationReport, error) {
+	row, err := loadSiteRow(ctx, siteID)
+	if err != nil {
+		return MigrationReport{}, err
+	}
+	var snap NormalizedSnapshot
+	if err := json.Unmarshal([]byte(row.SnapshotJSON), &snap); err != nil {
+		return MigrationReport{}, err
+	}
+	var mapping MigrationMapping
+	if err := json.Unmarshal([]byte(row.MappingJSON), &mapping); err != nil {
+		return MigrationReport{}, err
+	}
+	targets, err := loadActiveTypesByID(ctx)
+	if err != nil {
+		return MigrationReport{}, err
+	}
+	existing, err := loadExistingRecords(ctx, siteID)
+	if err != nil {
+		return MigrationReport{}, err
+	}
+
+	// Track sourcePostID -> Halo CMS documentID across Pass 1 and existing records.
+	docBySourceID := map[string]string{}
+	for _, rec := range existing {
+		if rec.DocumentID != "" {
+			docBySourceID[rec.SourceID] = rec.DocumentID
+		}
+	}
+
+	report := MigrationReport{
+		Mode:    "execute",
+		Records: []PreviewRecord{},
+	}
+	pendingRels := []pendingRelationPatch{}
+
+	for _, rule := range mapping.Types {
+		if rule.TargetTypeID == "" {
+			continue
+		}
+		target, ok := targets[rule.TargetTypeID]
+		if !ok || target.ActiveID == "" {
+			continue
+		}
+		// Order primary posts before translations so translation_of resolves to parent documentId.
+		var primaryPosts, translationPosts []NormalizedPost
+		for _, p := range snap.Posts {
+			if p.Type != rule.SourcePostType {
+				continue
+			}
+			if p.TranslationOf != "" {
+				translationPosts = append(translationPosts, p)
+			} else {
+				primaryPosts = append(primaryPosts, p)
+			}
+		}
+		ordered := append(primaryPosts, translationPosts...)
+
+		for _, post := range ordered {
+			if len(rule.IncludeStatuses) > 0 && !slices.Contains(rule.IncludeStatuses, post.Status) {
+				report.TotalRecords++
+				report.SkippedCount++
+				report.Records = append(report.Records, PreviewRecord{
+					SourceID:      post.ID,
+					SourceType:    post.Type,
+					Locale:        post.Locale,
+					Title:         post.Title,
+					TargetTypeKey: target.Key,
+					Action:        "skip",
+					Diagnostics:   []string{"Excluded by status filter (" + post.Status + ")."},
+				})
+				continue
+			}
+
+			report.TotalRecords++
+			transformed := transformPost(snap, post, rule, target, nil)
+			if transformed.FatalError {
+				report.ErrorCount++
+				report.Records = append(report.Records, PreviewRecord{
+					SourceID:         post.ID,
+					SourceType:       post.Type,
+					Locale:           post.Locale,
+					Title:            post.Title,
+					TargetTypeKey:    target.Key,
+					Action:           "error",
+					MappedFieldCount: len(transformed.Values),
+					Diagnostics:      transformed.Diagnostics,
+				})
+				continue
+			}
+
+			writeLocale := ""
+			if len(target.Locales) > 0 {
+				if post.Locale != "" && slices.Contains(target.Locales, post.Locale) {
+					writeLocale = post.Locale
+				} else {
+					writeLocale = target.DefaultLocale
+				}
+			}
+
+			recKey := recordKey(post.Type, post.ID, writeLocale)
+			prev, alreadyImported := existing[recKey]
+			if alreadyImported && prev.LastHash == transformed.Hash {
+				report.SkippedCount++
+				report.Records = append(report.Records, PreviewRecord{
+					SourceID:         post.ID,
+					SourceType:       post.Type,
+					Locale:           writeLocale,
+					Title:            post.Title,
+					TargetTypeKey:    target.Key,
+					Action:           "skip",
+					MappedFieldCount: len(transformed.Values),
+					Diagnostics:      append(transformed.Diagnostics, "Unchanged since last import."),
+				})
+				continue
+			}
+
+			valuesToWrite := transformed.Values
+			isNonDefault := len(target.Locales) > 0 && writeLocale != target.DefaultLocale
+			if isNonDefault {
+				filtered := map[string]json.RawMessage{}
+				for _, f := range target.Fields {
+					if f.Localized {
+						if v, ok := valuesToWrite[f.ID]; ok {
+							filtered[f.ID] = v
+						}
+					}
+				}
+				valuesToWrite = filtered
+			}
+
+			changesBytes, _ := json.Marshal(valuesToWrite)
+			opID, _ := nanoid.New()
+			var docID string
+			var writeErr error
+			action := "create"
+
+			if alreadyImported {
+				action = "update"
+				currentEntry, getErr := entries.Get(ctx, scope, target.ID, prev.DocumentID, writeLocale)
+				if getErr != nil {
+					writeErr = getErr
+				} else {
+					docID, writeErr = entries.Write(ctx, scope, target.ID, prev.DocumentID, "update", entries.Input{
+						SchemaRevision: target.ActiveID,
+						ExpectedDraft:  currentEntry.DraftID,
+						OperationID:    opID,
+						Locale:         writeLocale,
+						ChangesJSON:    string(changesBytes),
+						ClearJSON:      "[]",
+					})
+				}
+			} else if isNonDefault && post.TranslationOf != "" {
+				parentDocID := docBySourceID[post.TranslationOf]
+				if parentDocID == "" {
+					writeErr = fmt.Errorf("translation parent WordPress post %s has not been imported", post.TranslationOf)
+				} else {
+					currentEntry, getErr := entries.Get(ctx, scope, target.ID, parentDocID, writeLocale)
+					if getErr != nil {
+						writeErr = getErr
+					} else {
+						docID, writeErr = entries.Write(ctx, scope, target.ID, parentDocID, "update", entries.Input{
+							SchemaRevision: target.ActiveID,
+							ExpectedDraft:  currentEntry.DraftID,
+							OperationID:    opID,
+							Locale:         writeLocale,
+							ChangesJSON:    string(changesBytes),
+							ClearJSON:      "[]",
+						})
+					}
+				}
+			} else {
+				docID, writeErr = entries.Write(ctx, scope, target.ID, "", "create", entries.Input{
+					SchemaRevision: target.ActiveID,
+					OperationID:    opID,
+					Locale:         writeLocale,
+					ChangesJSON:    string(changesBytes),
+					ClearJSON:      "[]",
+				})
+			}
+
+			if writeErr != nil {
+				report.ErrorCount++
+				report.Records = append(report.Records, PreviewRecord{
+					SourceID:         post.ID,
+					SourceType:       post.Type,
+					Locale:           writeLocale,
+					Title:            post.Title,
+					TargetTypeKey:    target.Key,
+					Action:           "error",
+					MappedFieldCount: len(valuesToWrite),
+					Diagnostics:      append(transformed.Diagnostics, writeErr.Error()),
+				})
+				continue
+			}
+
+			if err := upsertMigratedRecord(ctx, siteID, post.Type, post.ID, writeLocale, docID, transformed.Hash, alreadyImported, prev.ID); err != nil {
+				return MigrationReport{}, err
+			}
+			existing[recKey] = migratedRecordRow{
+				SourceType: post.Type, SourceID: post.ID, Locale: writeLocale, DocumentID: docID, LastHash: transformed.Hash,
+			}
+			if !isNonDefault {
+				docBySourceID[post.ID] = docID
+			}
+
+			if action == "create" {
+				report.CreatedCount++
+			} else {
+				report.UpdatedCount++
+			}
+			recIdx := len(report.Records)
+			report.Records = append(report.Records, PreviewRecord{
+				SourceID:         post.ID,
+				SourceType:       post.Type,
+				Locale:           writeLocale,
+				Title:            post.Title,
+				TargetTypeKey:    target.Key,
+				Action:           action,
+				MappedFieldCount: len(valuesToWrite),
+				Diagnostics:      transformed.Diagnostics,
+			})
+			if len(transformed.RelationRefs) > 0 && !isNonDefault {
+				pendingRels = append(pendingRels, pendingRelationPatch{
+					Target:       target,
+					DocumentID:   docID,
+					Locale:       writeLocale,
+					SourcePostID: post.ID,
+					RelationRefs: transformed.RelationRefs,
+					RecordIndex:  recIdx,
+				})
+			}
+		}
+	}
+
+	// Pass 2: resolve WordPress post ID relations to allocated Halo CMS document IDs.
+	for _, patch := range pendingRels {
+		fieldByID := make(map[string]models.Field, len(patch.Target.Fields))
+		for _, f := range patch.Target.Fields {
+			fieldByID[f.ID] = f
+		}
+		relChanges := map[string]json.RawMessage{}
+		for fieldID, sourceIDs := range patch.RelationRefs {
+			field, ok := fieldByID[fieldID]
+			if !ok {
+				continue
+			}
+			resolved := make([]string, 0, len(sourceIDs))
+			for _, sid := range sourceIDs {
+				if targetDocID := docBySourceID[sid]; targetDocID != "" {
+					resolved = append(resolved, targetDocID)
+				} else {
+					report.Records[patch.RecordIndex].Diagnostics = append(
+						report.Records[patch.RecordIndex].Diagnostics,
+						"Unresolved related WordPress post ID "+sid+" on field "+field.Key+".",
+					)
+				}
+			}
+			if len(resolved) == 0 {
+				continue
+			}
+			if field.Constraints != nil && field.Constraints.Cardinality == "many" {
+				raw, _ := json.Marshal(resolved)
+				relChanges[fieldID] = raw
+			} else {
+				raw, _ := json.Marshal(resolved[0])
+				relChanges[fieldID] = raw
+			}
+		}
+		if len(relChanges) == 0 {
+			continue
+		}
+		currentEntry, getErr := entries.Get(ctx, scope, patch.Target.ID, patch.DocumentID, patch.Locale)
+		if getErr != nil {
+			report.Records[patch.RecordIndex].Diagnostics = append(report.Records[patch.RecordIndex].Diagnostics, "Could not load entry for relation resolution: "+getErr.Error())
+			continue
+		}
+		changesBytes, _ := json.Marshal(relChanges)
+		opID, _ := nanoid.New()
+		if _, err := entries.Write(ctx, scope, patch.Target.ID, patch.DocumentID, "update", entries.Input{
+			SchemaRevision: patch.Target.ActiveID,
+			ExpectedDraft:  currentEntry.DraftID,
+			OperationID:    opID,
+			Locale:         patch.Locale,
+			ChangesJSON:    string(changesBytes),
+			ClearJSON:      "[]",
+		}); err != nil {
+			report.Records[patch.RecordIndex].Diagnostics = append(report.Records[patch.RecordIndex].Diagnostics, "Relation resolution failed: "+err.Error())
+		}
+	}
+
+	if err := saveRunReport(ctx, siteID, "execute", scope.Actor, report); err != nil {
+		return MigrationReport{}, err
+	}
+	return report, nil
+}
+
+func upsertMigratedRecord(ctx context.Context, siteID, sourceType, sourceID, locale, docID, hash string, exists bool, existingID string) error {
+	now := date.Now(ctx).UTC()
+	if exists && existingID != "" {
+		_, err := db.Table("wp_migration_records").WhereEq("id", existingID).Update(ctx, db.Values{
+			"document_id": docID,
+			"last_hash":   hash,
+			"updated_at":  now,
+		})
+		return err
+	}
+	id, err := nanoid.New()
+	if err != nil {
+		return err
+	}
+	return db.Table("wp_migration_records").Insert(ctx, db.Values{
+		"id":          id,
+		"site_id":     siteID,
+		"source_type": sourceType,
+		"source_id":   sourceID,
+		"locale":      locale,
+		"document_id": docID,
+		"last_hash":   hash,
+		"created_at":  now,
+		"updated_at":  now,
+	})
+}
+
+func saveRunReport(ctx context.Context, siteID, mode, actor string, report MigrationReport) error {
+	runID, err := nanoid.New()
+	if err != nil {
+		return err
+	}
+	status := "completed"
+	if report.ErrorCount > 0 {
+		if report.CreatedCount > 0 || report.UpdatedCount > 0 || report.SkippedCount > 0 {
+			status = "partial"
+		} else {
+			status = "failed"
+		}
+	}
+	reportJSON, _ := json.Marshal(report)
+	now := date.Now(ctx).UTC()
+	if err := db.Table("wp_migration_runs").Insert(ctx, db.Values{
+		"id":            runID,
+		"site_id":       siteID,
+		"mode":          mode,
+		"status":        status,
+		"checkpoint":    report.TotalRecords,
+		"created_count": report.CreatedCount,
+		"updated_count": report.UpdatedCount,
+		"skipped_count": report.SkippedCount,
+		"error_count":   report.ErrorCount,
+		"report_json":   string(reportJSON),
+		"actor":         actor,
+		"created_at":    now,
+		"updated_at":    now,
+	}); err != nil {
+		return err
+	}
+	updateVals := db.Values{
+		"last_report_json": string(reportJSON),
+		"updated_at":       now,
+	}
+	if mode == "execute" && (report.CreatedCount > 0 || report.UpdatedCount > 0) {
+		updateVals["status"] = "imported"
+	}
+	_, err = db.Table("wp_migration_sites").WhereEq("id", siteID).Update(ctx, updateVals)
+	return err
+}
