@@ -1,6 +1,8 @@
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -9,9 +11,9 @@ FIXTURE = ROOT / "tests/fixtures/wordpress"
 SCRIPT = ROOT / "tests/inventory/inventory.py"
 
 
-def run_inventory(variant="clean"):
+def run_inventory(variant="clean", directory=FIXTURE):
     return subprocess.run(
-        [sys.executable, str(SCRIPT), str(FIXTURE), "--variant", variant],
+        [sys.executable, str(SCRIPT), str(directory), "--variant", variant],
         check=True,
         capture_output=True,
         text=True,
@@ -33,6 +35,33 @@ class InventoryTest(unittest.TestCase):
         self.assertEqual(site["media"]["missing_attachments"], [])
         self.assertIsNone(report["network"]["counts"]["custom_tables"])
         self.assertEqual(site["counts"]["custom_tables"], {"news_7_viewings": 2})
+
+        self.assertEqual(site["viewing_join"], {
+            "roots_before": 4, "roots_after": 4, "fan_out": {"0": 3, "2": 1},
+            "unmatched_properties": [422, 423, 424], "orphan_keys": [],
+            "duplicate_keys": [], "ordered_keys": {"421": ["v8", "v9"]},
+        })
+
+    def test_viewing_join_preserves_roots_and_reports_bad_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = shutil.copytree(FIXTURE, Path(tmp) / "fixture")
+            path = directory / "snapshot.json"
+            snapshot = json.loads(path.read_text())
+            rows = snapshot["sites"][0]["custom_tables"]["news_7_viewings"]
+            rows.extend([
+                dict(rows[0], property_id=91),
+                dict(rows[0], key="v7", starts_at="2027-03-07T11:00:00+02:00"),
+                dict(rows[0], key="v6", starts_at=None),
+            ])
+            path.write_text(json.dumps(snapshot))
+            site = json.loads(run_inventory(directory=directory))["sites"][0]
+        join = site["viewing_join"]
+        self.assertEqual(join["roots_after"], 4)
+        self.assertEqual(join["duplicate_keys"], ["v8"])
+        self.assertEqual(join["orphan_keys"], ["v8"])
+        self.assertEqual(join["fan_out"], {"0": 3, "4": 1})
+        self.assertEqual(join["ordered_keys"], {"421": ["v7", "v8", "v9"]})
+        self.assertEqual(site["issues"][0]["key"], "v6")
 
     def test_missing_asset_reports_each_placement(self):
         report = json.loads(run_inventory("missing-asset"))

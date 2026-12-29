@@ -14,6 +14,44 @@ def counts(values):
     return dict(sorted(Counter(values).items()))
 
 
+def viewing_join(site, issues):
+    table = site["prefix"] + "viewings"
+    if table not in (site["custom_tables"] or {}):
+        return None
+    roots = [post["id"] for post in site["posts"] if post["type"] == "property"]
+    matched = {root: [] for root in roots}
+    keys = Counter()
+    orphans = []
+    fan_out = Counter()
+    for row in site["custom_tables"][table]:
+        key, parent = row["key"], row["property_id"]
+        keys[key] += 1
+        if parent not in matched:
+            orphans.append(key)
+        else:
+            fan_out[parent] += 1
+        try:
+            instant = datetime.fromisoformat(row.get("starts_at"))
+            if instant.tzinfo is None:
+                raise ValueError("missing offset")
+        except (TypeError, ValueError):
+            issues.append({"code": "MALFORMED_TIME", "table": table, "key": key})
+            continue
+        if parent in matched:
+            matched[parent].append((instant, key))
+    return {
+        "roots_before": len(roots),
+        "roots_after": len(matched),
+        "fan_out": counts(fan_out[root] for root in matched),
+        "unmatched_properties": sorted(root for root in matched if not fan_out[root]),
+        "orphan_keys": sorted(orphans),
+        "duplicate_keys": sorted(key for key, total in keys.items() if total > 1),
+        "ordered_keys": {
+            root: [key for _, key in sorted(rows)] for root, rows in matched.items() if rows
+        },
+    }
+
+
 def inventory(directory, variant):
     names = ("snapshot.json", "media.json", "variants.json", "export.xml")
     inputs = {name: (directory / name).read_bytes() for name in names}
@@ -60,12 +98,7 @@ def inventory(directory, variant):
         for (kind, locale, slug), ids in sorted(slugs.items()):
             if len(ids) > 1:
                 issues.append({"code": "DUPLICATE_SLUG", "type": kind, "locale": locale, "slug": slug, "post_ids": sorted(ids)})
-        for table, rows in sorted((site["custom_tables"] or {}).items()):
-            for row in rows:
-                try:
-                    datetime.fromisoformat(row["starts_at"].replace("Z", "+00:00"))
-                except ValueError:
-                    issues.append({"code": "MALFORMED_TIME", "table": table, "key": row["key"]})
+        join = viewing_join(site, issues)
         ids = {post["id"] for post in posts}
         reports.append({
             "identity": {"blog_id": site["blog_id"], "prefix": site["prefix"]},
@@ -86,6 +119,7 @@ def inventory(directory, variant):
             },
             "wxr": {"coverage": "partial", "missing_post_ids": sorted(ids - set(wxr_ids)), "extra_post_ids": sorted(set(wxr_ids) - ids)},
             "media": {"manifest_entries": len(media["attachments"]), "placements": len(site["media_references"]), "missing_attachments": [{"id": key, "paths": value} for key, value in sorted(missing.items())]},
+            "viewing_join": join,
             "issues": issues,
         })
     return {"installation": snapshot["installation"], "variant": variant, "input_sha256": fingerprint.hexdigest(), "network": {"coverage": snapshot["network"]["coverage"], "site_ids": snapshot["network"]["site_ids"], "counts": {"custom_tables": snapshot["network"]["custom_tables"]}}, "sites": reports}
