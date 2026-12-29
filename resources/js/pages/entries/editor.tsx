@@ -50,7 +50,9 @@ function tabName(field: Field): string {
 }
 
 function collectTabs(fields: Field[]): string[] {
-  const hasExplicitTab = fields.some((field) => Boolean(field.tab?.trim()))
+  const hasExplicitTab = fields.some(
+    (field) => field.tab?.trim() && field.tab !== "SEO",
+  )
 
   if (!hasExplicitTab) return []
 
@@ -199,6 +201,7 @@ export function EntryEditor({
   return (
     <UnsavedChanges dirty={dirty}>
       <Workspace
+        narrow
         title={pageTitle}
         actions={
           <EntryHeader
@@ -581,7 +584,15 @@ function slugSource(
   return value != null && !(value instanceof Object) ? `${value}` : undefined
 }
 
-const detailKinds = new Set(["relation", "date", "datetime", "media"])
+const detailKinds = new Set(["date", "datetime", "media"])
+
+function entrySection(field: Field) {
+  if (field.tab === "SEO") return "SEO"
+
+  if (field.kind === "relation") return "Related entries"
+
+  return detailKinds.has(field.kind) ? "Entry details" : "Content"
+}
 
 export function EntryFieldsList({
   fields,
@@ -608,8 +619,12 @@ export function EntryFieldsList({
 }) {
   const byKey = new Map(fields.map((item) => [item.key, item]))
 
-  const content: ReactNode[] = []
-  const details: ReactNode[] = []
+  const sections: Record<ReturnType<typeof entrySection>, ReactNode[]> = {
+    Content: [],
+    "Entry details": [],
+    "Related entries": [],
+    SEO: [],
+  }
 
   for (const field of fields) {
     if (!isFieldVisible(field, fields, values)) continue
@@ -618,9 +633,7 @@ export function EntryFieldsList({
 
     const lockedShared = isNonDefaultLocale && !field.localized
 
-    const group = detailKinds.has(field.kind) ? details : content
-
-    group.push(
+    sections[entrySection(field)].push(
       <EntryField
         key={field.id}
         field={field}
@@ -637,40 +650,30 @@ export function EntryFieldsList({
     )
   }
 
-  if (!content.length && !details.length)
+  const visible = Object.entries(sections).filter(
+    ([, items]) => items.length > 0,
+  )
+
+  if (!visible.length)
     return <Text tone="muted">No fields are visible in this section.</Text>
 
   return (
-    <Box
-      render={
-        <div
-          {...stylex.props(
-            styles.columns,
-            !!content.length && !!details.length && styles.split,
-          )}
-        />
-      }
-    >
-      {content.length > 0 && (
+    <Box render={<div {...stylex.props(styles.columns)} />}>
+      {visible.map(([title, items], index) => (
         <Box
+          key={title}
           render={
             <section
-              aria-label="Entry fields"
-              {...stylex.props(styles.fields)}
+              {...stylex.props(styles.fields, index > 0 && styles.divider)}
             />
           }
         >
-          {content}
+          <Heading
+            render={<h2 {...stylex.props(styles.sectionTitle)}>{title}</h2>}
+          />
+          {items}
         </Box>
-      )}
-      {details.length > 0 && (
-        <Box
-          render={<section {...stylex.props(styles.fields, styles.details)} />}
-        >
-          <Heading render={<h2>Entry details</h2>} />
-          {details}
-        </Box>
-      )}
+      ))}
     </Box>
   )
 }
@@ -872,6 +875,7 @@ export function EntryField({
       )}
       {!field.required &&
         field.kind !== "computed" &&
+        field.kind !== "relation" &&
         !lockedShared &&
         value != null && (
           <Button
@@ -926,31 +930,33 @@ const styles = stylex.create({
     minInlineSize: 0,
   },
   columns: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0,1fr)",
-    gap: "1.25rem",
-    alignItems: "start",
-    maxInlineSize: "52rem",
-  },
-  split: {
-    maxInlineSize: "none",
-    gridTemplateColumns: {
-      default: "minmax(0,1fr)",
-      "@media (min-width: 1152px)": "minmax(0, 1fr) minmax(19rem, 30%)",
-    },
+    borderStyle: "solid",
+    borderColor: tokens["--border"],
+    borderWidth: 1,
+    borderRadius: "clamp(1rem, 2vw, 2rem)",
+    minInlineSize: 0,
   },
   fields: {
     display: "flex",
     flexDirection: "column",
     minInlineSize: 0,
     gap: "1.5rem",
-    borderWidth: 1,
-    borderColor: tokens["--border"],
-    borderStyle: "solid",
-    borderRadius: "calc(var(--radius) + 0.5rem)",
-    padding: { default: "1rem", "@media (min-width: 768px)": "1.5rem" },
+    padding: {
+      default: "1.125rem",
+      "@media (min-width: 768px)": "clamp(2rem, 3vw, 3rem)",
+    },
   },
-  details: { backgroundColor: tokens["--muted"], gap: "1.25rem" },
+  sectionTitle: {
+    fontSize: { ":is(h2)": "1.125rem" },
+    fontWeight: 500,
+    lineHeight: "1.75rem",
+    letterSpacing: "normal",
+  },
+  divider: {
+    borderTopStyle: "solid",
+    borderTopWidth: 1,
+    borderTopColor: tokens["--border"],
+  },
   saveBar: {
     display: "flex",
     justifyContent: "space-between",
