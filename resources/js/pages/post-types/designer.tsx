@@ -1155,6 +1155,7 @@ export function FieldEditor(props: FieldEditorProps) {
   return (
     <Dialog open onOpenChange={changeOpen}>
       <DialogPopup
+        wide
         frameTitle={
           <DialogTitle>
             {draft

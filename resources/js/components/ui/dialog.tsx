@@ -122,6 +122,7 @@ const styles = stylex.create({
     minBlockSize: "2.5rem",
     paddingInline: "0.75rem 2.75rem",
   },
+  wide: { "@media (min-width: 640px)": { maxInlineSize: "58rem" } },
   header: {
     paddingBlockEnd: {
       default: null,
@@ -264,6 +265,7 @@ export function DialogPopup({
   xstyle: consumerXstyle,
   className,
   children,
+  wide = false,
   showCloseButton = true,
   bottomStickOnMobile = true,
   frameTitle,
@@ -273,6 +275,7 @@ export function DialogPopup({
 }: StyleXComponentProps<
   DialogPrimitive.Popup.Props,
   {
+    wide?: boolean
     showCloseButton?: boolean
     bottomStickOnMobile?: boolean
     frameTitle?: ReactNode
@@ -298,6 +301,7 @@ export function DialogPopup({
             stylexProps(
               className,
               styles.popup,
+              wide && styles.wide,
               bottomStickOnMobile && styles.popupBottomMobile,
               xstyle,
             ),
