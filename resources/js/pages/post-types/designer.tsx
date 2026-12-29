@@ -614,9 +614,11 @@ export function DefinitionActions({
         </Button>
       </Box>
       <Box render={<div {...stylex.props(styles.desktop)} />}>
+        <Text variant="label">
+          {dirty ? "Unsaved changes" : "Post type definition"}
+        </Text>
         <Text tone="muted" size="small">
-          {dirty ? "Unsaved changes. " : ""}Saving does not activate this form
-          or publish entries.
+          Save now and activate when you’re ready. Entries stay unpublished.
         </Text>
       </Box>
       <Button type="submit" disabled={processing}>
@@ -1570,15 +1572,18 @@ const styles = stylex.create({
   },
   saveBar: {
     position: "sticky",
-    bottom: 0,
+    bottom: "max(0.75rem, env(safe-area-inset-bottom))",
     zIndex: 2,
     backgroundColor: tokens["--background"],
-    borderTopColor: tokens["--border"],
-    borderTopWidth: 1,
-    borderTopStyle: "solid",
-    paddingBlockStart: "0.75rem",
-    paddingBlockEnd: "max(0.75rem, env(safe-area-inset-bottom))",
-    columnGap: "0.25rem",
+    borderColor: tokens["--border"],
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderRadius: "calc(var(--radius) + 0.5rem)",
+    padding: {
+      default: "0.75rem",
+      "@media (min-width: 640px)": "1rem 1.25rem",
+    },
+    gap: "0.625rem",
   },
   workbench: {
     display: "grid",
