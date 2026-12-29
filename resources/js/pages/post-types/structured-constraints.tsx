@@ -405,6 +405,64 @@ function relationExample(
   return `Each ${source} can link to ${forward}. Each ${target.label} can link back to ${reverse}.`
 }
 
+export function RelationTarget({
+  localId,
+  sourceName,
+  target,
+  constraints,
+  types,
+  locked,
+  onPatch,
+}: Pick<Props, "localId" | "constraints" | "onPatch"> & {
+  sourceName: string
+  target?: TypeOption
+  types: TypeOption[]
+  locked: boolean
+}) {
+  const changeTarget = useEventCallback((value: string | null) => {
+    onPatch({ targetTypeKey: value ?? undefined })
+  })
+
+  return (
+    <>
+      {" "}
+      <Stack>
+        <Label htmlFor={`rel-target-${localId}`}>
+          What should this {sourceName} link to?
+        </Label>
+        <Select
+          value={constraints.targetTypeKey ?? ""}
+          disabled={locked}
+          onValueChange={changeTarget}
+        >
+          <SelectTrigger id={`rel-target-${localId}`}>
+            <SelectValue>
+              {target?.plural ??
+                constraints.targetTypeKey ??
+                "Choose post type"}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {types.map((item) => (
+              <SelectItem key={item.key} value={item.key}>
+                {item.plural} ({item.key})
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </Stack>
+      {types.length === 0 && (
+        <Text size="small" tone="muted">
+          Give this post type a name and key first, or activate another post
+          type to link to it.
+        </Text>
+      )}
+    </>
+  )
+}
+
+const emptyTypes: TypeOption[] = []
+
 export function RelationConstraints({
   sourceLabel = "entry",
   localId,
@@ -418,7 +476,7 @@ export function RelationConstraints({
   availableTypes?: TypeOption[]
   locked: boolean
 }) {
-  const types = availableTypes ?? []
+  const types = availableTypes ?? emptyTypes
   const cardinality = constraints.cardinality ?? "one"
   const bidirectional = constraints.inverseCardinality !== undefined
 
@@ -430,10 +488,6 @@ export function RelationConstraints({
       item.cardinality === cardinality &&
       item.inverseCardinality === constraints.inverseCardinality,
   )
-
-  const changeTarget = useEventCallback((value: string | null) => {
-    onPatch({ targetTypeKey: value ?? undefined })
-  })
 
   const changeInverseKey = useEventCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
@@ -466,37 +520,15 @@ export function RelationConstraints({
 
   return (
     <Stack>
-      <Stack>
-        <Label htmlFor={`rel-target-${localId}`}>
-          What should this {sourceName} link to?
-        </Label>
-        <Select
-          value={constraints.targetTypeKey ?? ""}
-          disabled={locked}
-          onValueChange={changeTarget}
-        >
-          <SelectTrigger id={`rel-target-${localId}`}>
-            <SelectValue>
-              {target?.plural ??
-                constraints.targetTypeKey ??
-                "Choose post type"}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectPopup>
-            {types.map((item) => (
-              <SelectItem key={item.key} value={item.key}>
-                {item.plural} ({item.key})
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      </Stack>
-      {types.length === 0 && (
-        <Text size="small" tone="muted">
-          Give this post type a name and key first, or activate another post
-          type to link to it.
-        </Text>
-      )}
+      <RelationTarget
+        localId={localId}
+        sourceName={sourceName}
+        target={target}
+        constraints={constraints}
+        types={types}
+        locked={locked}
+        onPatch={onPatch}
+      />
       {!field.localized && (
         <Stack>
           <Text variant="label">How many links can each entry have?</Text>
