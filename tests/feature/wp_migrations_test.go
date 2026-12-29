@@ -59,6 +59,19 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
+	manifest, err := os.ReadFile(filepath.Join("..", "fixtures", "wordpress", "media.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot map[string]json.RawMessage
+	if err := json.Unmarshal(snapshotBytes, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	snapshot["media_manifest"] = manifest
+	snapshotBytes, err = json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
 	client.ActingAs(&admin).Upload("/dashboard/migrations/wordpress", url.Values{
 		"name": {"North Site 7"},
 	}, webtest.File{
