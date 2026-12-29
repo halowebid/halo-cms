@@ -8,6 +8,11 @@ export const styles = stylex.create({
     alignItems: "center",
     flexWrap: "wrap",
     gap: "0.875rem",
+    justifyContent: "space-between",
+  },
+  heading: {
+    fontSize: { ":is(h1)": "1.5rem" },
+    fontWeight: 500,
   },
   shell: {
     minHeight: "100dvh",
@@ -37,7 +42,7 @@ export const styles = stylex.create({
       "@media (max-width: 720px)": 0,
     },
     borderRadius: {
-      default: tokens["--radius-lg"],
+      default: "1rem",
       "@media (max-width: 720px)": 0,
     },
   },
@@ -47,8 +52,7 @@ export const styles = stylex.create({
     gap: `calc(${tokens["--spacing"]} * 3)`,
     alignItems: "center",
     minBlockSize: "3.5rem",
-    borderBlockEnd: `1px solid ${tokens["--sidebar-border"]}`,
-    maxInlineSize: "80rem",
+
     paddingInline: {
       default: `calc(${tokens["--spacing"]} * 8)`,
       "@media (max-width: 720px)": `calc(${tokens["--spacing"]} * 4)`,
@@ -57,18 +61,34 @@ export const styles = stylex.create({
   location: {
     display: "flex",
     alignItems: "center",
-    gap: `calc(${tokens["--spacing"]} * 2)`,
-    minWidth: 0,
+  },
+  navigation: {
+    display: "flex",
+    flexDirection: "column",
+    blockSize: "100%",
+    minBlockSize: 0,
+  },
+  account: {
+    display: "flex",
+    alignItems: "center",
+    padding: `calc(${tokens["--spacing"]} * 3)`,
+    borderBlockStart: `1px solid ${tokens["--sidebar-border"]}`,
+  },
+  accountLabel: {
     color: tokens["--muted-foreground"],
     fontSize: "0.875rem",
   },
-  current: {
+  navLink: {
+    justifyContent: "flex-start",
+    color: tokens["--muted-foreground"],
+    fontSize: "0.875rem",
+    fontWeight: 400,
+    minBlockSize: "2rem",
+  },
+  navLinkActive: {
+    backgroundColor: tokens["--accent"],
     color: tokens["--foreground"],
     fontWeight: 500,
-    overflow: "hidden",
-    whiteSpace: "nowrap",
-    textOverflow: "ellipsis",
-    minWidth: 0,
   },
   content: {
     padding: `calc(${tokens["--spacing"]} * 3)`,
@@ -123,17 +143,15 @@ export const styles = stylex.create({
   drawer: { inlineSize: "min(280px,90vw)" },
   body: {
     maxInlineSize: "80rem",
+    marginInline: "auto",
     padding: {
       default: `calc(${tokens["--spacing"]} * 8)`,
       "@media (max-width: 720px)": `calc(${tokens["--spacing"]} * 4)`,
     },
     overflowWrap: "anywhere",
   },
-  name: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-    maxInlineSize: "30vw",
+  narrow: {
+    maxInlineSize: "48rem",
   },
   empty: {
     color: tokens["--muted-foreground"],
