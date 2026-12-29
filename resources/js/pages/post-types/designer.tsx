@@ -425,11 +425,19 @@ export function PostTypeDesigner({
   return (
     <UnsavedChanges dirty={dirty}>
       <Workspace title={postType ? `Edit ${postType.label}` : "New post type"}>
-        <Box>
+        <Box render={<div {...stylex.props(styles.bar)} />}>
           <Button render={<Link href={base} />} variant="ghost" size="sm">
             <ArrowLeftIcon size={16} aria-hidden />
             All post types
           </Button>
+          {postType?.activeId && (
+            <Button
+              render={<Link href={`/dashboard/content/${postType.id}`} />}
+              variant="outline"
+            >
+              Open workspace
+            </Button>
+          )}
         </Box>
         {chooser}
         <Form
@@ -584,14 +592,6 @@ export function PostTypeDesigner({
             migrationPreview={migrationPreview}
             dirty={dirty}
           />
-        )}
-        {postType?.activeId && (
-          <Button
-            render={<Link href={`/dashboard/content/${postType.id}`} />}
-            variant="outline"
-          >
-            Open workspace
-          </Button>
         )}
       </Workspace>
     </UnsavedChanges>
@@ -918,16 +918,10 @@ export function ActivationForm({
             value={postType.candidateId}
           />
           <input type="hidden" name="activeId" value={postType.activeId} />
-          <Heading render={<h2>Activate saved definition</h2>} />
-          <Text>
-            {canActivate
-              ? "Activation changes the form used for draft edits. It does not publish content. Save your changes before activating."
-              : "Your role can draft schema changes, but activation requires separate permission."}
-          </Text>
           {migrationPreview?.hasPendingChanges && (
             <Box render={<section {...stylex.props(styles.panel)} />}>
               <Stack>
-                <Heading render={<h3>Migration preview</h3>} />
+                <Heading render={<h2>Migration preview</h2>} />
                 <Text tone="muted" size="small">
                   Affected entries: {migrationPreview.affectedEntries} ·{" "}
                   {migrationPreview.compatible
@@ -949,18 +943,39 @@ export function ActivationForm({
               </Stack>
             </Box>
           )}
-          <Button
-            type="submit"
-            disabled={
-              !canActivate ||
-              processing ||
-              dirty ||
-              postType.candidateId === postType.activeId ||
-              migrationPreview?.compatible === false
+          <Box
+            render={
+              <section {...stylex.props(styles.bar, styles.activation)} />
             }
           >
-            Activate definition
-          </Button>
+            <Box>
+              <Text variant="label">
+                {postType.candidateId === postType.activeId
+                  ? "Current definition is active"
+                  : "Activate saved definition"}
+              </Text>
+              <Text tone="muted" size="small">
+                {!canActivate
+                  ? "Ask someone with activation permission to activate this definition."
+                  : dirty
+                    ? "Save changes before activating."
+                    : "Activation updates the entry form without publishing content."}
+              </Text>
+            </Box>
+            <Button
+              type="submit"
+              variant="outline"
+              disabled={
+                !canActivate ||
+                processing ||
+                dirty ||
+                postType.candidateId === postType.activeId ||
+                migrationPreview?.compatible === false
+              }
+            >
+              {processing ? "Activating…" : "Activate definition"}
+            </Button>
+          </Box>
         </Stack>
       )}
     </Form>
@@ -1570,6 +1585,11 @@ const styles = stylex.create({
   },
   desktop: {
     display: { default: "none", "@media (min-width: 1152px)": "block" },
+  },
+  activation: {
+    paddingInline: "1.25rem",
+    paddingBlock: "0.5rem",
+    rowGap: "0.75rem",
   },
   saveBar: {
     position: "sticky",
