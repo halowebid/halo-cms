@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/halowebid/halo-cms/actions/entries"
 	"github.com/halowebid/halo-cms/models"
 	"github.com/halowebid/halo-cms/tests"
 	"go.laravel.com/laraveltest"
@@ -46,14 +47,20 @@ func TestPostTypeStarters(t *testing.T) {
 		if starter.Name == "" || starter.Description == "" || starter.Definition.Kind != "collection" {
 			t.Fatalf("invalid starter: %+v", starter)
 		}
-		var related bool
+		var related, rich bool
 		for _, field := range starter.Definition.Fields {
+			if field.Kind == "richtext" && field.Constraints != nil && field.Constraints.EditorPreset == "article" {
+				rich = true
+			}
 			if field.ID != "" {
 				t.Fatal("starter field contains a persisted ID")
 			}
 			if field.Kind == "relation" && !field.Required && field.Constraints != nil && field.Constraints.TargetTypeKey == starter.Definition.Key && field.Constraints.Cardinality == "many" && field.Constraints.InverseCardinality == "many" && field.Constraints.InverseKey != "" {
 				related = true
 			}
+		}
+		if !rich {
+			t.Fatalf("starter %s has no rich text editor", starter.Key)
 		}
 		if !related {
 			t.Fatalf("starter %s has no optional self-relation", starter.Key)
@@ -149,7 +156,11 @@ func TestPostTypeStarters(t *testing.T) {
 	entry := url.Values{"schemaRevision": {savedFAQ.CandidateID}, "operationId": {"createFAQExample00001"}, "changesJson": {`{"` + savedFAQ.Fields[0].ID + `":42}`}, "clearJson": {"[]"}}
 	client.From(workspace+"/create").Post(workspace, entry).AssertInvalid("form")
 	client.AssertDatabaseCount("documents", 0)
-	entry.Set("changesJson", `{"`+savedFAQ.Fields[0].ID+`":"What is Halo?","`+savedFAQ.Fields[1].ID+`":"A CMS."}`)
+	changes, err := json.Marshal(map[string]interface{}{savedFAQ.Fields[0].ID: "What is Halo?", savedFAQ.Fields[1].ID: starterArticle("A CMS.")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry.Set("changesJson", string(changes))
 	client.Post(workspace, entry).AssertValid().AssertInertia("entries/edit").AssertProp("entry.values."+savedFAQ.Fields[0].ID, "What is Halo?")
 	client.Get(workspace+"?search=Halo").AssertOK().AssertProp("entries.0.title", "What is Halo?")
 	client.AssertDatabaseCount("documents", 1)
@@ -163,7 +174,11 @@ func TestPostTypeStarters(t *testing.T) {
 	path := workspace + "/" + draft.ID
 	entry.Set("expectedDraft", draft.DraftID)
 	entry.Set("operationId", "updateFAQExample00001")
-	entry.Set("changesJson", `{"`+savedFAQ.Fields[1].ID+`":"A publishing system."}`)
+	changes, err = json.Marshal(map[string]entries.LexicalDocument{savedFAQ.Fields[1].ID: starterArticle("A publishing system.")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry.Set("changesJson", string(changes))
 	client.Patch(path, entry).AssertValid()
 
 	updatedFields, err := json.Marshal(append(savedFAQ.Fields, models.Field{Key: "source", Label: "Source", Kind: "text"}))
@@ -187,7 +202,7 @@ func TestPostTypeStarters(t *testing.T) {
 	reopened.Get(path+"/edit").AssertOK().AssertProp("entry.id", draft.ID).
 		AssertProp("postType.fields."+fmt.Sprint(len(savedFAQ.Fields))+".label", "Source").
 		AssertProp("entry.values."+savedFAQ.Fields[0].ID, "What is Halo?").
-		AssertProp("entry.values."+savedFAQ.Fields[1].ID, "A publishing system.")
+		AssertProp("entry.values."+savedFAQ.Fields[1].ID+".root.children.0.children.0.text", "A publishing system.")
 	reopened.AssertDatabaseCount("content_revisions", 2)
 }
 
@@ -205,6 +220,10 @@ func TestPostTypeStarterAccess(t *testing.T) {
 	member := client.NewBrowser()
 	member.Post("/auth/login", url.Values{"email": {"member@example.com"}, "password": {password}}).AssertRedirect("/dashboard")
 	member.Get(postTypesPath + "/create").AssertStatus(403)
+}
+
+func starterArticle(text string) entries.LexicalDocument {
+	return entries.LexicalDocument{Root: entries.LexicalNode{Type: "root", Children: []entries.LexicalNode{{Type: "paragraph", Children: []entries.LexicalNode{{Type: "text", Text: text}}}}}}
 }
 
 func TestShopProductReviewAndEventStarters(t *testing.T) {
@@ -256,7 +275,7 @@ func TestShopProductReviewAndEventStarters(t *testing.T) {
 	blog, bIDs := saveAndActivate(starterByKey["blog_post"])
 	bBase := "/dashboard/content/" + blog.ID
 	badRelation, err := json.Marshal(map[string]interface{}{
-		bIDs["title"]: "First post", bIDs["body"]: "Body", bIDs["related_posts"]: []string{"missing"},
+		bIDs["title"]: "First post", bIDs["body"]: starterArticle("Body"), bIDs["related_posts"]: []string{"missing"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -270,7 +289,7 @@ func TestShopProductReviewAndEventStarters(t *testing.T) {
 	pBase := "/dashboard/content/" + product.ID
 	for _, amount := range []string{"-10.00", "1.001", "1e2", "1E-2", "1,299.00"} {
 		badPrice, _ := json.Marshal(map[string]any{
-			pIDs["name"]: "Lamp", pIDs["description"]: "Warm desk lamp",
+			pIDs["name"]: "Lamp", pIDs["description"]: starterArticle("Warm desk lamp"),
 			pIDs["price"]: map[string]string{"amount": amount, "currency": "USD"},
 		})
 		client.From(pBase+"/create").Post(pBase, url.Values{
@@ -279,7 +298,7 @@ func TestShopProductReviewAndEventStarters(t *testing.T) {
 	}
 	client.AssertDatabaseCount("content_revisions", 0)
 	goodProduct, _ := json.Marshal(map[string]any{
-		pIDs["name"]: "Lamp", pIDs["description"]: "Warm desk lamp",
+		pIDs["name"]: "Lamp", pIDs["description"]: starterArticle("Warm desk lamp"),
 		pIDs["price"]: map[string]string{"amount": "49.95", "currency": "USD"},
 		pIDs["sku"]:   "00421",
 	})
@@ -295,7 +314,7 @@ func TestShopProductReviewAndEventStarters(t *testing.T) {
 	for _, rating := range []int{0, 6} {
 		badRating, _ := json.Marshal(map[string]any{
 			rIDs["title"]: "Outside range", rIDs["reviewed_item_name"]: "Lamp",
-			rIDs["reviewer_display_name"]: "Alex", rIDs["rating"]: rating, rIDs["review_text"]: "Bright.",
+			rIDs["reviewer_display_name"]: "Alex", rIDs["rating"]: rating, rIDs["review_text"]: starterArticle("Bright."),
 		})
 		client.From(rBase+"/create").Post(rBase, url.Values{
 			"schemaRevision": {review.CandidateID}, "operationId": {"badReviewRating000001"}, "changesJson": {string(badRating)}, "clearJson": {"[]"},
@@ -304,7 +323,7 @@ func TestShopProductReviewAndEventStarters(t *testing.T) {
 	client.AssertDatabaseCount("content_revisions", 1)
 	goodReview, _ := json.Marshal(map[string]any{
 		rIDs["title"]: "Solid lamp", rIDs["reviewed_item_name"]: "Lamp",
-		rIDs["reviewer_display_name"]: "Alex", rIDs["rating"]: 5, rIDs["review_text"]: "Bright and quiet.",
+		rIDs["reviewer_display_name"]: "Alex", rIDs["rating"]: 5, rIDs["review_text"]: starterArticle("Bright and quiet."),
 		rIDs["reviewed_item_url"]: "https://example.com/lamp",
 	})
 	client.Post(rBase, url.Values{
@@ -344,7 +363,7 @@ func TestShopProductReviewAndEventStarters(t *testing.T) {
 		AssertProp("entry.values."+eIDs["starts_at"]+".timezone", "America/New_York").
 		AssertProp("entry.values."+eIDs["ends_at"]+".value", "2026-08-15T20:30")
 
-	firstPost, err := json.Marshal(map[string]interface{}{bIDs["title"]: "First", bIDs["body"]: "Body"})
+	firstPost, err := json.Marshal(map[string]interface{}{bIDs["title"]: "First", bIDs["body"]: starterArticle("Body")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +374,7 @@ func TestShopProductReviewAndEventStarters(t *testing.T) {
 		props.Where("entry", func(value models.Entry) bool { first = value; return value.ID != "" }).Etc()
 	})
 	secondPost, err := json.Marshal(map[string]interface{}{
-		bIDs["title"]: "Second", bIDs["body"]: "Body", bIDs["related_posts"]: []string{first.ID},
+		bIDs["title"]: "Second", bIDs["body"]: starterArticle("Body"), bIDs["related_posts"]: []string{first.ID},
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -27,7 +27,7 @@ func Starters() ([]Starter, error) {
 		{Key: "blog_post", Name: "Blog post", Description: "Write posts with a title, body, and optional summary.", Companions: []Companion{{Key: "tags", Label: "Tag", Plural: "Tags"}, {Key: "categories", Label: "Category", Plural: "Categories"}}, Definition: models.PostType{
 			Label: "Blog post", Plural: "Blog posts", Key: "blog_posts", Kind: "collection", Fields: []models.Field{
 				{Key: "title", Label: "Title", Kind: "text", Required: true},
-				{Key: "body", Label: "Body", Kind: "textarea", Required: true},
+				{Key: "body", Label: "Body", Kind: "richtext", Constraints: &models.Constraints{EditorPreset: "article"}, Required: true},
 				{Key: "summary", Label: "Summary", Kind: "textarea", Help: "Add a short introduction for listings.", Constraints: &models.Constraints{MaxLength: intPtr(500)}},
 				{Key: "published_at", Label: "Publication date", Kind: "datetime", Help: "Record when the post was published."},
 				{Key: "tags", Label: "Tags", Kind: "relation", Constraints: &models.Constraints{TargetTypeKey: "tags", Cardinality: "many", InverseKey: "blog_posts", InverseCardinality: "many"}},
@@ -38,7 +38,7 @@ func Starters() ([]Starter, error) {
 		{Key: "shop_product", Name: "Shop product", Description: "Catalog items with an exact nonnegative price and optional SKU.", Companions: []Companion{{Key: "product_categories", Label: "Product category", Plural: "Product categories"}}, Definition: models.PostType{
 			Label: "Shop product", Plural: "Shop products", Key: "shop_products", Kind: "collection", Fields: []models.Field{
 				{Key: "name", Label: "Product name", Kind: "text", Required: true},
-				{Key: "description", Label: "Description", Kind: "textarea", Required: true},
+				{Key: "description", Label: "Description", Kind: "richtext", Constraints: &models.Constraints{EditorPreset: "article"}, Required: true},
 				{Key: "price", Label: "Price", Kind: "money", Required: true, Constraints: &models.Constraints{MinDecimal: "0", Scale: intPtr(2)}},
 				{Key: "sku", Label: "SKU", Kind: "text", Help: "Stored as text to keep leading zeros.", Constraints: &models.Constraints{MaxLength: intPtr(100)}},
 				{Key: "product_url", Label: "Product URL", Kind: "url", Help: "Link to more product details.", Constraints: &models.Constraints{AllowedSchemes: []string{"https"}}},
@@ -52,7 +52,7 @@ func Starters() ([]Starter, error) {
 				{Key: "reviewed_item_name", Label: "Reviewed item name", Kind: "text", Required: true},
 				{Key: "reviewer_display_name", Label: "Reviewer display name", Kind: "text", Required: true},
 				{Key: "rating", Label: "Rating", Kind: "integer", Required: true, Constraints: &models.Constraints{Min: int64Ptr(1), Max: int64Ptr(5), Step: int64Ptr(1)}},
-				{Key: "review_text", Label: "Review text", Kind: "textarea", Required: true},
+				{Key: "review_text", Label: "Review text", Kind: "richtext", Constraints: &models.Constraints{EditorPreset: "article"}, Required: true},
 				{Key: "reviewed_item_url", Label: "Reviewed item URL", Kind: "url", Help: "Link to the reviewed item."},
 				{Key: "reviewed_at", Label: "Review date", Kind: "date", Help: "Record the date of the review."},
 				{Key: "review_categories", Label: "Review categories", Kind: "relation", Constraints: &models.Constraints{TargetTypeKey: "review_categories", Cardinality: "many", InverseKey: "reviews", InverseCardinality: "many"}},
@@ -62,7 +62,7 @@ func Starters() ([]Starter, error) {
 		{Key: "faq", Name: "FAQ", Description: "Answer common questions.", Companions: []Companion{{Key: "faq_categories", Label: "FAQ category", Plural: "FAQ categories"}}, Definition: models.PostType{
 			Label: "FAQ", Plural: "FAQs", Key: "faqs", Kind: "collection", Fields: []models.Field{
 				{Key: "question", Label: "Question", Kind: "text", Required: true},
-				{Key: "answer", Label: "Answer", Kind: "textarea", Required: true},
+				{Key: "answer", Label: "Answer", Kind: "richtext", Constraints: &models.Constraints{EditorPreset: "article"}, Required: true},
 				{Key: "reference_url", Label: "Reference URL", Kind: "url", Help: "Link to a source with more details.", Constraints: &models.Constraints{AllowedSchemes: []string{"https"}}},
 				{Key: "faq_categories", Label: "FAQ categories", Kind: "relation", Constraints: &models.Constraints{TargetTypeKey: "faq_categories", Cardinality: "many", InverseKey: "faqs", InverseCardinality: "many"}},
 				{Key: "related_questions", Label: "Related questions", Kind: "relation", Help: "Select other questions that may help.", Constraints: &models.Constraints{TargetTypeKey: "faqs", Cardinality: "many", InverseKey: "linked_from", InverseCardinality: "many"}},
@@ -73,7 +73,7 @@ func Starters() ([]Starter, error) {
 				{Key: "name", Label: "Event name", Kind: "text", Required: true},
 				{Key: "starts_at", Label: "Start date and time", Kind: "datetime", Required: true},
 				{Key: "venue_name", Label: "Venue name", Kind: "text", Required: true},
-				{Key: "description", Label: "Description", Kind: "textarea"},
+				{Key: "description", Label: "Description", Kind: "richtext", Constraints: &models.Constraints{EditorPreset: "article"}},
 				{Key: "ends_at", Label: "End date and time", Kind: "datetime", Constraints: &models.Constraints{NotBeforeField: "starts_at"}},
 				{Key: "event_url", Label: "Event URL", Kind: "url", Help: "Link to event details or registration."},
 				{Key: "capacity", Label: "Capacity", Kind: "integer", Help: "Enter the maximum number of attendees.", Constraints: &models.Constraints{Min: int64Ptr(0), Step: int64Ptr(1)}},
