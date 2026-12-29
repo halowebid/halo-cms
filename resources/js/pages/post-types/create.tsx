@@ -1,6 +1,7 @@
 import type { MouseEvent } from "react"
 
 import { Link } from "@inertiajs/react"
+import * as stylex from "@stylexjs/stylex"
 import { useRef, useState } from "react"
 
 import type { PostType, RoleSummary, TypeOption } from "@/types/content"
@@ -110,27 +111,26 @@ export function CreatePostType({
   const chooser = (
     <Box render={<section aria-labelledby="starter-heading" />}>
       <Stack>
-        <Heading
-          render={<h2 id="starter-heading">Choose a starting point</h2>}
-        />
-        <Text tone="muted">
-          Preview a starter or begin with a blank definition. Nothing is saved
-          until you save the definition.
-        </Text>
-        <Button variant="outline" onClick={startBlank}>
-          Start blank
-        </Button>
-        {starters.map((starter) => (
-          <Button
-            id={`preview-starter-${starter.key}`}
-            key={starter.key}
-            variant="outline"
-            value={starter.key}
-            onClick={showPreview}
-          >
-            Preview {starter.name}
+        <Box render={<div {...stylex.props(styles.options)} />}>
+          <Text id="starter-heading">Templates</Text>
+          <Button size="sm" variant="outline" onClick={startBlank}>
+            Start blank
           </Button>
-        ))}
+          {starters.map((starter) => (
+            <Button
+              id={`preview-starter-${starter.key}`}
+              key={starter.key}
+              size="sm"
+              aria-label={`Preview ${starter.name}`}
+              aria-pressed={preview?.key === starter.key}
+              variant={preview?.key === starter.key ? "default" : "outline"}
+              value={starter.key}
+              onClick={showPreview}
+            >
+              {starter.name}
+            </Button>
+          ))}
+        </Box>
         {preview && (
           <Box render={<section aria-labelledby="starter-preview-heading" />}>
             <Stack>
@@ -158,8 +158,15 @@ export function CreatePostType({
             </Stack>
           </Box>
         )}
-        <SchemaImportPanel />
-        <ACFImportPanel report={importReport} />
+        <details open={Boolean(importReport)}>
+          <summary {...stylex.props(styles.summary)}>
+            Import JSON from Halo CMS or ACF
+          </summary>
+          <Box render={<div {...stylex.props(styles.imports)} />}>
+            <SchemaImportPanel />
+            <ACFImportPanel report={importReport} />
+          </Box>
+        </details>
       </Stack>
     </Box>
   )
@@ -182,5 +189,21 @@ export function CreatePostType({
     />
   )
 }
+
+const styles = stylex.create({
+  options: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: "0.5rem",
+  },
+  summary: { cursor: "pointer", fontSize: "0.875rem", lineHeight: "1.75rem" },
+  imports: {
+    display: "grid",
+    gap: "1rem",
+    marginBlockStart: "1rem",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 23rem), 1fr))",
+  },
+})
 
 export { CreatePostType as default }

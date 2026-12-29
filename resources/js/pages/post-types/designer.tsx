@@ -2,6 +2,7 @@ import type { ChangeEvent, ReactNode } from "react"
 
 import { Form, Link, usePage } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
+import { PlusIcon, ArrowLeftIcon } from "lucide-react"
 import { nanoid } from "nanoid"
 import { useRef, useState } from "react"
 
@@ -37,7 +38,7 @@ import { Text } from "@/components/ui/text"
 import { UnsavedChanges } from "@/components/unsaved-changes"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { Workspace } from "@/layouts/workspace"
-import { fieldKinds } from "@/lib/field-kinds"
+import { fieldKindLabel, fieldKinds } from "@/lib/field-kinds"
 import { tokens } from "@/styles/tokens.stylex"
 
 import { FieldConstraintSettings } from "./field-constraints"
@@ -63,8 +64,90 @@ function suggestPlural(label: string) {
 }
 
 interface DesignerField {
+  initiallyOpen: boolean
   localId: string
   field: Field
+}
+
+export function useDesignerFields(
+  initial: PostType | undefined,
+  markDirty: () => void,
+) {
+  const [fields, setFields] = useState<DesignerField[]>(() =>
+    (
+      initial?.fields ?? [
+        { id: "", key: "title", label: "Title", kind: "text", required: false },
+      ]
+    ).map((field, index) => ({
+      initiallyOpen: index === 0 || !field.label,
+      localId: field.id || `initial-${index}`,
+      field,
+    })),
+  )
+
+  const [announcement, setAnnouncement] = useState("")
+
+  const addField = useEventCallback(() => {
+    markDirty()
+    const localId = nanoid()
+    setFields([
+      ...fields,
+      {
+        initiallyOpen: true,
+        localId,
+        field: { id: "", key: "", label: "", kind: "text", required: false },
+      },
+    ])
+    requestAnimationFrame(() =>
+      document.getElementById(`field-label-${localId}`)?.focus(),
+    )
+  })
+
+  const updateField = useEventCallback((id: string, change: Partial<Field>) => {
+    markDirty()
+    setFields(
+      fields.map((item) =>
+        item.localId === id
+          ? { ...item, field: { ...item.field, ...change } }
+          : item,
+      ),
+    )
+  })
+
+  const removeField = useEventCallback((id: string) => {
+    markDirty()
+    const index = fields.findIndex((item) => item.localId === id)
+    const remaining = fields.filter((item) => item.localId !== id)
+    setFields(remaining)
+    setAnnouncement(`${fields[index].field.label || "Field"} removed.`)
+    const next = remaining[index] ?? remaining[index - 1]
+    requestAnimationFrame(() =>
+      document
+        .getElementById(next ? `summary-${next.localId}` : "add-field")
+        ?.focus(),
+    )
+  })
+
+  const moveField = useEventCallback((id: string, direction: number) => {
+    const next = [...fields]
+    const index = next.findIndex((item) => item.localId === id)
+    const target = index + direction
+
+    if (index < 0 || target < 0 || target >= next.length) return
+    const item = next[index]
+    next.splice(index, 1)
+    next.splice(target, 0, item)
+    markDirty()
+    setFields(next)
+    setAnnouncement(
+      `${item.field.label || "Field"} moved to position ${target + 1}.`,
+    )
+    requestAnimationFrame(() =>
+      document.getElementById(`field-label-${id}`)?.focus(),
+    )
+  })
+
+  return { fields, announcement, addField, updateField, removeField, moveField }
 }
 
 export function PostTypeDesigner({
@@ -95,17 +178,6 @@ export function PostTypeDesigner({
   )
 
   const hasActiveType = Boolean(activePostType)
-
-  const [fields, setFields] = useState<DesignerField[]>(() =>
-    (
-      initial?.fields ?? [
-        { id: "", key: "title", label: "Title", kind: "text", required: false },
-      ]
-    ).map((field, index) => ({
-      localId: field.id || `initial-${index}`,
-      field,
-    })),
-  )
 
   const [label, setLabel] = useState(initial?.label ?? "")
   const [plural, setPlural] = useState(initial?.plural ?? "")
@@ -144,7 +216,16 @@ export function PostTypeDesigner({
 
   const markDirty = useEventCallback(() => setDirty(true))
   const saved = useEventCallback(() => setDirty(false))
-  const [announcement, setAnnouncement] = useState("")
+
+  const {
+    fields,
+    announcement,
+    addField,
+    updateField,
+    removeField,
+    moveField,
+  } = useDesignerFields(initial, markDirty)
+
   const base = "/dashboard/post-types"
 
   const changeLabel = useEventCallback(
@@ -191,58 +272,15 @@ export function PostTypeDesigner({
     },
   )
 
-  const addField = useEventCallback(() => {
-    setDirty(true)
-    setFields([
-      ...fields,
-      {
-        localId: nanoid(),
-        field: { id: "", key: "", label: "", kind: "text", required: false },
-      },
-    ])
-  })
-
-  const updateField = useEventCallback((id: string, change: Partial<Field>) => {
-    setDirty(true)
-    setFields(
-      fields.map((item) =>
-        item.localId === id
-          ? { ...item, field: { ...item.field, ...change } }
-          : item,
-      ),
-    )
-  })
-
-  const removeField = useEventCallback((id: string) => {
-    setDirty(true)
-    setFields(fields.filter((item) => item.localId !== id))
-  })
-
-  const moveField = useEventCallback((id: string, direction: number) => {
-    const next = [...fields]
-    const index = next.findIndex((item) => item.localId === id)
-    const target = index + direction
-
-    if (index < 0 || target < 0 || target >= next.length) return
-    const item = next[index]
-    next.splice(index, 1)
-    next.splice(target, 0, item)
-    setDirty(true)
-    setFields(next)
-    setAnnouncement(
-      `${item.field.label || "Field"} moved to position ${target + 1}.`,
-    )
-    requestAnimationFrame(() =>
-      document.getElementById(`field-label-${id}`)?.focus(),
-    )
-  })
-
   return (
     <UnsavedChanges dirty={dirty}>
       <Workspace title={postType ? `Edit ${postType.label}` : "New post type"}>
-        <Button render={<Link href={base} />} variant="outline">
-          All post types
-        </Button>
+        <Box>
+          <Button render={<Link href={base} />} variant="ghost" size="sm">
+            <ArrowLeftIcon size={16} aria-hidden />
+            All post types
+          </Button>
+        </Box>
         {chooser}
         <Form
           onChange={markDirty}
@@ -301,14 +339,26 @@ export function PostTypeDesigner({
                 name="activeId"
                 value={postType?.activeId ?? ""}
               />
-              <Box render={<section {...stylex.props(styles.panel)} />}>
+              <Box render={<div {...stylex.props(styles.workbench)} />}>
                 <Stack>
-                  <Heading render={<h2>2. Build your entry form</h2>} />
-                  <Text tone="muted">
-                    Add fields in the order editors should see them. Edit a
-                    field key to stop automatic suggestions.
-                  </Text>
-                  <Box aria-live="polite">{announcement}</Box>
+                  <Box render={<div {...stylex.props(styles.bar)} />}>
+                    <Heading render={<h2>Fields ({fields.length})</h2>} />
+                    <Button id="add-field" variant="outline" onClick={addField}>
+                      <PlusIcon size={16} aria-hidden />
+                      Add field
+                    </Button>
+                  </Box>
+                  <Box
+                    aria-live="polite"
+                    render={<div {...stylex.props(styles.status)} />}
+                  >
+                    {announcement}
+                  </Box>
+                  {fields.length === 0 && (
+                    <Text tone="muted">
+                      Add a field to start building your form.
+                    </Text>
+                  )}
                   {fields.map((item, index) => (
                     <DesignerFieldRow
                       key={item.localId}
@@ -325,24 +375,24 @@ export function PostTypeDesigner({
                       onRemove={removeField}
                     />
                   ))}
-                  <Button variant="outline" onClick={addField}>
-                    Add field
-                  </Button>
                 </Stack>
+                <Box render={<div {...stylex.props(styles.preview)} />}>
+                  <DesignerPreviewPanel
+                    typeKey={key}
+                    fields={fields}
+                    roles={roles}
+                  />
+                </Box>
               </Box>
-              <DesignerPreviewPanel
-                typeKey={key}
-                fields={fields}
-                roles={roles}
-              />
-              <Text tone="muted">
-                Saving stores a definition. Activate the saved definition
-                separately to use it for draft edits. Neither step publishes
-                content.
-              </Text>
-              <Button type="submit" disabled={processing}>
-                Save definition
-              </Button>
+              <Box render={<div {...stylex.props(styles.bar)} />}>
+                <Text tone="muted" size="small">
+                  Save first, then activate for draft edits. Neither step
+                  publishes content.
+                </Text>
+                <Button type="submit" disabled={processing}>
+                  {processing ? "Saving…" : "Save definition"}
+                </Button>
+              </Box>
             </Stack>
           )}
         </Form>
@@ -433,75 +483,82 @@ export function DesignerIdentityPanel({
   return (
     <Box render={<section {...stylex.props(styles.panel)} />}>
       <Stack>
-        <Heading render={<h2>1. Name your post type</h2>} />
-        <Text tone="muted">
-          For example, use “Article” for a collection of articles. The key is
-          used to identify this type.
-        </Text>
-        <InstallationField
-          label="Singular name"
-          name="label"
-          value={label}
-          onChange={onChangeLabel}
-          required
-        />
-        <InstallationField
-          label="Plural label"
-          name="plural"
-          value={plural}
-          onChange={onChangePlural}
-          required
-        />
-        <InstallationField
-          label="Key"
-          name="key"
-          value={typeKey}
-          onChange={onChangeKey}
-          disabled={isEditing}
-          required
-        />
-        <Stack>
-          <Label htmlFor="type-kind">Type</Label>
-          <Select
-            value={kind}
-            onValueChange={onChangeKind}
-            disabled={isEditing}
-          >
-            <SelectTrigger id="type-kind">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectPopup>
-              <SelectItem value="collection">Collection</SelectItem>
-              <SelectItem value="singleton">Singleton</SelectItem>
-            </SelectPopup>
-          </Select>
-        </Stack>
-        <Text tone="muted">
-          Collection: many entries. Singleton: one entry. The key and type
-          cannot change after the first save.
-        </Text>
-        <Stack>
-          <Label htmlFor="type-locales">Enabled locales (optional)</Label>
-          <Input
-            id="type-locales"
-            value={localesInput}
-            placeholder="en, fr (leave blank for single-language)"
-            disabled={hasActiveType && !activeHasLocales}
-            onChange={onChangeLocales}
+        <Heading render={<h2>Post type details</h2>} />
+        <Box render={<div {...stylex.props(styles.inputs)} />}>
+          <InstallationField
+            label="Singular name"
+            name="label"
+            value={label}
+            onChange={onChangeLabel}
+            required
           />
-        </Stack>
-        {hasLocales && (
+          <InstallationField
+            label="Plural label"
+            name="plural"
+            value={plural}
+            onChange={onChangePlural}
+            required
+          />
+          <InstallationField
+            label="Key"
+            name="key"
+            value={typeKey}
+            onChange={onChangeKey}
+            disabled={isEditing}
+            required
+          />
           <Stack>
-            <Label htmlFor="type-default-locale">Default locale</Label>
-            <Input
-              id="type-default-locale"
-              value={defaultLocale}
-              placeholder={firstLocale}
-              disabled={hasActiveType}
-              onChange={onChangeDefaultLocale}
-            />
+            <Label htmlFor="type-kind">Type</Label>
+            <Select
+              value={kind}
+              onValueChange={onChangeKind}
+              disabled={isEditing}
+            >
+              <SelectTrigger id="type-kind">
+                <SelectValue>
+                  {kind === "collection" ? "Collection" : "Singleton"}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value="collection">Collection</SelectItem>
+                <SelectItem value="singleton">Singleton</SelectItem>
+              </SelectPopup>
+            </Select>
           </Stack>
-        )}
+        </Box>
+        <Text tone="muted" size="small">
+          A collection holds many entries. A singleton holds one. Key and type
+          lock after the first save.
+        </Text>
+        <details open={activeHasLocales || Boolean(isEditing && hasLocales)}>
+          <summary {...stylex.props(styles.summary)}>
+            Languages {hasLocales ? `(${localesInput})` : "(optional)"}
+          </summary>
+          <Box render={<div {...stylex.props(styles.inputs, styles.inset)} />}>
+            <Stack>
+              <Label htmlFor="type-locales">Enabled locales (optional)</Label>
+              <Input
+                id="type-locales"
+                value={localesInput}
+                placeholder="en, fr (leave blank for single-language)"
+                disabled={hasActiveType && !activeHasLocales}
+                onChange={onChangeLocales}
+              />
+            </Stack>
+            {hasLocales && (
+              <Stack>
+                <Label htmlFor="type-default-locale">Default locale</Label>
+                <Input
+                  id="type-default-locale"
+                  value={defaultLocale}
+                  placeholder={firstLocale}
+                  disabled={hasActiveType}
+                  onChange={onChangeDefaultLocale}
+                />
+              </Stack>
+            )}
+          </Box>
+        </details>
       </Stack>
     </Box>
   )
@@ -538,10 +595,9 @@ export function DesignerPreviewPanel({
   return (
     <Box render={<section {...stylex.props(styles.panel)} />}>
       <Stack>
-        <Heading render={<h2>3. Preview the form</h2>} />
+        <Heading render={<h2>Live preview</h2>} />
         <Text tone="muted">
-          This is how your fields will appear to editors. Preview uses synthetic
-          fields only and never exposes private entries.
+          Editors see these fields in this order. No entry data is shown.
         </Text>
         {roles && roles.length > 0 && (
           <Stack>
@@ -572,7 +628,7 @@ export function DesignerPreviewPanel({
         {roleCanAccessType && visibleFields.length === 0 && (
           <Text tone="muted">
             {fields.length === 0
-              ? "Add a field above to see a preview."
+              ? "Add a field to see a preview."
               : "All fields are hidden for this role."}
           </Text>
         )}
@@ -759,111 +815,165 @@ export function DesignerFieldRow({
         />
       }
     >
-      <Stack>
-        <Heading
-          render={
-            <h3>
-              {index + 1}. {field.label || "Untitled field"}
-            </h3>
-          }
-        />
-        <Stack>
-          <Label htmlFor={`field-label-${localId}`}>Field label</Label>
-          <Input
-            id={`field-label-${localId}`}
-            value={field.label}
-            onChange={changeLabel}
-          />
-        </Stack>
-        <Stack>
-          <Label htmlFor={`field-key-${localId}`}>Field key</Label>
-          <Input
-            id={`field-key-${localId}`}
-            value={field.key}
-            disabled={locked}
-            onChange={changeKey}
-          />
-        </Stack>
-        <FieldKindSelect
-          id={`field-kind-${localId}`}
-          label="Field type"
-          value={field.kind}
-          options={fieldKinds}
-          disabled={locked}
-          onChange={changeKind}
-        />
-        <HStack>
-          <Checkbox
-            id={`required-${localId}`}
-            checked={field.required}
-            disabled={requiredLocked}
-            onCheckedChange={changeRequired}
-          />
-          <Label htmlFor={`required-${localId}`}>Required</Label>
-        </HStack>
-        {hasLocales && (
-          <HStack>
-            <Checkbox
-              id={`localized-${localId}`}
-              checked={Boolean(field.localized)}
-              disabled={locked}
-              onCheckedChange={changeLocalized}
-            />
-            <Label htmlFor={`localized-${localId}`}>
-              Translate per locale (unchecked shares one value across locales)
-            </Label>
-          </HStack>
-        )}
-        <FieldConstraintSettings
-          localId={localId}
-          field={field}
-          allFields={allFields}
-          availableTypes={availableTypes}
-          activeField={activeField}
-          uniqueLocked={uniqueLocked}
-          onUpdate={patchField}
-        />
-        {locked && (
-          <Text tone="muted" size="small">
-            Active field. Key and type cannot change after activation.
-          </Text>
-        )}
-        {!locked && hasActiveType && (
-          <Text tone="muted" size="small">
-            New fields on an active post type start optional.
-          </Text>
-        )}
-        <Box render={<div {...stylex.props(styles.fieldActions)} />}>
-          <Button
-            id={`move-${localId}--1`}
-            disabled={index === 0}
-            onClick={moveUp}
-            variant="outline"
-          >
-            Move up
-          </Button>
-          <Button
-            id={`move-${localId}-1`}
-            disabled={index === count - 1}
-            onClick={moveDown}
-            variant="outline"
-          >
-            Move down
-          </Button>
-          <Button
-            disabled={locked}
-            onClick={remove}
-            variant="destructive-outline"
-          >
-            Remove
-          </Button>
+      <details open={item.initiallyOpen}>
+        <summary id={`summary-${localId}`} {...stylex.props(styles.summary)}>
+          <strong>{field.label || "Untitled field"}</strong> ·{" "}
+          {fieldKindLabel(field.kind)}
+          {field.required ? " · Required" : ""}
+        </summary>
+        <Box render={<div {...stylex.props(styles.inset)} />}>
+          <Stack>
+            <Box render={<div {...stylex.props(styles.inputs)} />}>
+              <Stack>
+                <Label htmlFor={`field-label-${localId}`}>Field label</Label>
+                <Input
+                  id={`field-label-${localId}`}
+                  value={field.label}
+                  onChange={changeLabel}
+                />
+              </Stack>
+              <Stack>
+                <Label htmlFor={`field-key-${localId}`}>Field key</Label>
+                <Input
+                  id={`field-key-${localId}`}
+                  value={field.key}
+                  disabled={locked}
+                  onChange={changeKey}
+                />
+              </Stack>
+              <FieldKindSelect
+                id={`field-kind-${localId}`}
+                label="Field type"
+                value={field.kind}
+                options={fieldKinds}
+                disabled={locked}
+                onChange={changeKind}
+              />
+            </Box>
+            <HStack>
+              <Checkbox
+                id={`required-${localId}`}
+                checked={field.required}
+                disabled={requiredLocked}
+                onCheckedChange={changeRequired}
+              />
+              <Label htmlFor={`required-${localId}`}>Required</Label>
+            </HStack>
+            {hasLocales && (
+              <HStack>
+                <Checkbox
+                  id={`localized-${localId}`}
+                  checked={Boolean(field.localized)}
+                  disabled={locked}
+                  onCheckedChange={changeLocalized}
+                />
+                <Label htmlFor={`localized-${localId}`}>
+                  Translate per locale (unchecked shares one value across
+                  locales)
+                </Label>
+              </HStack>
+            )}
+            <details>
+              <summary {...stylex.props(styles.summary)}>
+                Field settings and validation
+              </summary>
+              <Box render={<div {...stylex.props(styles.inset)} />}>
+                <FieldConstraintSettings
+                  localId={localId}
+                  field={field}
+                  allFields={allFields}
+                  availableTypes={availableTypes}
+                  activeField={activeField}
+                  uniqueLocked={uniqueLocked}
+                  onUpdate={patchField}
+                />
+              </Box>
+            </details>
+            {locked && (
+              <Text tone="muted" size="small">
+                Active field. Key and type cannot change after activation.
+              </Text>
+            )}
+            {!locked && hasActiveType && (
+              <Text tone="muted" size="small">
+                New fields on an active post type start optional.
+              </Text>
+            )}
+            <Box render={<div {...stylex.props(styles.fieldActions)} />}>
+              <Button
+                id={`move-${localId}--1`}
+                disabled={index === 0}
+                onClick={moveUp}
+                variant="outline"
+              >
+                Move up
+              </Button>
+              <Button
+                id={`move-${localId}-1`}
+                disabled={index === count - 1}
+                onClick={moveDown}
+                variant="outline"
+              >
+                Move down
+              </Button>
+              <Button
+                disabled={locked}
+                onClick={remove}
+                variant="destructive-outline"
+              >
+                Remove
+              </Button>
+            </Box>
+          </Stack>
         </Box>
-      </Stack>
+      </details>
     </Box>
   )
 }
 
 const styles = stylex.create({
+  workbench: {
+    display: "grid",
+    alignItems: "start",
+    gap: "1.5rem",
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr)",
+      "@media (min-width: 1152px)": "minmax(0, 1.65fr) minmax(0, 1fr)",
+    },
+  },
+  preview: {
+    position: { default: "static", "@media (min-width: 1152px)": "sticky" },
+    top: "5rem",
+    backgroundColor: tokens["--muted"],
+    borderRadius: tokens["--radius"],
+    overflowWrap: "anywhere",
+  },
+  bar: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "0.75rem",
+    flexWrap: "wrap",
+  },
+  status: {
+    position: "absolute",
+    clipPath: "inset(50%)",
+    inlineSize: 1,
+    blockSize: 1,
+    overflow: "hidden",
+  },
+  inputs: {
+    display: "grid",
+    gap: "1rem",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 12rem), 1fr))",
+  },
+  summary: {
+    cursor: "pointer",
+    fontSize: "0.9375rem",
+    lineHeight: "1.75rem",
+    overflowWrap: "anywhere",
+  },
+  inset: { marginBlockStart: "1rem" },
   panel: {
     borderColor: tokens["--border"],
     borderStyle: "solid",
