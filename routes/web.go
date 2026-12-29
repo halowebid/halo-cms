@@ -58,6 +58,7 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Post("/dashboard/content/{type}/{document}/discard", entries.Discard).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Get("/dashboard/content/{type}/{document}/preview", entries.Preview).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/terms", entries.SyncTerms).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/content/{type}/{document}/inverse-relations", entries.UpdateInverse).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/review", editorial.UpdateReview).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/comments", editorial.StoreComment).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Patch("/dashboard/content/{type}/{document}/comments/{comment}", editorial.ResolveComment).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))

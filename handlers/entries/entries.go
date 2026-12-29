@@ -95,6 +95,13 @@ func Index(r *web.Request) *web.Response {
 			if err != nil {
 				return failure(err)
 			}
+			if len(scope.DeniedFields) > 0 && !scope.FullAdmin {
+				inverse = []entries.InverseReference{}
+			}
+			inverseRelations, err := entries.InverseOptions(r, scope, postType.Key, entry.ID)
+			if err != nil {
+				return failure(err)
+			}
 			revisions, err := entries.ListRevisions(r, scope, id, entry.ID, query.Locale)
 			if err != nil {
 				return failure(err)
@@ -105,6 +112,7 @@ func Index(r *web.Request) *web.Response {
 				"relationOptions":   relOptions,
 				"mediaAssets":       mediaAssets,
 				"inverseReferences": inverse,
+				"inverseRelations":  inverseRelations,
 				"revisions":         revisions,
 			})
 		}
@@ -188,6 +196,13 @@ func Edit(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
+	if len(scope.DeniedFields) > 0 && !scope.FullAdmin {
+		inverse = []entries.InverseReference{}
+	}
+	inverseRelations, err := entries.InverseOptions(r, scope, postType.Key, entry.ID)
+	if err != nil {
+		return failure(err)
+	}
 	revisions, err := entries.ListRevisions(r, scope, typeID, entry.ID, query.Locale)
 	if err != nil {
 		return failure(err)
@@ -214,12 +229,61 @@ func Edit(r *web.Request) *web.Response {
 		"relationOptions":   relOptions,
 		"mediaAssets":       mediaAssets,
 		"inverseReferences": inverse,
+		"inverseRelations":  inverseRelations,
 		"revisions":         revisions,
 		"taxonomies":        entryTaxonomies,
 		"assignedTermIds":   assignedTermIDs,
 		"editorialReview":   review,
 		"editorialComments": comments,
 	})
+}
+
+type inverseInput struct {
+	SourceTypeID    string `json:"sourceTypeId"`
+	FieldID         string `json:"fieldId"`
+	SourceIDsJSON   string `json:"sourceIdsJson"`
+	ExpectedIDsJSON string `json:"expectedIdsJson"`
+}
+
+func (f *inverseInput) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.SourceTypeID, rule.Required, rule.Max(255)),
+		rule.Field(&f.FieldID, rule.Required, rule.Max(255)),
+		rule.Field(&f.SourceIDsJSON, rule.Required, rule.Max(262144)),
+		rule.Field(&f.ExpectedIDsJSON, rule.Required, rule.Max(262144)),
+	)
+}
+
+func UpdateInverse(r *web.Request) *web.Response {
+	form, err := r.Validate[inverseInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !rules.ContentFields(r, "sourceTypeId", "fieldId", "sourceIdsJson", "expectedIdsJson") {
+		return web.Invalid("form", "Submit only the listed fields, once each.")
+	}
+	var sourceIDs, expectedIDs []string
+	if err := json.Unmarshal([]byte(form.SourceIDsJSON), &sourceIDs); err != nil || sourceIDs == nil {
+		return web.Invalid("sourceIdsJson", "Submit a valid array of source IDs.")
+	}
+	if err := json.Unmarshal([]byte(form.ExpectedIDsJSON), &expectedIDs); err != nil || expectedIDs == nil {
+		return web.Invalid("expectedIdsJson", "Submit a valid array of expected IDs.")
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	typeID, documentID := r.PathValue("type"), r.PathValue("document")
+	if _, err := entries.Get(r, scope, typeID, documentID, ""); err != nil {
+		return failure(err)
+	}
+	if err := entries.UpdateInverse(r, scope, entries.InverseUpdate{
+		TargetDocumentID: documentID, SourceTypeID: form.SourceTypeID, FieldID: form.FieldID,
+		SourceDocumentIDs: sourceIDs, ExpectedIDs: expectedIDs,
+	}); err != nil {
+		return failure(err)
+	}
+	return web.Redirect("/dashboard/content/" + typeID + "/" + documentID + "/edit").WithStatus(http.StatusSeeOther)
 }
 
 type syncTermsInput struct {
