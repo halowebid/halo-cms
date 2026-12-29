@@ -230,13 +230,16 @@ func TestShopProductReviewAndEventStarters(t *testing.T) {
 	// B59: Review rejects rating outside 1..5 and preserves valid review.
 	review, rIDs := saveAndActivate(starterByKey["review"])
 	rBase := "/dashboard/content/" + review.ID
-	badRating, _ := json.Marshal(map[string]any{
-		rIDs["title"]: "Too high", rIDs["reviewed_item_name"]: "Lamp",
-		rIDs["reviewer_display_name"]: "Alex", rIDs["rating"]: 6, rIDs["review_text"]: "Bright.",
-	})
-	client.From(rBase+"/create").Post(rBase, url.Values{
-		"schemaRevision": {review.CandidateID}, "operationId": {"badReviewRating000001"}, "changesJson": {string(badRating)}, "clearJson": {"[]"},
-	}).AssertInvalid("form", "rating")
+	for _, rating := range []int{0, 6} {
+		badRating, _ := json.Marshal(map[string]any{
+			rIDs["title"]: "Outside range", rIDs["reviewed_item_name"]: "Lamp",
+			rIDs["reviewer_display_name"]: "Alex", rIDs["rating"]: rating, rIDs["review_text"]: "Bright.",
+		})
+		client.From(rBase+"/create").Post(rBase, url.Values{
+			"schemaRevision": {review.CandidateID}, "operationId": {"badReviewRating000001"}, "changesJson": {string(badRating)}, "clearJson": {"[]"},
+		}).AssertInvalid("form", "rating")
+	}
+	client.AssertDatabaseCount("content_revisions", 1)
 	goodReview, _ := json.Marshal(map[string]any{
 		rIDs["title"]: "Solid lamp", rIDs["reviewed_item_name"]: "Lamp",
 		rIDs["reviewer_display_name"]: "Alex", rIDs["rating"]: 5, rIDs["review_text"]: "Bright and quiet.",
@@ -251,14 +254,22 @@ func TestShopProductReviewAndEventStarters(t *testing.T) {
 	// B59: Event rejects end before start and preserves valid timezone-aware times.
 	event, eIDs := saveAndActivate(starterByKey["event"])
 	eBase := "/dashboard/content/" + event.ID
-	badEvent, _ := json.Marshal(map[string]any{
-		eIDs["name"]: "Launch", eIDs["venue_name"]: "Main Hall",
-		eIDs["starts_at"]: map[string]string{"value": "2026-08-15T18:00", "timezone": "UTC"},
-		eIDs["ends_at"]:   map[string]string{"value": "2026-08-15T17:00", "timezone": "UTC"},
-	})
-	client.From(eBase+"/create").Post(eBase, url.Values{
-		"schemaRevision": {event.CandidateID}, "operationId": {"badEventEndBefore0001"}, "changesJson": {string(badEvent)}, "clearJson": {"[]"},
-	}).AssertInvalid("form", "ends_at")
+	for _, end := range []map[string]string{
+		{"value": "2026-08-15T17:00", "timezone": "UTC"},
+		{"value": "2026-02-30T20:00", "timezone": "UTC"},
+		{"value": "2026-08-15T20:00", "timezone": "Nowhere/Invalid"},
+		{"value": "2026-08-15T20:00", "timezone": "Asia/Tokyo"},
+	} {
+		badEvent, _ := json.Marshal(map[string]any{
+			eIDs["name"]: "Launch", eIDs["venue_name"]: "Main Hall",
+			eIDs["starts_at"]: map[string]string{"value": "2026-08-15T18:00", "timezone": "UTC"},
+			eIDs["ends_at"]:   end,
+		})
+		client.From(eBase+"/create").Post(eBase, url.Values{
+			"schemaRevision": {event.CandidateID}, "operationId": {"badEventEndBefore0001"}, "changesJson": {string(badEvent)}, "clearJson": {"[]"},
+		}).AssertInvalid("form", "ends_at")
+	}
+	client.AssertDatabaseCount("content_revisions", 2)
 	goodEvent, _ := json.Marshal(map[string]any{
 		eIDs["name"]: "Launch", eIDs["venue_name"]: "Main Hall",
 		eIDs["starts_at"]: map[string]string{"value": "2026-08-15T18:00", "timezone": "America/New_York"},
