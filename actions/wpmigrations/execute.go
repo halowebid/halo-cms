@@ -360,7 +360,13 @@ func importApprovedPlan(ctx context.Context, scope models.AccessScope, siteID, p
 	}
 	stale := fmt.Errorf("%w: Run a new preview and approve its results before importing.", models.ErrInvalid)
 	var reviewed MigrationReport
-	if json.Unmarshal([]byte(plan.site.LastReportJSON), &reviewed) != nil || reviewed.Mode != "dry_run" || planID == "" || reviewed.PlanID != planID || reviewed.Fingerprint != plan.preview.Fingerprint {
+	if json.Unmarshal([]byte(plan.site.LastReportJSON), &reviewed) != nil || planID == "" || reviewed.PlanID != planID {
+		return MigrationReport{}, stale
+	}
+	if reviewed.Mode == "execute" {
+		return MigrationReport{}, invalid("This plan has already run. Review the saved report before starting another import.")
+	}
+	if reviewed.Mode != "dry_run" || reviewed.Fingerprint != plan.preview.Fingerprint {
 		return MigrationReport{}, stale
 	}
 	// Consume this preview once, even if two tabs submit it together.

@@ -124,8 +124,20 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 	auth.Post(path+"/run", url.Values{"planId": {"stale"}}).AssertInvalid("form")
 	client.AssertDatabaseCount("documents", 0)
 	approval := url.Values{"planId": {previewDetail.LastReport.PlanID}}
+	// Retry with the original request, as if the response never reached the operator.
 	auth.Post(path+"/run", approval).AssertRedirect(path)
-	auth.Post(path+"/run", approval).AssertInvalid("form")
+	auth.Post(path+"/run", approval).AssertInvalid("form").AssertInvalidMessage("form", "invalid content: This plan has already run. Review the saved report before starting another import.")
+	assertSingleBatch := func() {
+		t.Helper()
+		client.AssertDatabaseCount("documents", 3)
+		client.AssertDatabaseCount("document_variants", 4)
+		client.AssertDatabaseCount("wp_migration_records", 4)
+		client.AssertDatabaseCount("content_revisions", 5)
+		client.AssertDatabaseCount("revision_references", 2)
+	}
+	assertSingleBatch()
+	client.AssertDatabaseCount("wp_migration_runs", 3)
+	auth.Get(path).AssertProp("detail.lastReport.planId", approval.Get("planId")).AssertProp("detail.lastReport.mode", "execute")
 	var execDetail wpmigrations.SiteDetail
 	client.ActingAs(&admin).Get("/dashboard/migrations/wordpress/" + siteID).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("detail", func(value wpmigrations.SiteDetail) bool { execDetail = value; return value.LastReport != nil }).Etc()
@@ -173,6 +185,7 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 	// Re-running migration is idempotent (0 created, 4 skipped).
 	rerun := previewApproval(t, auth, path)
 	auth.Post(path+"/run", rerun).AssertRedirect(path)
+	assertSingleBatch()
 	var rerunDetail wpmigrations.SiteDetail
 	client.ActingAs(&admin).Get("/dashboard/migrations/wordpress/" + siteID).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("detail", func(value wpmigrations.SiteDetail) bool { rerunDetail = value; return value.LastReport != nil }).Etc()
