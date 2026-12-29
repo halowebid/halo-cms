@@ -1,11 +1,12 @@
 import { Form, Link } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
+import { PlusIcon, SearchIcon } from "lucide-react"
 
 import type { Entry, PostType } from "@/types/content"
 
-import { InstallationField } from "@/components/installation-layout"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { Workspace } from "@/layouts/workspace"
@@ -52,67 +53,58 @@ export function EntriesIndex({
   }
 
   return (
-    <Workspace title={postType.plural}>
-      <Box render={<div {...stylex.props(styles.actions)} />}>
-        <Button
-          render={
-            <Link
-              href="/dashboard/post-types"
-              {...stylex.props(styles.button)}
-            />
-          }
-          variant="outline"
-        >
-          Post types
-        </Button>
-        <Button
-          render={
-            <Link href={`${base}/create`} {...stylex.props(styles.button)} />
-          }
-        >
+    <Workspace
+      title={postType.plural}
+      actions={
+        <Button render={<Link href={`${base}/create`} />} size="sm">
+          <PlusIcon size={16} aria-hidden />
           New {postType.label}
         </Button>
-      </Box>
-      <Box
-        render={
-          <nav aria-label="Status filter" {...stylex.props(styles.actions)} />
-        }
-      >
-        {statusFilters.map((item) => (
-          <Button
-            key={item.value || "all"}
-            variant={status === item.value ? "secondary" : "outline"}
-            render={
-              <Link
-                href={listURL({ status: item.value, page: 1 })}
-                aria-current={status === item.value ? "page" : undefined}
-                {...stylex.props(styles.button)}
-              />
-            }
-          >
-            {item.label}
-          </Button>
-        ))}
-      </Box>
-      <Form action={base} method="get">
-        {({ processing }) => (
-          <Box render={<div {...stylex.props(styles.search)} />}>
-            {status && <input type="hidden" name="status" value={status} />}
-            <InstallationField
-              name="search"
-              label="Search"
-              defaultValue={search}
-            />
+      }
+    >
+      <Box render={<div {...stylex.props(styles.toolbar)} />}>
+        <Box
+          render={
+            <nav aria-label="Status filter" {...stylex.props(styles.actions)} />
+          }
+        >
+          {statusFilters.map((item) => (
             <Button
-              type="submit"
-              disabled={processing}
-              render={<button {...stylex.props(styles.button)} />}
+              key={item.value || "all"}
+              size="sm"
+              variant={status === item.value ? "secondary" : "ghost"}
+              render={
+                <Link
+                  href={listURL({ status: item.value, page: 1 })}
+                  aria-current={status === item.value ? "page" : undefined}
+                  {...stylex.props(styles.button)}
+                />
+              }
             >
-              Search
+              {item.label}
             </Button>
-          </Box>
-        )}
-      </Form>
+          ))}
+        </Box>
+        <Form action={base} method="get">
+          {({ processing }) => (
+            <Box render={<div {...stylex.props(styles.search)} />}>
+              {status && <input type="hidden" name="status" value={status} />}
+              <Input
+                key={search}
+                type="search"
+                name="search"
+                aria-label={`Search ${postType.plural}`}
+                placeholder={`Search ${postType.plural}`}
+                defaultValue={search}
+              />
+              <Button variant="outline" type="submit" disabled={processing}>
+                <SearchIcon size={16} aria-hidden />
+                Search
+              </Button>
+            </Box>
+          )}
+        </Form>
+      </Box>
       {entries.length === 0 ? (
         <Text>No entries found.</Text>
       ) : (
@@ -156,11 +148,27 @@ export function EntriesIndex({
           </Button>
         )}
       </Box>
+      <Box>
+        <Button
+          variant="ghost"
+          size="sm"
+          render={<Link href="/dashboard/post-types" />}
+        >
+          Post types
+        </Button>
+      </Box>
     </Workspace>
   )
 }
 
 const styles = stylex.create({
+  toolbar: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "0.75rem",
+    flexWrap: "wrap",
+  },
   actions: {
     display: "flex",
     flexWrap: "wrap",
@@ -177,9 +185,10 @@ const styles = stylex.create({
   },
   search: {
     display: "flex",
-    flexDirection: "column",
-    gap: `calc(${tokens["--spacing"]} * 4)`,
-    maxInlineSize: "28rem",
+    alignItems: "center",
+    gap: "0.5rem",
+    maxInlineSize: "100%",
+    inlineSize: "min(23rem,100%)",
   },
   row: {
     display: "flex",

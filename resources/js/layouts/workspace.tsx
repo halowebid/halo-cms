@@ -58,9 +58,11 @@ function desktop() {
 
 export function Workspace({
   title,
+  actions,
   children,
 }: {
   title: string
+  actions?: ReactNode
   children: ReactNode
 }) {
   const {
@@ -139,13 +141,16 @@ export function Workspace({
           </Box>
           <Box render={<div {...stylex.props(styles.body)} />}>
             <Stack>
-              <Heading
-                render={
-                  <h1 id="page-heading" tabIndex={-1}>
-                    {title}
-                  </h1>
-                }
-              />
+              <Box render={<div {...stylex.props(styles.pageHeader)} />}>
+                <Heading
+                  render={
+                    <h1 id="page-heading" tabIndex={-1}>
+                      {title}
+                    </h1>
+                  }
+                />
+                {actions}
+              </Box>
               {children}
             </Stack>
           </Box>
