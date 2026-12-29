@@ -396,6 +396,7 @@ function relationExample(
     pattern.cardinality === "many"
       ? `many ${target.plural}`
       : `one ${target.label}`
+
   const reverse =
     pattern.inverseCardinality === "many"
       ? `many ${source} entries`
@@ -423,6 +424,12 @@ export function RelationConstraints({
 
   const target = types.find((item) => item.key === constraints.targetTypeKey)
   const sourceName = sourceLabel.trim() || "entry"
+
+  const selectedPattern = relationPatterns.find(
+    (item) =>
+      item.cardinality === cardinality &&
+      item.inverseCardinality === constraints.inverseCardinality,
+  )
 
   const changeTarget = useEventCallback((value: string | null) => {
     onPatch({ targetTypeKey: value ?? undefined })
@@ -502,21 +509,9 @@ export function RelationConstraints({
             {relationPatterns.map((pattern) => (
               <Stack key={pattern.label}>
                 <Button
-                  variant={
-                    bidirectional &&
-                    cardinality === pattern.cardinality &&
-                    constraints.inverseCardinality ===
-                      pattern.inverseCardinality
-                      ? "default"
-                      : "outline"
-                  }
+                  variant={pattern === selectedPattern ? "default" : "outline"}
                   disabled={locked}
-                  aria-pressed={
-                    bidirectional &&
-                    cardinality === pattern.cardinality &&
-                    constraints.inverseCardinality ===
-                      pattern.inverseCardinality
-                  }
+                  aria-pressed={pattern === selectedPattern}
                   value={pattern.label}
                   onClick={changePattern}
                 >
