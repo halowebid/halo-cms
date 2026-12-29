@@ -1,5 +1,8 @@
+import type { ReactNode } from "react"
+
 import { Form, Link } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
+import { ArrowLeftIcon, SaveIcon } from "lucide-react"
 import { nanoid } from "nanoid"
 import { useRef, useState } from "react"
 
@@ -195,13 +198,17 @@ export function EntryEditor({
 
   return (
     <UnsavedChanges dirty={dirty}>
-      <Workspace title={pageTitle}>
-        <EntryHeader
-          base={base}
-          postType={postType}
-          entry={entry}
-          currentLocale={currentLocale}
-        />
+      <Workspace
+        title={pageTitle}
+        actions={
+          <EntryHeader
+            base={base}
+            postType={postType}
+            entry={entry}
+            currentLocale={currentLocale}
+          />
+        }
+      >
         {entry && (
           <PublishBar
             base={base}
@@ -276,13 +283,20 @@ export function EntryEditor({
                 mediaAssets={mediaAssets}
                 onChange={changeValue}
               />
-              <Button
-                type="submit"
-                render={<button {...stylex.props(styles.button)} />}
-                disabled={processing || entry?.status === "in_trash"}
-              >
-                Save draft
-              </Button>
+              <Box render={<div {...stylex.props(styles.saveBar)} />}>
+                <Text size="small" tone="muted">
+                  {dirty
+                    ? "Unsaved changes"
+                    : "Saving a draft keeps changes private."}
+                </Text>
+                <Button
+                  type="submit"
+                  disabled={processing || entry?.status === "in_trash"}
+                >
+                  <SaveIcon size={16} aria-hidden />
+                  {processing ? "Saving…" : "Save draft"}
+                </Button>
+              </Box>
             </Box>
           )}
         </Form>
@@ -340,38 +354,40 @@ export function EntryFooterPanels({
         draftId={draftId}
         dirty={dirty}
       />
-      {editorialReview && (
-        <EditorialWorkflowPanel
-          base={base}
-          comments={editorialComments ?? emptyComments}
-          currentLocale={currentLocale}
-          entryId={entry.id}
-          review={editorialReview}
-        />
-      )}
-      {inverseRelations && inverseRelations.length > 0 && (
-        <InverseRelationsPanel
-          base={base}
-          entryId={entry.id}
-          relations={inverseRelations}
-        />
-      )}
-      {inverseReferences && inverseReferences.length > 0 && (
-        <InverseReferencesPanel
-          label={postType.label}
-          references={inverseReferences}
-        />
-      )}
-      {revisions && revisions.length > 0 && (
-        <RevisionsPanel
-          base={base}
-          dirty={dirty}
-          draftId={draftId}
-          entry={entry}
-          postType={postType}
-          revisions={revisions}
-        />
-      )}
+      <Box render={<div {...stylex.props(styles.reviewGrid)} />}>
+        {editorialReview && (
+          <EditorialWorkflowPanel
+            base={base}
+            comments={editorialComments ?? emptyComments}
+            currentLocale={currentLocale}
+            entryId={entry.id}
+            review={editorialReview}
+          />
+        )}
+        {inverseRelations && inverseRelations.length > 0 && (
+          <InverseRelationsPanel
+            base={base}
+            entryId={entry.id}
+            relations={inverseRelations}
+          />
+        )}
+        {inverseReferences && inverseReferences.length > 0 && (
+          <InverseReferencesPanel
+            label={postType.label}
+            references={inverseReferences}
+          />
+        )}
+        {revisions && revisions.length > 0 && (
+          <RevisionsPanel
+            base={base}
+            dirty={dirty}
+            draftId={draftId}
+            entry={entry}
+            postType={postType}
+            revisions={revisions}
+          />
+        )}
+      </Box>
     </>
   )
 }
@@ -444,21 +460,15 @@ export function EntryHeader({
   const isSingleton = postType.kind === "singleton"
 
   return (
-    <>
+    <Box render={<div {...stylex.props(styles.actions)} />}>
       <Button
-        render={
-          <Link
-            href={isSingleton ? "/dashboard/post-types" : base}
-            {...stylex.props(styles.button)}
-          />
-        }
-        variant="outline"
+        size="sm"
+        variant="ghost"
+        render={<Link href={isSingleton ? "/dashboard/post-types" : base} />}
       >
-        {isSingleton ? "Post types" : `Back to ${postType.plural}`}
+        <ArrowLeftIcon size={16} aria-hidden />
+        {isSingleton ? "Post types" : postType.plural}
       </Button>
-      <Text tone="muted">
-        Changes are private drafts. Saving does not publish content.
-      </Text>
       {entry && postType.locales && postType.locales.length > 0 && (
         <LocaleSwitcher
           base={base}
@@ -467,7 +477,7 @@ export function EntryHeader({
           currentLocale={currentLocale}
         />
       )}
-    </>
+    </Box>
   )
 }
 
@@ -558,6 +568,21 @@ export function LocaleSwitcher({
   )
 }
 
+function slugSource(
+  field: Field,
+  byKey: Map<string, Field>,
+  values: Record<string, FieldValue>,
+) {
+  if (field.kind !== "slug" || !field.constraints?.sourceKey) return undefined
+
+  const source = byKey.get(field.constraints.sourceKey)
+  const value = source ? values[source.id] : undefined
+
+  return value != null && !(value instanceof Object) ? `${value}` : undefined
+}
+
+const detailKinds = new Set(["relation", "date", "datetime", "media"])
+
 export function EntryFieldsList({
   fields,
   values,
@@ -583,43 +608,70 @@ export function EntryFieldsList({
 }) {
   const byKey = new Map(fields.map((item) => [item.key, item]))
 
+  const content: ReactNode[] = []
+  const details: ReactNode[] = []
+
+  for (const field of fields) {
+    if (!isFieldVisible(field, fields, values)) continue
+
+    if (tabs.length > 0 && tabName(field) !== currentTab) continue
+
+    const lockedShared = isNonDefaultLocale && !field.localized
+
+    const group = detailKinds.has(field.kind) ? details : content
+
+    group.push(
+      <EntryField
+        key={field.id}
+        field={field}
+        value={values[field.id]}
+        error={errors[field.key]}
+        allErrors={errors}
+        relationOptions={relationOptions}
+        mediaAssets={mediaAssets}
+        sourceValue={slugSource(field, byKey, values)}
+        lockedShared={lockedShared}
+        defaultLocale={defaultLocale}
+        onChange={onChange}
+      />,
+    )
+  }
+
+  if (!content.length && !details.length)
+    return <Text tone="muted">No fields are visible in this section.</Text>
+
   return (
-    <>
-      {fields.map((field) => {
-        if (!isFieldVisible(field, fields, values)) return null
-
-        if (tabs.length > 0 && tabName(field) !== currentTab) return null
-
-        const sourceKey =
-          field.kind === "slug" ? field.constraints?.sourceKey : undefined
-
-        const sourceField = sourceKey ? byKey.get(sourceKey) : undefined
-        const sourceRaw = sourceField ? values[sourceField.id] : undefined
-
-        const sourceValue =
-          sourceRaw != null && !(sourceRaw instanceof Object)
-            ? `${sourceRaw}`
-            : undefined
-
-        const lockedShared = isNonDefaultLocale && !field.localized
-
-        return (
-          <EntryField
-            key={field.id}
-            field={field}
-            value={values[field.id]}
-            error={errors[field.key]}
-            allErrors={errors}
-            relationOptions={relationOptions}
-            mediaAssets={mediaAssets}
-            sourceValue={sourceValue}
-            lockedShared={lockedShared}
-            defaultLocale={defaultLocale}
-            onChange={onChange}
-          />
-        )
-      })}
-    </>
+    <Box
+      render={
+        <div
+          {...stylex.props(
+            styles.columns,
+            !!content.length && !!details.length && styles.split,
+          )}
+        />
+      }
+    >
+      {content.length > 0 && (
+        <Box
+          render={
+            <section
+              aria-label="Entry fields"
+              {...stylex.props(styles.fields)}
+            />
+          }
+        >
+          {content}
+        </Box>
+      )}
+      {details.length > 0 && (
+        <Box
+          render={<section {...stylex.props(styles.fields, styles.details)} />}
+        >
+          <Heading render={<h2>Entry details</h2>} />
+          {details}
+        </Box>
+      )}
+    </Box>
   )
 }
 
@@ -719,10 +771,9 @@ export function EntryTabBar({
   return (
     <Box
       render={
-        <div
-          role="tablist"
+        <fieldset
           aria-label="Form sections"
-          {...stylex.props(styles.actions)}
+          {...stylex.props(styles.actions, styles.tabs)}
         />
       }
     >
@@ -760,11 +811,10 @@ export function EntryTabButton({
 
   return (
     <Button
-      role="tab"
-      aria-selected={active}
-      variant={active ? "secondary" : "outline"}
+      aria-pressed={active}
+      size="sm"
+      variant={active ? "secondary" : "ghost"}
       onClick={handleSelect}
-      render={<button {...stylex.props(styles.button)} />}
     >
       {tab}
       {hasError ? " (!)" : ""}
@@ -826,7 +876,8 @@ export function EntryField({
         value != null && (
           <Button
             onClick={clearField}
-            variant="outline"
+            size="sm"
+            variant="ghost"
             render={<button {...stylex.props(styles.button)} />}
           >
             Clear {field.label}
@@ -869,11 +920,51 @@ const styles = stylex.create({
     maxInlineSize: "48rem",
   },
   form: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0,1fr)",
+    gap: "1rem",
+    minInlineSize: 0,
+  },
+  columns: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0,1fr)",
+    gap: "1.25rem",
+    alignItems: "start",
+    maxInlineSize: "52rem",
+  },
+  split: {
+    maxInlineSize: "none",
+    gridTemplateColumns: {
+      default: "minmax(0,1fr)",
+      "@media (min-width: 1152px)": "minmax(0, 1fr) minmax(19rem, 30%)",
+    },
+  },
+  fields: {
     display: "flex",
     flexDirection: "column",
-    gap: `calc(${tokens["--spacing"]} * 4)`,
-    maxInlineSize: "48rem",
     minInlineSize: 0,
+    gap: "1.5rem",
+    borderWidth: 1,
+    borderColor: tokens["--border"],
+    borderStyle: "solid",
+    borderRadius: "calc(var(--radius) + 0.5rem)",
+    padding: { default: "1rem", "@media (min-width: 768px)": "1.5rem" },
+  },
+  details: { backgroundColor: tokens["--muted"], gap: "1.25rem" },
+  saveBar: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: "0.75rem",
+    position: "sticky",
+    bottom: "max(0.75rem,env(safe-area-inset-bottom))",
+    zIndex: 2,
+    backgroundColor: tokens["--background"],
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens["--border"],
+    borderRadius: "calc(var(--radius) + 0.5rem)",
+    padding: "0.75rem 1rem",
   },
   actions: {
     display: "flex",
@@ -890,12 +981,19 @@ const styles = stylex.create({
     overflowWrap: "anywhere",
     textAlign: "center",
   },
+  tabs: { borderWidth: 0, padding: 0, margin: 0, minInlineSize: 0 },
+  reviewGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 27rem), 1fr))",
+    gap: "1.25rem",
+    alignItems: "start",
+  },
   inversePanel: {
     borderColor: tokens["--border"],
     borderStyle: "solid",
     borderWidth: 1,
     borderRadius: tokens["--radius"],
     padding: `calc(${tokens["--spacing"]} * 4)`,
-    maxInlineSize: "48rem",
+    minInlineSize: 0,
   },
 })
