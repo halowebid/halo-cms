@@ -7,7 +7,6 @@ import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Heading } from "@/components/ui/heading"
-import { HStack } from "@/components/ui/hstack"
 import { Label } from "@/components/ui/label"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
@@ -22,13 +21,13 @@ export function ReconciliationPanel({
   return (
     <Box render={<section {...stylex.props(styles.card)} />}>
       <Stack>
-        <HStack>
+        <Box render={<div {...stylex.props(styles.wrappingRow)} />}>
           <Heading render={<h2>Reconciliation and cutover readiness</h2>} />
           <Badge variant={report.readyForCutover ? "default" : "secondary"}>
             {report.readyForCutover ? "Ready for cutover" : "Action required"}
           </Badge>
-        </HStack>
-        <HStack>
+        </Box>
+        <Box render={<div {...stylex.props(styles.wrappingRow)} />}>
           <Badge variant="outline">
             Source mapped: {report.sourceMappedCount}
           </Badge>
@@ -46,11 +45,14 @@ export function ReconciliationPanel({
           <Badge variant="outline">
             Legacy 301s: {report.legacyRedirectsCreated}
           </Badge>
-        </HStack>
+        </Box>
         <Stack>
           {report.checks.map((check) => (
-            <Box key={check.key} render={<div {...stylex.props(styles.item)} />}>
-              <HStack>
+            <Box
+              key={check.key}
+              render={<div {...stylex.props(styles.item)} />}
+            >
+              <Box render={<div {...stylex.props(styles.wrappingRow)} />}>
                 <Badge variant={check.passed ? "default" : "destructive"}>
                   {check.passed ? "Pass" : "Needs attention"}
                 </Badge>
@@ -58,11 +60,11 @@ export function ReconciliationPanel({
                 <Text size="small" tone="muted">
                   {check.detail}
                 </Text>
-              </HStack>
+              </Box>
             </Box>
           ))}
         </Stack>
-        <HStack>
+        <Box render={<div {...stylex.props(styles.wrappingRow)} />}>
           <Form
             action={`/dashboard/migrations/wordpress/${report.siteId}/redirects`}
             method="post"
@@ -89,7 +91,7 @@ export function ReconciliationPanel({
               </a>
             }
           />
-        </HStack>
+        </Box>
         <IncrementalSyncForm siteId={report.siteId} />
       </Stack>
     </Box>
@@ -144,6 +146,12 @@ export function IncrementalSyncForm({ siteId }: { siteId: string }) {
 }
 
 const styles = stylex.create({
+  wrappingRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: "0.75rem",
+    flexWrap: "wrap",
+  },
   card: {
     backgroundColor: tokens["--card"],
     color: tokens["--card-foreground"],

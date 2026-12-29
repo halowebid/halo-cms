@@ -17,7 +17,6 @@ import type {
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Heading } from "@/components/ui/heading"
-import { HStack } from "@/components/ui/hstack"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -106,11 +105,11 @@ export function VisualFieldMapper({
                 rule={rule}
               />
             ))}
-            <HStack>
+            <Box render={<div {...stylex.props(styles.wrappingRow)} />}>
               <Button type="submit" variant="outline" disabled={processing}>
                 Save mapping rules
               </Button>
-            </HStack>
+            </Box>
           </Stack>
         )}
       </Form>
@@ -184,14 +183,14 @@ export function TypeMappingCard({
   return (
     <Box render={<div {...stylex.props(styles.block)} />}>
       <Stack>
-        <HStack>
+        <Box render={<div {...stylex.props(styles.wrappingRow)} />}>
           <Heading render={<h3>WordPress type: {rule.sourcePostType}</h3>} />
           {inventoryType && (
             <Text size="small" tone="muted">
               ({inventoryType.count} items)
             </Text>
           )}
-        </HStack>
+        </Box>
         <Stack>
           <Label htmlFor={`target-type-${rule.sourcePostType}`}>
             Destination Halo CMS post type
@@ -228,7 +227,7 @@ export function TypeMappingCard({
                 targetType={targetType}
               />
             ))}
-            <HStack>
+            <Box render={<div {...stylex.props(styles.wrappingRow)} />}>
               <Button
                 type="button"
                 size="sm"
@@ -237,7 +236,7 @@ export function TypeMappingCard({
               >
                 Add field rule
               </Button>
-            </HStack>
+            </Box>
           </Stack>
         )}
       </Stack>
@@ -425,6 +424,12 @@ export function FieldMappingRow({
 }
 
 const styles = stylex.create({
+  wrappingRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: "0.75rem",
+    flexWrap: "wrap",
+  },
   card: {
     backgroundColor: tokens["--card"],
     color: tokens["--card-foreground"],
@@ -443,7 +448,11 @@ const styles = stylex.create({
   },
   ruleRow: {
     display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) minmax(0, 11rem) minmax(0, 1fr) auto",
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr)",
+      "@media (min-width: 1050px)":
+        "minmax(0, 1fr) minmax(0, 11rem) minmax(0, 1fr) auto",
+    },
     gap: `calc(${tokens["--spacing"]} * 2)`,
     alignItems: "center",
   },

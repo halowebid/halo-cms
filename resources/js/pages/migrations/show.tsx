@@ -14,7 +14,6 @@ import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Heading } from "@/components/ui/heading"
-import { HStack } from "@/components/ui/hstack"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { Workspace } from "@/layouts/workspace"
@@ -37,7 +36,7 @@ export function WordPressMigrationShow({
   return (
     <Workspace title={`Migration: ${site.name}`}>
       <Stack>
-        <HStack>
+        <Box render={<div {...stylex.props(styles.wrappingRow)} />}>
           <Button
             size="sm"
             variant="outline"
@@ -47,7 +46,7 @@ export function WordPressMigrationShow({
           </Button>
           <Badge variant="secondary">{site.sourceKind}</Badge>
           <Badge variant="outline">{site.status}</Badge>
-        </HStack>
+        </Box>
         <InventorySummaryPanel inventory={inventory} />
         <VisualFieldMapper
           initialMapping={mapping}
@@ -89,10 +88,10 @@ export function InventorySummaryPanel({
               render={<div {...stylex.props(styles.item)} />}
             >
               <Stack>
-                <HStack>
+                <Box render={<div {...stylex.props(styles.wrappingRow)} />}>
                   <Text variant="label">{pt.postType}</Text>
                   <Badge variant="secondary">{pt.count}</Badge>
-                </HStack>
+                </Box>
                 {pt.metaKeys.length > 0 && (
                   <Text size="small" tone="muted">
                     Meta: {pt.metaKeys.join(", ")}
@@ -137,7 +136,7 @@ export function MigrationExecutionBar({
           Preview the saved mapping before each import. Review the report below.
           Only valid records will be imported as drafts.
         </Text>
-        <HStack>
+        <Box render={<div {...stylex.props(styles.wrappingRow)} />}>
           <Form
             action={`/dashboard/migrations/wordpress/${siteId}/preview`}
             method="post"
@@ -170,7 +169,7 @@ export function MigrationExecutionBar({
               )}
             </Form>
           )}
-        </HStack>
+        </Box>
       </Stack>
     </Box>
   )
@@ -184,17 +183,17 @@ export function MigrationReportPanel({
   return (
     <Box render={<section {...stylex.props(styles.card)} />}>
       <Stack>
-        <HStack>
+        <Box render={<div {...stylex.props(styles.wrappingRow)} />}>
           <Heading render={<h2>Latest report</h2>} />
           <Badge variant="secondary">{report.mode}</Badge>
-        </HStack>
-        <HStack>
+        </Box>
+        <Box render={<div {...stylex.props(styles.wrappingRow)} />}>
           <Badge variant="outline">Total: {report.totalRecords}</Badge>
           <Badge variant="outline">Create: {report.createdCount}</Badge>
           <Badge variant="outline">Update: {report.updatedCount}</Badge>
           <Badge variant="outline">Skip: {report.skippedCount}</Badge>
           <Badge variant="outline">Errors: {report.errorCount}</Badge>
-        </HStack>
+        </Box>
         <Stack>
           {report.joins?.map((join) => (
             <Text
@@ -213,7 +212,7 @@ export function MigrationReportPanel({
               render={<div {...stylex.props(styles.item)} />}
             >
               <Stack>
-                <HStack>
+                <Box render={<div {...stylex.props(styles.wrappingRow)} />}>
                   <Badge
                     variant={
                       rec.action === "error" || rec.action === "conflict"
@@ -228,7 +227,7 @@ export function MigrationReportPanel({
                     {rec.sourceType} #{rec.sourceId}
                     {rec.locale ? ` (${rec.locale})` : ""} → {rec.targetTypeKey}
                   </Text>
-                </HStack>
+                </Box>
                 {rec.diagnostics.map((diag) => (
                   <Text key={diag} size="small" tone="muted">
                     {diag}
@@ -263,6 +262,12 @@ export function MigrationRunsPanel({ runs }: { runs: WPMigrationRun[] }) {
 export { WordPressMigrationShow as default }
 
 const styles = stylex.create({
+  wrappingRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: "0.75rem",
+    flexWrap: "wrap",
+  },
   card: {
     backgroundColor: tokens["--card"],
     color: tokens["--card-foreground"],
