@@ -82,7 +82,12 @@ func Starters() ([]Starter, error) {
 			},
 		}},
 	}
-	for _, starter := range starters {
+	for i := range starters {
+		starter := &starters[i]
+		starter.Definition.Fields = append(starter.Definition.Fields,
+			models.Field{Key: "seo_title", Label: "SEO title", Kind: "text", Tab: "SEO", Help: "Leave blank to use the entry title."},
+			models.Field{Key: "seo_description", Label: "SEO description", Kind: "text", Tab: "SEO", Help: "Write a short summary for search results and link previews."},
+		)
 		definition := starter.Definition
 		definition.Fields = append([]models.Field(nil), definition.Fields...)
 		for i := range definition.Fields {

@@ -47,8 +47,12 @@ func TestPostTypeStarters(t *testing.T) {
 		if starter.Name == "" || starter.Description == "" || starter.Definition.Kind != "collection" {
 			t.Fatalf("invalid starter: %+v", starter)
 		}
+		seo := map[string]bool{"seo_title": false, "seo_description": false}
 		var related, rich bool
 		for _, field := range starter.Definition.Fields {
+			if _, ok := seo[field.Key]; ok {
+				seo[field.Key] = field.Kind == "text" && field.Tab == "SEO" && !field.Required
+			}
 			if field.Kind == "textarea" {
 				t.Fatalf("%s: %s must use rich text", starter.Key, field.Key)
 			}
@@ -61,6 +65,9 @@ func TestPostTypeStarters(t *testing.T) {
 			if field.Kind == "relation" && !field.Required && field.Constraints != nil && field.Constraints.TargetTypeKey == starter.Definition.Key && field.Constraints.Cardinality == "many" && field.Constraints.InverseCardinality == "many" && field.Constraints.InverseKey != "" {
 				related = true
 			}
+		}
+		if !seo["seo_title"] || !seo["seo_description"] {
+			t.Fatalf("%s: missing optional SEO inputs", starter.Key)
 		}
 		if !rich {
 			t.Fatalf("starter %s has no rich text editor", starter.Key)
