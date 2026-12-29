@@ -1,6 +1,6 @@
 import { Form, Link } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
-import { FileIcon } from "lucide-react"
+import { FileIcon, FolderIcon, ImagesIcon, UploadIcon } from "lucide-react"
 import { useState } from "react"
 
 import type { MediaAsset, MediaFolder } from "@/types/content"
@@ -14,6 +14,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+} from "@/components/ui/empty"
 import { FileUpload } from "@/components/ui/file-upload"
 import { Heading } from "@/components/ui/heading"
 import { HStack } from "@/components/ui/hstack"
@@ -53,28 +60,81 @@ export function MediaLibrary({
   search: string
   kind: string
 }) {
+  const filtered = search !== "" || kind !== ""
+
+  const clearFiltersURL = currentFolder
+    ? `/dashboard/media?folder=${encodeURIComponent(currentFolder)}`
+    : "/dashboard/media"
+
   return (
-    <Workspace title="Media library">
+    <Workspace
+      title="Media library"
+      actions={
+        <Box render={<div {...stylex.props(styles.headerActions)} />}>
+          <MediaFoldersDialog folders={folders} />
+          <MediaUploadDialog currentFolder={currentFolder} folders={folders} />
+        </Box>
+      }
+    >
       <Stack>
-        <Text tone="muted">
-          Upload images and documents, organize folders, and reuse assets across
-          entries.
-        </Text>
-        <MediaUploadForm currentFolder={currentFolder} folders={folders} />
-        <MediaFoldersBar currentFolder={currentFolder} folders={folders} />
         <MediaFilterBar
           currentFolder={currentFolder}
+          folders={folders}
           kind={kind}
           search={search}
         />
         {assets.length > 0 ? (
-          <Box render={<div {...stylex.props(styles.grid)} />}>
-            {assets.map((asset) => (
-              <MediaAssetCard key={asset.id} asset={asset} folders={folders} />
-            ))}
+          <Box render={<div {...stylex.props(styles.compactStack)} />}>
+            <Text size="small" tone="muted">
+              <output>
+                {assets.length} {assets.length === 1 ? "asset" : "assets"}
+              </output>
+            </Text>
+            <Box
+              render={
+                <section aria-label="Assets" {...stylex.props(styles.grid)} />
+              }
+            >
+              {assets.map((asset) => (
+                <MediaAssetCard
+                  key={asset.id}
+                  asset={asset}
+                  folders={folders}
+                />
+              ))}
+            </Box>
           </Box>
         ) : (
-          <Text tone="muted">No media assets match this view yet.</Text>
+          <Box render={<div {...stylex.props(styles.libraryEmpty)} />}>
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <ImagesIcon size={18} aria-hidden />
+                </EmptyMedia>
+                <Heading
+                  render={
+                    <h2>{filtered ? "No matching assets" : "No media yet"}</h2>
+                  }
+                />
+                <EmptyDescription>
+                  {filtered
+                    ? "Try a different name or file type."
+                    : "Upload an image or file to use in your entries."}
+                </EmptyDescription>
+              </EmptyHeader>
+              {filtered && (
+                <EmptyContent>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    render={<Link href={clearFiltersURL} />}
+                  >
+                    Clear filters
+                  </Button>
+                </EmptyContent>
+              )}
+            </Empty>
+          </Box>
         )}
       </Stack>
     </Workspace>
@@ -118,7 +178,7 @@ export function FolderSelect({
   )
 }
 
-export function MediaUploadForm({
+export function MediaUploadDialog({
   folders,
   currentFolder,
 }: {
@@ -126,7 +186,12 @@ export function MediaUploadForm({
   currentFolder: string
 }) {
   const [files, setFiles] = useState<File[]>([])
-  const resetFiles = useEventCallback(() => setFiles([]))
+  const [open, setOpen] = useState(false)
+
+  const closeAfterUpload = useEventCallback(() => {
+    setFiles([])
+    setOpen(false)
+  })
 
   const addFile = useEventCallback(
     (data: Record<string, string | File | null>) => ({
@@ -136,184 +201,262 @@ export function MediaUploadForm({
   )
 
   return (
-    <Box render={<section {...stylex.props(styles.card)} />}>
-      <Form
-        action="/dashboard/media/assets"
-        encType="multipart/form-data"
-        errorBag="uploadMedia"
-        method="post"
-        resetOnSuccess
-        onSuccess={resetFiles}
-        transform={addFile}
-      >
-        {({ errors, processing }) => (
-          <Stack>
-            <Heading render={<h2>Upload asset</h2>} />
-            {errors.form && (
-              <Text role="alert" tone="destructive">
-                {errors.form}
-              </Text>
-            )}
-            <FileUpload
-              label="File (max 16 MiB)"
-              accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain,text/csv,application/json,application/zip"
-              maxSize={16 * 1024 * 1024}
-              value={files}
-              onValueChange={setFiles}
-              disabled={processing}
-            />
-            <Box render={<div {...stylex.props(styles.formGrid)} />}>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger render={<Button />}>
+        <UploadIcon size={16} aria-hidden />
+        Upload asset
+      </DialogTrigger>
+      <DialogPopup frameTitle={<DialogTitle>Upload asset</DialogTitle>}>
+        <DialogPanel>
+          <Form
+            action="/dashboard/media/assets"
+            encType="multipart/form-data"
+            errorBag="uploadMedia"
+            method="post"
+            resetOnSuccess
+            onSuccess={closeAfterUpload}
+            transform={addFile}
+          >
+            {({ errors, processing }) => (
               <Stack>
-                <Label htmlFor="media-name">Display name (optional)</Label>
-                <Input id="media-name" name="name" maxLength={255} />
-              </Stack>
-              <Stack>
-                <Label htmlFor="media-alt">Alternative text</Label>
-                <Input id="media-alt" name="altText" maxLength={500} />
-              </Stack>
-              <Stack>
-                <Label htmlFor="media-caption">Caption</Label>
-                <Input id="media-caption" name="caption" maxLength={1000} />
-              </Stack>
-              <Stack>
-                <Label htmlFor="media-folder">Folder</Label>
-                <FolderSelect
-                  folders={folders}
-                  value={currentFolder}
-                  id="media-folder"
+                {errors.form && (
+                  <Text role="alert" tone="destructive">
+                    {errors.form}
+                  </Text>
+                )}
+                <FileUpload
+                  label="File (max 16 MiB)"
+                  accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain,text/csv,application/json,application/zip"
+                  maxSize={16 * 1024 * 1024}
+                  value={files}
+                  onValueChange={setFiles}
+                  disabled={processing}
                 />
+                <Box render={<div {...stylex.props(styles.formGrid)} />}>
+                  <Stack>
+                    <Label htmlFor="media-name">Display name (optional)</Label>
+                    <Input id="media-name" name="name" maxLength={255} />
+                  </Stack>
+                  <Stack>
+                    <Label htmlFor="media-alt">Alternative text</Label>
+                    <Input id="media-alt" name="altText" maxLength={500} />
+                  </Stack>
+                  <Stack>
+                    <Label htmlFor="media-caption">Caption</Label>
+                    <Input id="media-caption" name="caption" maxLength={1000} />
+                  </Stack>
+                  <Stack>
+                    <Label htmlFor="media-folder">Folder</Label>
+                    <FolderSelect
+                      folders={folders}
+                      value={currentFolder}
+                      id="media-folder"
+                    />
+                  </Stack>
+                </Box>
+                <HStack>
+                  <Button
+                    type="submit"
+                    disabled={processing || files.length === 0}
+                  >
+                    Upload file
+                  </Button>
+                </HStack>
               </Stack>
-            </Box>
-            <HStack>
-              <Button type="submit" disabled={processing || files.length === 0}>
-                Upload file
-              </Button>
-            </HStack>
-          </Stack>
-        )}
-      </Form>
-    </Box>
+            )}
+          </Form>
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
   )
 }
 
-export function MediaFoldersBar({
-  folders,
-  currentFolder,
-}: {
-  folders: MediaFolder[]
-  currentFolder: string
-}) {
+export function MediaFoldersDialog({ folders }: { folders: MediaFolder[] }) {
   return (
-    <Box render={<section {...stylex.props(styles.card)} />}>
-      <Stack>
-        <Heading render={<h2>Folders</h2>} />
-        <HStack>
-          <Button
-            size="sm"
-            variant={currentFolder === "" ? "default" : "outline"}
-            render={<Link href="/dashboard/media" />}
-          >
-            All assets
-          </Button>
-          {folders.map((folder) => (
-            <HStack key={folder.id}>
-              <Button
-                size="sm"
-                variant={currentFolder === folder.id ? "default" : "outline"}
-                render={<Link href={`/dashboard/media?folder=${folder.id}`} />}
-              >
-                {folder.name}
-              </Button>
-              <Form
-                action={`/dashboard/media/folders/${folder.id}`}
-                method="delete"
-              >
-                {({ processing }) => (
-                  <Button
-                    type="submit"
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`Remove folder ${folder.name}`}
-                    disabled={processing}
-                  >
-                    Remove
-                  </Button>
-                )}
-              </Form>
-            </HStack>
-          ))}
-        </HStack>
-        <Form
-          action="/dashboard/media/folders"
-          errorBag="createFolder"
-          method="post"
-          resetOnSuccess
-        >
-          {({ errors, processing }) => (
-            <HStack>
-              <Input
-                name="name"
-                aria-label="New folder name"
-                placeholder="New folder name"
-                maxLength={120}
-                required
-              />
-              <Button type="submit" variant="outline" disabled={processing}>
-                Create folder
-              </Button>
-              {errors.form && (
-                <Text role="alert" tone="destructive">
-                  {errors.form}
-                </Text>
+    <Dialog>
+      <DialogTrigger render={<Button variant="outline" />}>
+        <FolderIcon size={16} aria-hidden />
+        Manage folders
+      </DialogTrigger>
+      <DialogPopup frameTitle={<DialogTitle>Manage folders</DialogTitle>}>
+        <DialogPanel>
+          <Stack>
+            <Form
+              action="/dashboard/media/folders"
+              errorBag="createFolder"
+              method="post"
+              resetOnSuccess
+            >
+              {({ errors, processing }) => (
+                <Box render={<div {...stylex.props(styles.compactStack)} />}>
+                  <Label htmlFor="media-folder-name">New folder name</Label>
+                  <Box render={<div {...stylex.props(styles.folderFields)} />}>
+                    <Input
+                      id="media-folder-name"
+                      name="name"
+                      maxLength={120}
+                      required
+                    />
+                    <Button
+                      type="submit"
+                      variant="outline"
+                      disabled={processing}
+                    >
+                      Create folder
+                    </Button>
+                  </Box>
+                  {(errors.form || errors.name) && (
+                    <Text role="alert" tone="destructive">
+                      {errors.form || errors.name}
+                    </Text>
+                  )}
+                </Box>
               )}
-            </HStack>
-          )}
-        </Form>
-      </Stack>
-    </Box>
+            </Form>
+            {folders.length === 0 ? (
+              <Text tone="muted" size="small">
+                No folders yet.
+              </Text>
+            ) : (
+              <Box
+                render={
+                  <ul
+                    aria-label="Folders"
+                    {...stylex.props(styles.folderList)}
+                  />
+                }
+              >
+                {folders.map((folder) => (
+                  <Box
+                    key={folder.id}
+                    render={<li {...stylex.props(styles.folderListItem)} />}
+                  >
+                    <Form
+                      action={`/dashboard/media/folders/${folder.id}`}
+                      errorBag={`delete-folder-${folder.id}`}
+                      method="delete"
+                    >
+                      {({ errors, processing }) => (
+                        <Box
+                          render={
+                            <div {...stylex.props(styles.compactStack)} />
+                          }
+                        >
+                          <Box
+                            render={
+                              <div {...stylex.props(styles.splitActions)} />
+                            }
+                          >
+                            <Text size="small">{folder.name}</Text>
+                            <Button
+                              type="submit"
+                              size="sm"
+                              variant="ghost"
+                              aria-label={`Remove folder ${folder.name}`}
+                              disabled={processing}
+                            >
+                              Remove
+                            </Button>
+                          </Box>
+                          {errors.form && (
+                            <Text role="alert" tone="destructive">
+                              {errors.form}
+                            </Text>
+                          )}
+                        </Box>
+                      )}
+                    </Form>
+                  </Box>
+                ))}
+              </Box>
+            )}
+          </Stack>
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
   )
 }
 
 export function MediaFilterBar({
   currentFolder,
+  folders,
   search,
   kind,
 }: {
   currentFolder: string
+  folders: MediaFolder[]
   search: string
   kind: string
 }) {
   return (
-    <Form action="/dashboard/media" method="get">
-      {({ processing }) => (
-        <HStack>
-          {currentFolder && (
-            <input type="hidden" name="folder" value={currentFolder} />
-          )}
-          <Input
-            name="search"
-            aria-label="Search media"
-            defaultValue={search}
-            placeholder="Search by asset name"
-          />
-          <Select key={kind} name="kind" items={kindLabels} defaultValue={kind}>
-            <SelectTrigger aria-label="Filter by asset kind">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectPopup>
-              {Object.entries(kindLabels).map(([value, label]) => (
-                <SelectItem value={value} key={value}>
-                  {label}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-          <Button type="submit" variant="outline" disabled={processing}>
-            Filter
-          </Button>
-        </HStack>
-      )}
-    </Form>
+    <Box render={<search aria-label="Media filters" />}>
+      <Form action="/dashboard/media" method="get">
+        {({ processing }) => (
+          <Box render={<div {...stylex.props(styles.filters)} />}>
+            <Box render={<div {...stylex.props(styles.searchField)} />}>
+              <Input
+                key={search}
+                name="search"
+                aria-label="Search media"
+                defaultValue={search}
+                placeholder="Search by asset name"
+                maxLength={255}
+              />
+            </Box>
+            <Select
+              key={`folder-${currentFolder}`}
+              name="folder"
+              defaultValue={currentFolder}
+            >
+              <SelectTrigger
+                aria-label="Filter by folder"
+                xstyle={styles.filterSelect}
+              >
+                <SelectValue>
+                  {(selected) =>
+                    folders.find((folder) => folder.id === selected)?.name ??
+                    "All folders"
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value="">All folders</SelectItem>
+                {folders.map(({ id, name }) => (
+                  <SelectItem key={id} value={id}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+            <Select
+              key={kind}
+              name="kind"
+              items={kindLabels}
+              defaultValue={kind}
+            >
+              <SelectTrigger
+                aria-label="Filter by asset kind"
+                xstyle={styles.filterSelect}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                {Object.entries(kindLabels).map(([value, label]) => (
+                  <SelectItem value={value} key={value}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+            <Box render={<div {...stylex.props(styles.filterAction)} />}>
+              <Button type="submit" variant="outline" disabled={processing}>
+                Filter
+              </Button>
+            </Box>
+          </Box>
+        )}
+      </Form>
+    </Box>
   )
 }
 
@@ -478,14 +621,46 @@ export function MediaAssetCard({
 export { MediaLibrary as default }
 
 const styles = stylex.create({
-  card: {
-    backgroundColor: tokens["--card"],
-    color: tokens["--card-foreground"],
+  compactStack: { display: "grid", gap: "0.5rem" },
+  headerActions: { display: "flex", flexWrap: "wrap", gap: "0.5rem" },
+  filters: {
+    display: "grid",
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr) minmax(0, 1fr)",
+      "@media (min-width: 450px)": "minmax(9rem, 1fr) minmax(9rem, 1fr) auto",
+      "@media (min-width: 960px)": "minmax(12rem, 1fr) 10rem 10rem auto",
+      "@media (max-width: 350px)": "minmax(0, 1fr)",
+    },
+    gap: "0.5rem",
+    alignItems: "center",
+  },
+  searchField: {
+    gridColumn: { default: "1 / -1", "@media (min-width: 960px)": "auto" },
+  },
+  filterSelect: { inlineSize: "100%" },
+  filterAction: {
+    display: "grid",
+    gridColumn: { default: "1 / -1", "@media (min-width: 450px)": "auto" },
+    justifyItems: "end",
+  },
+  libraryEmpty: {
+    backgroundColor: tokens["--muted"],
     borderRadius: tokens["--radius"],
     borderStyle: "solid",
     borderWidth: 1,
     borderColor: tokens["--card-border"],
-    padding: "1rem",
+  },
+  folderFields: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr) auto",
+    gap: "0.5rem",
+  },
+  folderList: { margin: 0, padding: 0, listStyle: "none" },
+  folderListItem: {
+    borderBlockStartStyle: "solid",
+    borderBlockStartWidth: 1,
+    borderBlockStartColor: tokens["--card-border"],
+    paddingBlock: "0.35rem",
   },
   formGrid: {
     display: "grid",
