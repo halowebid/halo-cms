@@ -62,6 +62,8 @@ func TestInverseRelationGraph(t *testing.T) {
 		{"inverse collision", source, []models.PostType{target, other}, false},
 		{"candidate duplicate", inverseType("articles", source.Fields[0], inverseField("f2", "editor", "authors", "articles", "one")), []models.PostType{target}, false},
 		{"target adds field", inverseType("authors", models.Field{ID: "a", Key: "articles", Label: "Articles", Kind: "text"}), []models.PostType{source, target}, false},
+		{"new self relation", inverseType("articles", inverseField("f", "parent", "articles", "children", "many")), nil, true},
+		{"new self collision", inverseType("articles", inverseField("f", "parent", "articles", "parent", "many")), nil, false},
 		{"self valid", inverseType("articles", inverseField("f", "parent", "articles", "children", "many")), []models.PostType{inverseType("articles")}, true},
 		{"self collision", inverseType("articles", inverseField("f", "parent", "articles", "parent", "many")), []models.PostType{inverseType("articles")}, false},
 	}

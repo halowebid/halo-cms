@@ -26,10 +26,7 @@ func validateRelationGraph(candidate models.PostType, active []models.PostType) 
 	for _, value := range active {
 		types[value.Key] = value
 	}
-	_, candidateActive := types[candidate.Key]
-	if candidateActive {
-		types[candidate.Key] = candidate
-	}
+	types[candidate.Key] = candidate
 
 	names := make(map[string]map[string]bool)
 	for _, value := range types {
@@ -38,20 +35,7 @@ func validateRelationGraph(candidate models.PostType, active []models.PostType) 
 			names[value.Key][field.Key] = true
 		}
 	}
-	if !candidateActive {
-		names[candidate.Key] = make(map[string]bool)
-		for _, field := range candidate.Fields {
-			names[candidate.Key][field.Key] = true
-		}
-	}
-	sources := make([]models.PostType, 0, len(types)+1)
-	for _, value := range types {
-		sources = append(sources, value)
-	}
-	if !candidateActive {
-		sources = append(sources, candidate)
-	}
-	for _, source := range sources {
+	for _, source := range types {
 		for _, field := range source.Fields {
 			c := field.Constraints
 			if field.Kind != "relation" || c == nil || c.InverseKey == "" {
