@@ -179,7 +179,7 @@ func Callback(r *web.Request) *web.Response {
 	}
 	setup := login.SetupProof != ""
 	if setup {
-		if installed.AuthMode != "" || subtle.ConstantTimeCompare([]byte(login.SetupProof), []byte(settings.setupProof())) != 1 {
+		if installed.AuthMode != "" || subtle.ConstantTimeCompare([]byte(login.SetupProof), []byte(settings.setupProof(r))) != 1 {
 			return failure(http.StatusForbidden)
 		}
 	} else if installed.AuthMode != models.AuthOIDC {

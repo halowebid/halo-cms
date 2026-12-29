@@ -84,7 +84,7 @@ func SetupSite(r *web.Request) *web.Response {
 	if installation(r).AuthMode != "" {
 		return private(web.Abort(http.StatusNotFound))
 	}
-	if laravel.ServicesOf[*Settings](r).setupProof() == "" {
+	if laravel.ServicesOf[*Settings](r).setupProof(r) == "" {
 		return private(web.Abort(http.StatusServiceUnavailable))
 	}
 	site, err := r.Validate[siteForm]()
@@ -110,7 +110,7 @@ type installForm struct {
 func (f *installForm) Rules() validation.Rules {
 	laravel := f.Mode == models.AuthLaravel
 	return validation.For(f,
-		rule.Field(&f.Token, rule.Required, rule.Max(256)),
+		rule.Field(&f.Token, rule.Max(256)),
 		rule.Field(&f.Mode, rule.Required, rule.In(models.AuthLaravel, models.AuthOIDC, models.AuthOff)),
 		rule.Field(&f.Name, rule.When(laravel, rule.Required, rule.Max(255))),
 		rule.Field(&f.Email, rule.When(laravel, rule.Required, rule.Email, rule.Max(255))),
@@ -141,7 +141,7 @@ func Setup(r *web.Request) *web.Response {
 	if mode == models.AuthOIDC && !oidcAvailable {
 		mode = models.AuthLaravel
 	}
-	locked := settings.setupProof() == ""
+	locked := settings.setupProof(r) == ""
 	draft, hasDraft := r.Session().Value[siteForm](siteSetupKey)
 	if !hasDraft {
 		draft = siteForm{Name: config.From(r).App.Name, Language: "en", Timezone: "UTC"}
@@ -151,7 +151,7 @@ func Setup(r *web.Request) *web.Response {
 		step = "authentication"
 	}
 	res := private(inertia.Render("setup", inertia.Props{
-		"step": step, "defaultMode": mode, "oidcAvailable": oidcAvailable, "locked": locked,
+		"step": step, "defaultMode": mode, "oidcAvailable": oidcAvailable, "locked": locked, "localSetup": settings.localSetup(r),
 		"appURL": settings.appURL, "siteName": draft.Name, "siteLanguage": draft.Language, "siteTimezone": draft.Timezone,
 	}))
 	if locked {
@@ -165,14 +165,14 @@ func Install(r *web.Request) *web.Response {
 		return private(web.Abort(http.StatusNotFound))
 	}
 	settings := laravel.ServicesOf[*Settings](r)
-	if settings.setupProof() == "" {
+	if settings.setupProof(r) == "" {
 		return private(web.Abort(http.StatusServiceUnavailable))
 	}
 	input, err := r.Validate[installForm]()
 	if err != nil {
 		return installationFormError(r, "/setup", err)
 	}
-	if !settings.matchesSetupToken(input.Token) {
+	if !settings.localSetup(r) && !settings.matchesSetupToken(input.Token) {
 		return private(web.Abort(http.StatusForbidden))
 	}
 
@@ -184,7 +184,7 @@ func Install(r *web.Request) *web.Response {
 	switch input.Mode {
 	case models.AuthOIDC:
 		r.Session().Regenerate()
-		return begin(r, settings, "", settings.setupProof(), site)
+		return begin(r, settings, "", settings.setupProof(r), site)
 	case models.AuthOff:
 		return finishInstallation(r, models.Installation{AuthMode: models.AuthOff}, site)
 	case models.AuthLaravel:
@@ -203,7 +203,10 @@ func (s *Settings) matchesSetupToken(token string) bool {
 	return subtle.ConstantTimeCompare(expected[:], provided[:]) == 1
 }
 
-func (s *Settings) setupProof() string {
+func (s *Settings) setupProof(r *web.Request) string {
+	if s.localSetup(r) {
+		return "local-loopback"
+	}
 	if len(s.setupToken) < 32 || len(s.setupToken) > 256 {
 		return ""
 	}

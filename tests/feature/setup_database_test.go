@@ -13,6 +13,25 @@ import (
 
 const setupOrigin = "http://localhost:8000"
 
+func TestLocalSetupWithoutToken(t *testing.T) {
+	client := laraveltest.New(t, bootstrap.Options(), laraveltest.Env(map[string]string{
+		"APP_ENV": "local", "APP_URL": setupOrigin, "SETUP_TOKEN": "", "DATABASE_URL": "sqlite:" + filepath.Join(t.TempDir(), "local.sqlite"), "SESSION_DRIVER": "database", "CACHE_STORE": "database", "OTEL_SDK_DISABLED": "true",
+	}))
+	local := client.WithIP("127.0.0.1").WithHeader("Origin", setupOrigin)
+	remote := client.WithIP("192.0.2.10").WithHeader("Origin", setupOrigin)
+	remote.Post(setupOrigin+"/setup/database", url.Values{}).AssertStatus(503)
+	local.WithHeader("X-Forwarded-For", "192.0.2.10").Post(setupOrigin+"/setup/database", url.Values{}).AssertStatus(503)
+	local.WithHeader("Origin", "https://other.example").Post(setupOrigin+"/setup/database", url.Values{}).AssertStatus(403)
+	assertSetupTable(t, client, false)
+	local.Get(setupOrigin+"/setup/database").AssertOK().AssertProp("localSetup", true)
+	local.Post(setupOrigin+"/setup/database", url.Values{}).AssertRedirect("/setup")
+	local.Get(setupOrigin+"/setup").AssertOK().AssertProp("localSetup", true)
+	form := url.Values{"mode": {"off"}, "site_name": {"Local CMS"}, "site_language": {"en"}, "site_timezone": {"UTC"}}
+	remote.Post(setupOrigin+"/setup", form).AssertStatus(503)
+	local.Post(setupOrigin+"/setup", form).AssertRedirect("/setup/complete")
+	local.Post(setupOrigin+"/setup", form).AssertStatus(404)
+}
+
 func TestSetupPreparesAnEmptyDatabase(t *testing.T) {
 	client := freshSetupDatabase(t, setupToken)
 	form := url.Values{"setup_token": {setupToken}}

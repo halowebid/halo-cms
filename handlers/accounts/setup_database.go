@@ -2,8 +2,10 @@ package accounts
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/halowebid/halo-cms/database/migrations"
@@ -18,6 +20,7 @@ import (
 const setupDatabaseCheckTimeout = 3 * time.Second
 
 type setupDatabasePage struct {
+	LocalSetup bool
 	Message    string
 	CanPrepare bool
 	Upgrade    bool
@@ -35,9 +38,10 @@ func ShowSetupDatabase(r *web.Request) *web.Response {
 	if response != nil {
 		return response
 	}
-	if laravel.ServicesOf[*Settings](r).setupProof() == "" {
+	if laravel.ServicesOf[*Settings](r).setupProof(r) == "" {
 		return setupDatabaseFailure("Set SETUP_TOKEN on the server to unlock setup.", http.StatusServiceUnavailable)
 	}
+	page.LocalSetup = laravel.ServicesOf[*Settings](r).localSetup(r)
 	return renderSetupDatabase(page)
 }
 
@@ -55,14 +59,15 @@ func PrepareSetupDatabase(r *web.Request) *web.Response {
 	if response != nil {
 		return response
 	}
-	if settings.setupProof() == "" {
+	if settings.setupProof(r) == "" {
 		return setupDatabaseFailure("Set SETUP_TOKEN on the server to unlock setup.", http.StatusServiceUnavailable)
 	}
+	page.LocalSetup = settings.localSetup(r)
 	input, err := r.Bind[setupDatabaseForm]()
 	if err != nil {
 		return setupDatabaseFailure("Enter the setup token and try again.", http.StatusUnprocessableEntity)
 	}
-	if !settings.matchesSetupToken(input.Token) {
+	if !page.LocalSetup && !settings.matchesSetupToken(input.Token) {
 		page.Message = "The setup token is not valid."
 		return renderSetupDatabase(page).WithStatus(http.StatusForbidden)
 	}
@@ -132,6 +137,26 @@ func inspectSetupDatabase(ctx context.Context) (setupDatabasePage, *web.Response
 	return page, nil
 }
 
+func (s *Settings) localSetup(r *web.Request) bool {
+	if s.environment != "local" {
+		return false
+	}
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil || !net.ParseIP(peer).IsLoopback() {
+		return false
+	}
+	app, err := url.Parse(s.appURL)
+	if err != nil || !strings.EqualFold(r.Host, app.Host) || (!strings.EqualFold(app.Hostname(), "localhost") && !net.ParseIP(app.Hostname()).IsLoopback()) {
+		return false
+	}
+	for header := range r.Header {
+		if header == "Forwarded" || header == "X-Real-Ip" || strings.HasPrefix(header, "X-Forwarded-") {
+			return false
+		}
+	}
+	return r.Method == http.MethodGet || sameSetupOrigin(r, s.appURL)
+}
+
 func sameSetupOrigin(r *web.Request, appURL string) bool {
 	app, err := url.Parse(appURL)
 	if err != nil || app.Host == "" || (app.Scheme != "http" && app.Scheme != "https") {
@@ -171,6 +196,6 @@ func setupDatabaseFailure(message string, status int) *web.Response {
 
 func renderSetupDatabase(page setupDatabasePage) *web.Response {
 	return inertia.Render("setup", inertia.Props{
-		"step": "database", "message": page.Message, "canPrepare": page.CanPrepare, "upgrade": page.Upgrade,
+		"step": "database", "localSetup": page.LocalSetup, "message": page.Message, "canPrepare": page.CanPrepare, "upgrade": page.Upgrade,
 	})
 }

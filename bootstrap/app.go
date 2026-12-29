@@ -44,7 +44,12 @@ func Options() laravel.Options {
 			Health:   "/up",
 			Channels: routes.Channels,
 		},
-		Middleware: func(m *laravel.Middleware, _ *config.Config) {
+		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
+			// Keep the proxy marker so local setup can reject forwarded requests.
+			if cfg.App.Env == "local" {
+				m.TrustedProxies = []string{"127.0.0.1", "::1"}
+				m.TrustedHeaders = []string{"X-Forwarded-For"}
+			}
 			m.Remove(middleware.HandleCORS{})
 			m.Global.Prepend(web.MiddlewareFunc(protectResponse))
 			m.Web.Prepend(web.MiddlewareFunc(accounts.LoadInstallation))
