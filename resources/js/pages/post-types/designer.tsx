@@ -135,6 +135,28 @@ export function useDesignerFields(
     closeEditor()
   })
 
+  const renameTarget = useEventCallback((previous: string, next: string) => {
+    setFields((current) =>
+      current.map((item) => {
+        const { field } = item
+
+        if (
+          field.kind !== "relation" ||
+          field.constraints?.targetTypeKey !== previous
+        )
+          return item
+
+        return {
+          ...item,
+          field: {
+            ...field,
+            constraints: { ...field.constraints, targetTypeKey: next },
+          },
+        }
+      }),
+    )
+  })
+
   const removeField = useEventCallback((id: string) => {
     markDirty()
     const index = fields.findIndex((item) => item.localId === id)
@@ -178,6 +200,7 @@ export function useDesignerFields(
     addField,
     addRelation,
     removeField,
+    renameTarget,
     moveField,
   }
 }
@@ -314,6 +337,7 @@ export function PostTypeDesigner({
     finish,
     closeEditor,
     removeField,
+    renameTarget,
     moveField,
   } = useDesignerFields(initial, markDirty)
 
@@ -322,6 +346,11 @@ export function PostTypeDesigner({
 
   const base = "/dashboard/post-types"
 
+  const rename = useEventCallback((next: string) => {
+    renameTarget(key, next)
+    setKey(next)
+  })
+
   const changeLabel = useEventCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
       const value = event.target.value
@@ -329,7 +358,7 @@ export function PostTypeDesigner({
 
       if (!pluralEdited.current) setPlural(suggestPlural(value))
 
-      if (!keyEdited.current) setKey(suggestKey(value))
+      if (!keyEdited.current) rename(suggestKey(value))
     },
   )
 
@@ -342,7 +371,7 @@ export function PostTypeDesigner({
 
   const changeKey = useEventCallback((event: ChangeEvent<HTMLInputElement>) => {
     keyEdited.current = true
-    setKey(event.target.value)
+    rename(event.target.value)
   })
 
   const changeKind = useEventCallback((value: PostType["kind"] | null) => {
@@ -916,6 +945,20 @@ export function ActivationForm({
   )
 }
 
+function describeField(field: Field) {
+  if (field.kind !== "relation" || !field.constraints)
+    return fieldKindLabel(field.kind)
+  const { targetTypeKey, cardinality, inverseCardinality } = field.constraints
+
+  const pattern = relationPatterns.find(
+    (item) =>
+      item.cardinality === cardinality &&
+      item.inverseCardinality === inverseCardinality,
+  )
+
+  return `${pattern?.label ?? "Relation"} → ${targetTypeKey ? targetTypeKey : "Choose target"}`
+}
+
 export function DesignerFieldRow({
   item,
   index,
@@ -963,7 +1006,7 @@ export function DesignerFieldRow({
           type="button"
           id={`summary-${localId}`}
           aria-haspopup="dialog"
-          aria-label={`Edit ${name}, ${fieldKindLabel(field.kind)}${field.required ? ", required" : ""}`}
+          aria-label={`Edit ${name}, ${describeField(field)}${field.required ? ", required" : ""}`}
           onClick={edit}
           {...stylex.props(styles.disclosure)}
         >
@@ -971,7 +1014,7 @@ export function DesignerFieldRow({
           <Box render={<span {...stylex.props(styles.fieldName)} />}>
             <strong>{name}</strong>
             <Box render={<span {...stylex.props(styles.meta)} />}>
-              {fieldKindLabel(field.kind)}
+              {describeField(field)}
               {field.required ? " · Required" : ""}
             </Box>
           </Box>
