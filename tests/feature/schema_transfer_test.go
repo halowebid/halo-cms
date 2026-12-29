@@ -239,6 +239,10 @@ func TestACFJSONImportPreviewAndSave(t *testing.T) {
 		"label": {imported.Label}, "plural": {imported.Plural}, "key": {imported.Key}, "kind": {imported.Kind},
 		"fieldsJson": {string(fieldsJSON)}, "acfGroupKey": {imported.ACFGroupKey},
 	}
+	form.Del("acfGroupKey")
+	client.From(postTypesPath+"/create").Post(postTypesPath, form).AssertInvalid("form")
+	client.AssertDatabaseCount("post_types", 0)
+	form.Set("acfGroupKey", imported.ACFGroupKey)
 	client.Post(postTypesPath, form).AssertValid().AssertInertia("post-types/edit").
 		AssertProp("postType.acfGroupKey", "group_property").
 		AssertProp("postType.fields.3.fields.2.acfFieldKey", "field_orientation")

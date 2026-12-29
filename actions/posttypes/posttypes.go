@@ -180,11 +180,17 @@ func validate(value models.PostType) error {
 	if len(value.Fields) > 100 {
 		return invalid("Too many fields.")
 	}
-	ids := map[string]bool{}
-	return validateFieldList(value.Fields, ids, 0, len(value.Locales) > 0)
+	var sources map[string]bool
+	if value.ACFGroupKey != "" {
+		if !acfKeyPattern.MatchString(value.ACFGroupKey) {
+			return invalid("Invalid ACF group key.")
+		}
+		sources = make(map[string]bool)
+	}
+	return validateFieldList(value.Fields, make(map[string]bool), sources, 0, len(value.Locales) > 0)
 }
 
-func validateFieldList(list []models.Field, ids map[string]bool, depth int, hasLocales bool) error {
+func validateFieldList(list []models.Field, ids, sources map[string]bool, depth int, hasLocales bool) error {
 	if depth > 4 {
 		return invalid("Field nesting cannot exceed 4 levels.")
 	}
@@ -256,11 +262,13 @@ func validateFieldList(list []models.Field, ids map[string]bool, depth int, hasL
 			return invalid("Nested fields are only supported on group, repeater, and flexible content fields.")
 		}
 		if field.ACFFieldKey != "" {
-			sourceID := "acf:" + field.ACFFieldKey
-			if !acfKeyPattern.MatchString(field.ACFFieldKey) || ids[sourceID] {
+			if sources == nil {
+				return invalid("An ACF field must belong to an ACF group.")
+			}
+			if !acfKeyPattern.MatchString(field.ACFFieldKey) || sources[field.ACFFieldKey] {
 				return invalid("Each ACF field key must be valid and unique.")
 			}
-			ids[sourceID] = true
+			sources[field.ACFFieldKey] = true
 		}
 		ids[field.ID], keys[field.Key] = true, true
 		fieldsByKey[field.Key] = field
@@ -295,7 +303,7 @@ func validateFieldList(list []models.Field, ids map[string]bool, depth int, hasL
 			}
 		}
 		if field.Kind == "group" || field.Kind == "repeater" {
-			if err := validateFieldList(field.Fields, ids, depth+1, hasLocales); err != nil {
+			if err := validateFieldList(field.Fields, ids, sources, depth+1, hasLocales); err != nil {
 				return err
 			}
 		}
@@ -312,7 +320,7 @@ func validateFieldList(list []models.Field, ids map[string]bool, depth int, hasL
 					return invalid("Each flexible layout must define at least one field.")
 				}
 				ids[layout.ID], layoutKeys[layout.Key] = true, true
-				if err := validateFieldList(layout.Fields, ids, depth+1, hasLocales); err != nil {
+				if err := validateFieldList(layout.Fields, ids, sources, depth+1, hasLocales); err != nil {
 					return err
 				}
 			}
@@ -929,9 +937,6 @@ func Save(ctx context.Context, actor, id string, input models.PostType) (string,
 			}
 			input.ACFGroupKey = previous.ACFGroupKey
 			collectKnownIDs(previous.Fields, known)
-		}
-		if input.ACFGroupKey != "" && !acfKeyPattern.MatchString(input.ACFGroupKey) {
-			return invalid("Invalid ACF group key.")
 		}
 		if err := assignFieldIDs(input.Fields, known); err != nil {
 			return err
