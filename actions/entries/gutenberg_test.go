@@ -153,3 +153,15 @@ func TestGutenbergInvalidDelimiters(t *testing.T) {
 		}
 	}
 }
+
+func TestGutenbergMixedClassicPlacements(t *testing.T) {
+	source := `Intro<p>Garden <strong>House</strong></p><img src="/garden.jpg" alt="Garden"><p>Rooms</p><img src="/missing.jpg"><img src="/missing.jpg">End`
+	result := ConvertGutenbergToLexical(source, map[string]string{"/garden.jpg": "garden"})
+	if len(result.Diagnostics) != 2 {
+		t.Fatalf("expected both missing placements, got %+v", result.Diagnostics)
+	}
+	nodes := result.Document.Root.Children
+	if len(nodes) != 5 || nodes[0].Children[0].Text != "Intro" || nodes[1].Children[1].Text != "House" || nodes[2].AssetID != "garden" || nodes[3].Children[0].Text != "Rooms" || nodes[4].Children[0].Text != "End" {
+		t.Fatalf("lost mixed content: %+v", nodes)
+	}
+}

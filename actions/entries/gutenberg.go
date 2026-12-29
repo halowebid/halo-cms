@@ -237,24 +237,35 @@ func convertWPBlock(blockName, attrsJSON, innerHTML string, mediaByURL map[strin
 }
 
 func convertClassicHTML(raw string, mediaByURL map[string]string, res *GutenbergConversionResult) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return
-	}
-	if strings.Contains(trimmed, "<p") {
-		for _, p := range extractAllTagInners(trimmed, "p") {
-			res.Document.Root.Children = append(res.Document.Root.Children, LexicalNode{
-				Type:     "paragraph",
-				Version:  1,
-				Children: parseInlineHTML(p),
-			})
+	cursor := 0
+	for _, tag := range htmlTagRe.FindAllStringSubmatchIndex(raw, -1) {
+		if tag[0] < cursor {
+			continue
 		}
-		return
+		name := strings.ToLower(raw[tag[4]:tag[5]])
+		if name != "p" && name != "img" && name != "figure" {
+			continue
+		}
+		appendClassicText(raw[cursor:tag[0]], res)
+		cursor = tag[1]
+		if name == "img" {
+			convertImageHTML(raw[tag[0]:cursor], mediaByURL, res)
+		}
+		if name == "figure" {
+			if end := strings.Index(raw[cursor:], "</figure>"); end >= 0 {
+				figure := raw[cursor : cursor+end]
+				if strings.Count(strings.ToLower(figure), "<img") == 1 {
+					convertImageHTML(figure, mediaByURL, res)
+					cursor += end + len("</figure>")
+				}
+			}
+		}
 	}
-	if strings.Contains(strings.ToLower(trimmed), "<img") {
-		convertImageHTML(trimmed, mediaByURL, res)
-		return
-	}
+	appendClassicText(raw[cursor:], res)
+}
+
+func appendClassicText(raw string, res *GutenbergConversionResult) {
+	trimmed := strings.TrimSpace(raw)
 	nodes := parseInlineHTML(trimmed)
 	if len(nodes) > 0 {
 		res.Document.Root.Children = append(res.Document.Root.Children, LexicalNode{
