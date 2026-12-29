@@ -1,5 +1,3 @@
-import type { ChangeEvent } from "react"
-
 import { Link } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 
@@ -9,6 +7,13 @@ import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { HStack } from "@/components/ui/hstack"
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { useEventCallback } from "@/hooks/use-event-callback"
@@ -62,23 +67,17 @@ export function MediaFieldInput({
   const byId = new Map(mediaAssets.map((asset) => [asset.id, asset]))
   const current = selectedIds(value, isMany)
   const selectedSet = new Set(current)
+  const selectedOption = options.find((asset) => asset.id === current[0])
 
-  const handleSingleSelect = useEventCallback(
-    (event: ChangeEvent<HTMLSelectElement>) => {
-      onChange?.(event.target.value)
-    },
-  )
+  const handleSingleSelect = useEventCallback((next: string | null) => {
+    onChange?.(next ?? "")
+  })
 
-  const handleAddGallery = useEventCallback(
-    (event: ChangeEvent<HTMLSelectElement>) => {
-      const picked = event.target.value
+  const handleAddGallery = useEventCallback((picked: string | null) => {
+    if (!picked || selectedSet.has(picked)) return
 
-      if (!picked || selectedSet.has(picked)) return
-
-      onChange?.([...current, picked])
-      event.target.value = ""
-    },
-  )
+    onChange?.([...current, picked])
+  })
 
   const removeAt = useEventCallback((index: number) => {
     const next = current.filter((_, i) => i !== index)
@@ -131,37 +130,38 @@ export function MediaFieldInput({
         </Box>
       )}
       {isMany ? (
-        <select
-          id={controlId}
-          aria-describedby={describedBy}
-          defaultValue=""
-          onChange={handleAddGallery}
-          {...stylex.props(styles.select)}
-        >
-          <option value="">Add asset from Media library...</option>
-          {options
-            .filter((asset) => !selectedSet.has(asset.id))
-            .map((asset) => (
-              <option key={asset.id} value={asset.id}>
-                {asset.name} ({asset.mimeType})
-              </option>
-            ))}
-        </select>
+        <Select value="" onValueChange={handleAddGallery}>
+          <SelectTrigger id={controlId} aria-describedby={describedBy}>
+            <SelectValue>Add asset from Media library...</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {options
+              .filter((asset) => !selectedSet.has(asset.id))
+              .map((asset) => (
+                <SelectItem key={asset.id} value={asset.id}>
+                  {asset.name} ({asset.mimeType})
+                </SelectItem>
+              ))}
+          </SelectPopup>
+        </Select>
       ) : (
-        <select
-          id={controlId}
-          aria-describedby={describedBy}
-          value={current[0] ?? ""}
-          onChange={handleSingleSelect}
-          {...stylex.props(styles.select)}
-        >
-          <option value="">No asset selected</option>
-          {options.map((asset) => (
-            <option key={asset.id} value={asset.id}>
-              {asset.name} ({asset.mimeType})
-            </option>
-          ))}
-        </select>
+        <Select value={current[0] ?? ""} onValueChange={handleSingleSelect}>
+          <SelectTrigger id={controlId} aria-describedby={describedBy}>
+            <SelectValue>
+              {selectedOption
+                ? `${selectedOption.name} (${selectedOption.mimeType})`
+                : "No asset selected"}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            <SelectItem value="">No asset selected</SelectItem>
+            {options.map((asset) => (
+              <SelectItem key={asset.id} value={asset.id}>
+                {asset.name} ({asset.mimeType})
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
       )}
       {options.length === 0 && (
         <Text size="small" tone="muted">
@@ -262,15 +262,5 @@ const styles = stylex.create({
     objectFit: "cover",
     borderRadius: tokens["--radius"],
     backgroundColor: tokens["--muted"],
-  },
-  select: {
-    borderColor: tokens["--input"],
-    borderRadius: tokens["--radius"],
-    borderStyle: "solid",
-    borderWidth: 1,
-    backgroundColor: tokens["--background"],
-    color: tokens["--foreground"],
-    padding: "0.45rem 0.65rem",
-    fontSize: "0.875rem",
   },
 })
