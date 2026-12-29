@@ -90,12 +90,15 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 		Field:   "file",
 		Name:    "snapshot.json",
 		Content: snapshotBytes,
-	}).AssertValid()
+	}).AssertValid().AssertOK()
 
 	var sites []models.WPMigrationSite
 	client.ActingAs(&admin).Get("/dashboard/migrations/wordpress").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("sites", func(value []models.WPMigrationSite) bool { sites = value; return len(value) == 1 }).Etc()
 	})
+	if len(sites) != 1 {
+		t.Fatal("expected one uploaded snapshot")
+	}
 	siteID := sites[0].ID
 
 	client.CommandArgs([]string{"wordpress:rehearse", siteID}).AssertSuccessful().
