@@ -234,6 +234,115 @@ func RestoreRevision(r *web.Request) *web.Response {
 	return web.Redirect(path).WithStatus(http.StatusSeeOther)
 }
 
+type publishInput struct {
+	SchemaRevision string `json:"schemaRevision"`
+	ExpectedDraft  string `json:"expectedDraft"`
+	Locale         string `json:"locale"`
+	Mode           string `json:"mode"`
+}
+
+func (f *publishInput) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.SchemaRevision, rule.Max(255)),
+		rule.Field(&f.ExpectedDraft, rule.Max(255)),
+		rule.Field(&f.Locale, rule.Max(64)),
+		rule.Field(&f.Mode, rule.In("keep_draft", "replace_with_published")),
+	)
+}
+
+func Publish(r *web.Request) *web.Response {
+	form, err := r.Validate[publishInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	typeID := r.PathValue("type")
+	docID := r.PathValue("document")
+	if err := entries.Publish(r, scope, typeID, docID, entries.Input{
+		SchemaRevision: form.SchemaRevision,
+		ExpectedDraft:  form.ExpectedDraft,
+		Locale:         form.Locale,
+	}); err != nil {
+		return failure(err)
+	}
+	path := "/dashboard/content/" + typeID + "/" + docID + "/edit"
+	if form.Locale != "" {
+		path += "?locale=" + form.Locale
+	}
+	return web.Redirect(path).WithStatus(http.StatusSeeOther)
+}
+
+func Unpublish(r *web.Request) *web.Response {
+	form, err := r.Validate[publishInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	typeID := r.PathValue("type")
+	docID := r.PathValue("document")
+	if err := entries.Unpublish(r, scope, typeID, docID, form.Mode, entries.Input{
+		SchemaRevision: form.SchemaRevision,
+		ExpectedDraft:  form.ExpectedDraft,
+		Locale:         form.Locale,
+	}); err != nil {
+		return failure(err)
+	}
+	path := "/dashboard/content/" + typeID + "/" + docID + "/edit"
+	if form.Locale != "" {
+		path += "?locale=" + form.Locale
+	}
+	return web.Redirect(path).WithStatus(http.StatusSeeOther)
+}
+
+func Discard(r *web.Request) *web.Response {
+	form, err := r.Validate[publishInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	typeID := r.PathValue("type")
+	docID := r.PathValue("document")
+	if err := entries.DiscardDraft(r, scope, typeID, docID, entries.Input{
+		SchemaRevision: form.SchemaRevision,
+		ExpectedDraft:  form.ExpectedDraft,
+		Locale:         form.Locale,
+	}); err != nil {
+		return failure(err)
+	}
+	path := "/dashboard/content/" + typeID + "/" + docID + "/edit"
+	if form.Locale != "" {
+		path += "?locale=" + form.Locale
+	}
+	return web.Redirect(path).WithStatus(http.StatusSeeOther)
+}
+
+func Preview(r *web.Request) *web.Response {
+	query, err := r.Query[filters]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	doc, err := entries.BuildDraftPreview(r, scope, r.PathValue("type"), r.PathValue("document"), query.Locale)
+	if err != nil {
+		return failure(err)
+	}
+	return inertia.Render("entries/preview", inertia.Props{
+		"document": doc,
+	})
+}
+
 func Autosave(r *web.Request) *web.Response {
 	form, err := r.Validate[input]()
 	if err != nil {

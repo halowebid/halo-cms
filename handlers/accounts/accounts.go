@@ -58,12 +58,13 @@ func Share(r *web.Request) inertia.Props {
 	admin := !enabled || signedIn && isInstallationAdmin(installation(r), subject)
 	scope, _ := AccessScope(r)
 	props := inertia.Props{
-		"menuAuthEnabled":   enabled,
-		"menuSignedIn":      signedIn,
-		"menuManageCMS":     admin,
-		"menuDesignTypes":   scope.CanDesignTypes,
-		"menuActivateTypes": scope.CanActivateTypes,
-		"menuManageContent": scope.CanManageContent,
+		"menuAuthEnabled":    enabled,
+		"menuSignedIn":       signedIn,
+		"menuManageCMS":      admin,
+		"menuDesignTypes":    scope.CanDesignTypes,
+		"menuActivateTypes":  scope.CanActivateTypes,
+		"menuManageContent":  scope.CanManageContent,
+		"menuPublishContent": scope.CanPublishContent,
 	}
 	if site := installation(r).Settings(); site.Name != "" {
 		props["name"] = site.Name

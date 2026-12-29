@@ -34,10 +34,21 @@ type document struct {
 }
 
 type variant struct {
-	ID      string `db:"id"`
-	Locale  string `db:"locale"`
-	DraftID string `db:"draft_id"`
-	Version int    `db:"version"`
+	ID          string `db:"id"`
+	Locale      string `db:"locale"`
+	DraftID     string `db:"draft_id"`
+	PublishedID string `db:"published_id"`
+	Version     int    `db:"version"`
+}
+
+func publicationState(draftID, publishedID string) string {
+	if publishedID == "" {
+		return "draft"
+	}
+	if publishedID == draftID {
+		return "published"
+	}
+	return "modified"
 }
 
 type revision struct {
@@ -116,7 +127,16 @@ func List(ctx context.Context, scope models.AccessScope, typeID, search, status 
 		if err != nil {
 			return nil, false, err
 		}
-		result = append(result, models.Entry{ID: row.ID, Title: row.Title, Status: row.Status, Locale: defLocale, DraftID: v.DraftID, Values: map[string]json.RawMessage{}})
+		result = append(result, models.Entry{
+			ID:               row.ID,
+			Title:            row.Title,
+			Status:           row.Status,
+			Locale:           defLocale,
+			DraftID:          v.DraftID,
+			PublishedID:      v.PublishedID,
+			PublicationState: publicationState(v.DraftID, v.PublishedID),
+			Values:           map[string]json.RawMessage{},
+		})
 	}
 	return result, more, nil
 }
@@ -211,7 +231,17 @@ func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessSc
 		}
 	}
 	if isDefault {
-		return models.Entry{ID: row.ID, Title: row.Title, Status: row.Status, Locale: locale, AvailableLocales: available, DraftID: defVariant.DraftID, Values: filterReadableValues(pt, scope, defValues)}, nil
+		return models.Entry{
+			ID:               row.ID,
+			Title:            row.Title,
+			Status:           row.Status,
+			Locale:           locale,
+			AvailableLocales: available,
+			DraftID:          defVariant.DraftID,
+			PublishedID:      defVariant.PublishedID,
+			PublicationState: publicationState(defVariant.DraftID, defVariant.PublishedID),
+			Values:           filterReadableValues(pt, scope, defValues),
+		}, nil
 	}
 	merged := mergeSharedAndLocalized(pt.Fields, defValues, nil)
 	locVariant, err := findVariant(ctx, row.ID, locale)
@@ -221,12 +251,31 @@ func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessSc
 			return models.Entry{}, loadErr
 		}
 		merged = mergeSharedAndLocalized(pt.Fields, defValues, locValues)
-		return models.Entry{ID: row.ID, Title: row.Title, Status: row.Status, Locale: locale, AvailableLocales: available, DraftID: locVariant.DraftID, Values: filterReadableValues(pt, scope, merged)}, nil
+		return models.Entry{
+			ID:               row.ID,
+			Title:            row.Title,
+			Status:           row.Status,
+			Locale:           locale,
+			AvailableLocales: available,
+			DraftID:          locVariant.DraftID,
+			PublishedID:      locVariant.PublishedID,
+			PublicationState: publicationState(locVariant.DraftID, locVariant.PublishedID),
+			Values:           filterReadableValues(pt, scope, merged),
+		}, nil
 	}
 	if err != models.ErrNotFound {
 		return models.Entry{}, err
 	}
-	return models.Entry{ID: row.ID, Title: row.Title, Status: row.Status, Locale: locale, AvailableLocales: available, DraftID: "", Values: filterReadableValues(pt, scope, merged)}, nil
+	return models.Entry{
+		ID:               row.ID,
+		Title:            row.Title,
+		Status:           row.Status,
+		Locale:           locale,
+		AvailableLocales: available,
+		DraftID:          "",
+		PublicationState: "draft",
+		Values:           filterReadableValues(pt, scope, merged),
+	}, nil
 }
 
 func filterReadableValues(pt models.PostType, scope models.AccessScope, values map[string]json.RawMessage) map[string]json.RawMessage {
@@ -509,6 +558,9 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 				return invalid("Entry status has changed.")
 			}
 			if operation == "trash" {
+				if _, err := db.Table("document_variants").WhereEq("document_id", id).Update(ctx, db.Values{"published_id": ""}); err != nil {
+					return err
+				}
 				if _, err := db.Table("field_unique_claims").WhereEq("document_id", id).Delete(ctx); err != nil {
 					return err
 				}

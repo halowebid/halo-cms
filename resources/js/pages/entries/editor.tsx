@@ -29,6 +29,7 @@ import { Workspace } from "@/layouts/workspace"
 import { isFieldVisible } from "@/lib/field-kinds"
 import { tokens } from "@/styles/tokens.stylex"
 
+import { PublishBar } from "./publish-bar"
 import { RevisionsPanel } from "./revisions-panel"
 
 function tabName(field: Field): string {
@@ -187,6 +188,16 @@ export function EntryEditor({
           entry={entry}
           currentLocale={currentLocale}
         />
+        {entry && (
+          <PublishBar
+            base={base}
+            currentLocale={currentLocale}
+            dirty={dirty}
+            draftId={autosave.draftId}
+            entry={entry}
+            postType={postType}
+          />
+        )}
         {entry && autosave.status !== "idle" && (
           <AutosaveNotice
             note={autosave.note}

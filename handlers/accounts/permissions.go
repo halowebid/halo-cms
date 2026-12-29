@@ -33,6 +33,10 @@ func RequireManageContent(r *web.Request, next web.Next) *web.Response {
 	return requireScope(r, next, func(s models.AccessScope) bool { return s.CanManageContent })
 }
 
+func RequirePublishContent(r *web.Request, next web.Next) *web.Response {
+	return requireScope(r, next, func(s models.AccessScope) bool { return s.CanPublishContent })
+}
+
 func requireScope(r *web.Request, next web.Next, allowed func(models.AccessScope) bool) *web.Response {
 	if installation(r).AuthMode == models.AuthOff {
 		inertia.WithoutSSR(r)

@@ -139,7 +139,41 @@ export interface Entry {
   locale?: string
   availableLocales?: string[]
   draftId: string
+  publishedId?: string
+  publicationState?: "draft" | "published" | "modified"
   values: Record<string, FieldValue>
+}
+
+export interface RenderedField {
+  key: string
+  label: string
+  kind: string
+  value: FieldValue
+  html?: string
+}
+
+export interface RenderedDocument {
+  documentId: string
+  typeId: string
+  typeKey: string
+  typeLabel: string
+  typePlural: string
+  title: string
+  slug: string
+  locale: string
+  status: string
+  publicationState: string
+  isPreview: boolean
+  description?: string
+  fields: RenderedField[]
+}
+
+export interface PublishedSummary {
+  documentId: string
+  title: string
+  slug: string
+  locale: string
+  description?: string
 }
 
 export interface EntryRevision {
