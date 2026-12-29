@@ -7,6 +7,7 @@ import (
 
 	"github.com/halowebid/halo-cms/models"
 	"github.com/halowebid/halo-cms/tests"
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/webtest"
@@ -84,10 +85,44 @@ func TestRevisionHistoryAndDraftRestoration(t *testing.T) {
 	}
 	rev1ID := revisions[1].ID
 
+	client.ActingAs(&admin).Post(workspace+"/"+doc.ID+"/publish", url.Values{
+		"schemaRevision": {pt.CandidateID}, "expectedDraft": {currentEntry.DraftID},
+	}).AssertValid()
+
+	type variantPointers struct {
+		ID          string `db:"id"`
+		DraftID     string `db:"draft_id"`
+		PublishedID string `db:"published_id"`
+	}
+	variant, err := db.Table("document_variants").WhereEq("document_id", doc.ID).First[variantPointers](client.Context())
+	if err != nil || variant.PublishedID != currentEntry.DraftID {
+		t.Fatalf("expected published revision %s, got %+v, err=%v", currentEntry.DraftID, variant, err)
+	}
+
 	// Stale expectedDraft is rejected.
 	client.ActingAs(&admin).Post(workspace+"/"+doc.ID+"/revisions/"+rev1ID+"/restore", url.Values{
 		"schemaRevision": {pt.CandidateID}, "expectedDraft": {rev1ID}, "operationId": {"histRestoreStale00001"},
 	}).AssertInvalid("form")
+	client.ActingAs(&admin).Post(workspace+"/"+doc.ID+"/revisions/"+rev1ID+"/restore", url.Values{
+		"schemaRevision": {"stale-schema"}, "expectedDraft": {currentEntry.DraftID}, "operationId": {"histRestoreSchema0001"},
+	}).AssertInvalid("form")
+
+	client.ActingAs(&admin).Post("/dashboard/users", url.Values{
+		"name": {"Reader"}, "email": {"reader@example.com"}, "password": {password},
+	}).AssertRedirect("/dashboard/users")
+	reader := client.NewBrowser()
+	reader.Post("/auth/login", url.Values{"email": {"reader@example.com"}, "password": {password}}).AssertRedirect("/dashboard")
+	reader.Post(workspace+"/"+doc.ID+"/revisions/"+rev1ID+"/restore", url.Values{
+		"schemaRevision": {pt.CandidateID}, "expectedDraft": {currentEntry.DraftID}, "operationId": {"histRestoreDenied0001"},
+	}).AssertStatus(403)
+
+	client.ActingAs(&admin).Get(workspace + "/" + doc.ID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entry", func(value models.Entry) bool {
+			return value.DraftID == currentEntry.DraftID && value.Title == "Version Two"
+		}).
+			Where("revisions", func(value []models.EntryRevision) bool { return len(value) == 2 }).Etc()
+	})
+	client.AssertDatabaseHas("document_variants", db.Values{"id": variant.ID, "draft_id": currentEntry.DraftID, "published_id": variant.PublishedID})
 
 	// Create an author who cannot read or mutate internal_notes.
 	client.ActingAs(&admin).Post("/dashboard/users", url.Values{
@@ -129,9 +164,10 @@ func TestRevisionHistoryAndDraftRestoration(t *testing.T) {
 		props.Where("entry", func(value models.Entry) bool { restoredEntry = value; return value.Title == "Version One" }).
 			Where("revisions", func(value []models.EntryRevision) bool { afterRevs = value; return len(value) == 3 }).Etc()
 	})
-	if afterRevs[0].Origin != "restore_revision" || afterRevs[0].ID == rev1ID {
-		t.Fatalf("expected new restore_revision snapshot, got %+v", afterRevs[0])
+	if !afterRevs[0].Current || afterRevs[0].Origin != "restore_revision" || afterRevs[0].ID == rev1ID || afterRevs[0].ID == currentEntry.DraftID || afterRevs[0].ParentID != currentEntry.DraftID || restoredEntry.DraftID != afterRevs[0].ID {
+		t.Fatalf("expected new restore_revision snapshot based on current draft, got entry=%+v revision=%+v", restoredEntry, afterRevs[0])
 	}
+	client.AssertDatabaseHas("document_variants", db.Values{"id": variant.ID, "draft_id": restoredEntry.DraftID, "published_id": variant.PublishedID})
 	var notes string
 	_ = json.Unmarshal(restoredEntry.Values[ids["internal_notes"]], &notes)
 	if notes != "Secret v2" {
