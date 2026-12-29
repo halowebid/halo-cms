@@ -7,7 +7,6 @@ import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Heading } from "@/components/ui/heading"
-import { HStack } from "@/components/ui/hstack"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Stack } from "@/components/ui/stack"
@@ -71,7 +70,7 @@ export function EditorialCommentRow({
   return (
     <Box render={<div {...stylex.props(styles.comment)} />}>
       <Stack>
-        <HStack>
+        <Box render={<div {...stylex.props(styles.row)} />}>
           <strong>{comment.author}</strong>
           <Badge variant={comment.resolved ? "outline" : "secondary"}>
             {comment.resolved ? "Resolved" : "Open"}
@@ -79,7 +78,7 @@ export function EditorialCommentRow({
           <Text size="small" tone="muted">
             {comment.createdAt}
           </Text>
-        </HStack>
+        </Box>
         <Text size="small">{comment.body}</Text>
       </Stack>
       <Form action={`${base}/${entryId}/comments/${comment.id}`} method="patch">
@@ -129,15 +128,15 @@ export function EditorialWorkflowPanel({
   return (
     <Box render={<section {...stylex.props(styles.panel)} />}>
       <Stack>
-        <HStack>
-          <Heading render={<h2>Editorial workflow and notes</h2>} />
+        <Box render={<div {...stylex.props(styles.row)} />}>
+          <Heading render={<h2>Review and notes</h2>} />
           <Badge
             variant={review.stage === "approved" ? "default" : "secondary"}
           >
             {stageLabel(review.stage)}
           </Badge>
-        </HStack>
-        <HStack>
+        </Box>
+        <Box render={<div {...stylex.props(styles.row)} />}>
           {review.stage !== "in_review" && (
             <WorkflowStageButton
               action={reviewAction}
@@ -163,7 +162,7 @@ export function EditorialWorkflowPanel({
               label="Request changes"
             />
           )}
-        </HStack>
+        </Box>
         <Form action={`${base}/${entryId}/comments`} method="post">
           {({ processing }) => (
             <Stack>
@@ -171,7 +170,7 @@ export function EditorialWorkflowPanel({
               <Label htmlFor={`editorial-note-${entryId}`}>
                 Add editorial note
               </Label>
-              <HStack>
+              <Box render={<div {...stylex.props(styles.row)} />}>
                 <Input
                   id={`editorial-note-${entryId}`}
                   name="body"
@@ -186,7 +185,7 @@ export function EditorialWorkflowPanel({
                 >
                   Post note
                 </Button>
-              </HStack>
+              </Box>
             </Stack>
           )}
         </Form>
@@ -209,13 +208,20 @@ export function EditorialWorkflowPanel({
 }
 
 const styles = stylex.create({
+  row: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: "0.625rem",
+  },
   panel: {
     borderColor: tokens["--border"],
-    borderRadius: tokens["--radius"],
+    borderRadius: "calc(var(--radius) + 0.5rem)",
     borderStyle: "solid",
     borderWidth: 1,
     padding: "1rem",
-    maxInlineSize: "48rem",
+    minInlineSize: 0,
+    overflowWrap: "anywhere",
   },
   comment: {
     display: "flex",

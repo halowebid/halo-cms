@@ -6,7 +6,6 @@ import type { Entry, PostType } from "@/types/content"
 import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
-import { HStack } from "@/components/ui/hstack"
 import { Text } from "@/components/ui/text"
 import { tokens } from "@/styles/tokens.stylex"
 
@@ -135,7 +134,7 @@ export function PublishBar({
         />
       }
     >
-      <HStack>
+      <Box render={<div {...stylex.props(styles.row)} />}>
         <Badge variant={controls.badgeVariant}>{controls.badgeLabel}</Badge>
         <Button
           size="sm"
@@ -153,8 +152,8 @@ export function PublishBar({
             View live
           </Button>
         )}
-      </HStack>
-      <HStack>
+      </Box>
+      <Box render={<div {...stylex.props(styles.row)} />}>
         {controls.showPublish && (
           <PublishActionForm
             action={`${base}/${entry.id}/publish`}
@@ -193,25 +192,32 @@ export function PublishBar({
             Save draft before publishing.
           </Text>
         )}
-      </HStack>
+      </Box>
     </Box>
   )
 }
 
 const styles = stylex.create({
+  row: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: "0.625rem",
+  },
   bar: {
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
     gap: `calc(${tokens["--spacing"]} * 3)`,
-    backgroundColor: tokens["--muted"],
+    backgroundColor: tokens["--background"],
     borderColor: tokens["--border"],
-    borderRadius: tokens["--radius"],
+    borderRadius: "calc(var(--radius) + 0.5rem)",
     borderStyle: "solid",
     borderWidth: 1,
     paddingBlock: `calc(${tokens["--spacing"]} * 2.5)`,
-    paddingInline: `calc(${tokens["--spacing"]} * 3)`,
-    maxInlineSize: "48rem",
+    paddingInline: "1rem",
+    minInlineSize: 0,
+    overflowWrap: "anywhere",
   },
 })

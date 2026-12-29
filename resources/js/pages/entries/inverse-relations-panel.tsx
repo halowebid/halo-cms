@@ -7,7 +7,6 @@ import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Heading } from "@/components/ui/heading"
-import { HStack } from "@/components/ui/hstack"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { useEventCallback } from "@/hooks/use-event-callback"
@@ -196,7 +195,7 @@ export function InverseRelationOption({
   })
 
   return (
-    <HStack>
+    <Box render={<div {...stylex.props(styles.row)} />}>
       <Checkbox
         id={id}
         checked={checked}
@@ -206,18 +205,25 @@ export function InverseRelationOption({
       <label htmlFor={id} {...stylex.props(styles.label)}>
         {option.title}
       </label>
-    </HStack>
+    </Box>
   )
 }
 
 const styles = stylex.create({
+  row: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: "0.625rem",
+  },
   panel: {
     borderColor: tokens["--border"],
-    borderRadius: tokens["--radius"],
+    borderRadius: "calc(var(--radius) + 0.5rem)",
     borderStyle: "solid",
     borderWidth: 1,
     padding: `calc(${tokens["--spacing"]} * 3.5)`,
-    maxInlineSize: "48rem",
+    minInlineSize: 0,
+    overflowWrap: "anywhere",
   },
   label: {
     fontSize: "0.875rem",

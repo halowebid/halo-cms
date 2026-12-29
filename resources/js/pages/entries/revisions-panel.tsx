@@ -15,7 +15,6 @@ import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Heading } from "@/components/ui/heading"
-import { HStack } from "@/components/ui/hstack"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { isString } from "@/lib/stylex"
@@ -123,7 +122,7 @@ export function RevisionItem({
   return (
     <Box render={<li {...stylex.props(styles.item)} />}>
       <Stack>
-        <HStack>
+        <Box render={<div {...stylex.props(styles.row)} />}>
           <Badge variant={revision.current ? "default" : "secondary"}>
             {revision.current ? "Current draft" : label}
           </Badge>
@@ -139,7 +138,7 @@ export function RevisionItem({
               {changedFields.length === 1 ? "field changed" : "fields changed"}
             </Badge>
           )}
-        </HStack>
+        </Box>
         <Box render={<details {...stylex.props(styles.details)} />}>
           <Box render={<summary {...stylex.props(styles.summary)} />}>
             {revision.current
@@ -171,7 +170,7 @@ export function RevisionItem({
             method="post"
           >
             {({ processing }) => (
-              <HStack>
+              <Box render={<div {...stylex.props(styles.row)} />}>
                 <input
                   type="hidden"
                   name="schemaRevision"
@@ -192,7 +191,7 @@ export function RevisionItem({
                 >
                   Restore into draft
                 </Button>
-              </HStack>
+              </Box>
             )}
           </Form>
         )}
@@ -202,13 +201,20 @@ export function RevisionItem({
 }
 
 const styles = stylex.create({
+  row: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: "0.625rem",
+  },
   panel: {
     borderColor: tokens["--border"],
-    borderRadius: tokens["--radius"],
+    borderRadius: "calc(var(--radius) + 0.5rem)",
     borderStyle: "solid",
     borderWidth: 1,
     padding: "1rem",
-    maxInlineSize: "48rem",
+    minInlineSize: 0,
+    overflowWrap: "anywhere",
   },
   list: {
     display: "grid",
