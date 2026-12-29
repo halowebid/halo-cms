@@ -12,6 +12,13 @@ import { Heading } from "@/components/ui/heading"
 import { HStack } from "@/components/ui/hstack"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { useEventCallback } from "@/hooks/use-event-callback"
@@ -216,11 +223,14 @@ export function TaxonomyCard({
 export function CreateTermForm({ taxonomy }: { taxonomy: TaxonomyWithTerms }) {
   const [parentId, setParentId] = useState("")
 
-  const handleParentChange = useEventCallback(
-    (event: React.ChangeEvent<HTMLSelectElement>) => {
-      setParentId(event.target.value)
-    },
-  )
+  const parentOptions = [
+    { value: "", label: "No parent (top-level)" },
+    ...taxonomy.terms.map((item) => ({ value: item.id, label: item.name })),
+  ]
+
+  const handleParentChange = useEventCallback((value: string | null) => {
+    setParentId(value ?? "")
+  })
 
   return (
     <Form action={`/dashboard/taxonomies/${taxonomy.id}/terms`} method="post">
@@ -250,20 +260,26 @@ export function CreateTermForm({ taxonomy }: { taxonomy: TaxonomyWithTerms }) {
             {taxonomy.hierarchical && (
               <Stack>
                 <Label htmlFor={`term-parent-${taxonomy.id}`}>Parent</Label>
-                <select
-                  id={`term-parent-${taxonomy.id}`}
+                <Select
                   name="parentId"
                   value={parentId}
-                  onChange={handleParentChange}
-                  {...stylex.props(styles.select)}
+                  onValueChange={handleParentChange}
                 >
-                  <option value="">No parent (top-level)</option>
-                  {taxonomy.terms.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger id={`term-parent-${taxonomy.id}`}>
+                    <SelectValue>
+                      {parentOptions.find((item) => item.value === parentId)
+                        ?.label ?? parentId}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    <SelectItem value="">No parent (top-level)</SelectItem>
+                    {taxonomy.terms.map((item) => (
+                      <SelectItem key={item.id} value={item.id}>
+                        {item.name}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
               </Stack>
             )}
             <Box render={<div {...stylex.props(styles.submitWrap)} />}>
@@ -290,13 +306,17 @@ export function TermRow({
   allTerms: Term[]
 }) {
   const mergeTargets = allTerms.filter((candidate) => candidate.id !== term.id)
+
+  const mergeOptions = mergeTargets.map((candidate) => ({
+    value: candidate.id,
+    label: `Into ${candidate.name}`,
+  }))
+
   const [targetId, setTargetId] = useState(() => mergeTargets[0]?.id ?? "")
 
-  const handleTargetChange = useEventCallback(
-    (event: React.ChangeEvent<HTMLSelectElement>) => {
-      setTargetId(event.target.value)
-    },
-  )
+  const handleTargetChange = useEventCallback((value: string | null) => {
+    setTargetId(value ?? "")
+  })
 
   return (
     <Box render={<div {...stylex.props(styles.termRow)} />}>
@@ -316,19 +336,30 @@ export function TermRow({
           >
             {({ processing }) => (
               <HStack>
-                <select
-                  aria-label={`Merge ${term.name} into`}
+                <Select
                   name="targetTermId"
                   value={targetId || mergeTargets[0]?.id || ""}
-                  onChange={handleTargetChange}
-                  {...stylex.props(styles.selectCompact)}
+                  onValueChange={handleTargetChange}
                 >
-                  {mergeTargets.map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>
-                      Into {candidate.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger aria-label={`Merge ${term.name} into`}>
+                    <SelectValue>
+                      {
+                        mergeOptions.find(
+                          (item) =>
+                            item.value ===
+                            (targetId || mergeTargets[0]?.id || ""),
+                        )?.label
+                      }
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {mergeTargets.map((candidate) => (
+                      <SelectItem key={candidate.id} value={candidate.id}>
+                        Into {candidate.name}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
                 <Button
                   type="submit"
                   size="sm"
@@ -404,30 +435,6 @@ const styles = stylex.create({
     borderWidth: 1,
     paddingBlock: `calc(${tokens["--spacing"]} * 2)`,
     paddingInline: `calc(${tokens["--spacing"]} * 3)`,
-  },
-  select: {
-    backgroundColor: tokens["--background"],
-    borderColor: tokens["--input"],
-    borderRadius: tokens["--radius-sm"],
-    borderStyle: "solid",
-    borderWidth: 1,
-    color: tokens["--foreground"],
-    fontFamily: tokens["--font-sans"],
-    fontSize: "0.875rem",
-    minBlockSize: "2.25rem",
-    paddingInline: "0.625rem",
-  },
-  selectCompact: {
-    backgroundColor: tokens["--background"],
-    borderColor: tokens["--input"],
-    borderRadius: tokens["--radius-sm"],
-    borderStyle: "solid",
-    borderWidth: 1,
-    color: tokens["--foreground"],
-    fontFamily: tokens["--font-sans"],
-    fontSize: "0.8125rem",
-    minBlockSize: "1.875rem",
-    paddingInline: "0.5rem",
   },
 })
 

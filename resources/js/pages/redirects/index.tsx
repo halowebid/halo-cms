@@ -12,11 +12,25 @@ import { Heading } from "@/components/ui/heading"
 import { HStack } from "@/components/ui/hstack"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { Workspace } from "@/layouts/workspace"
 import { tokens } from "@/styles/tokens.stylex"
+
+const statusOptions = {
+  "301": "301 Moved Permanently",
+  "302": "302 Found",
+  "307": "307 Temporary Redirect",
+  "308": "308 Permanent Redirect",
+}
 
 export function RedirectsIndex({ redirects }: { redirects: SiteRedirect[] }) {
   return (
@@ -50,11 +64,9 @@ export function RedirectsIndex({ redirects }: { redirects: SiteRedirect[] }) {
 export function CreateRedirectPanel() {
   const [statusCode, setStatusCode] = useState("301")
 
-  const handleStatusChange = useEventCallback(
-    (event: React.ChangeEvent<HTMLSelectElement>) => {
-      setStatusCode(event.target.value)
-    },
-  )
+  const handleStatusChange = useEventCallback((value: string | null) => {
+    setStatusCode(value ?? "")
+  })
 
   return (
     <Box render={<section {...stylex.props(styles.card)} />}>
@@ -85,18 +97,26 @@ export function CreateRedirectPanel() {
                 </Stack>
                 <Stack>
                   <Label htmlFor="redir-status">Status code</Label>
-                  <select
-                    id="redir-status"
+                  <Select
+                    items={statusOptions}
                     name="statusCode"
                     value={statusCode}
-                    onChange={handleStatusChange}
-                    {...stylex.props(styles.select)}
+                    onValueChange={handleStatusChange}
                   >
-                    <option value="301">301 Moved Permanently</option>
-                    <option value="302">302 Found</option>
-                    <option value="307">307 Temporary Redirect</option>
-                    <option value="308">308 Permanent Redirect</option>
-                  </select>
+                    <SelectTrigger id="redir-status">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectPopup>
+                      <SelectItem value="301">301 Moved Permanently</SelectItem>
+                      <SelectItem value="302">302 Found</SelectItem>
+                      <SelectItem value="307">
+                        307 Temporary Redirect
+                      </SelectItem>
+                      <SelectItem value="308">
+                        308 Permanent Redirect
+                      </SelectItem>
+                    </SelectPopup>
+                  </Select>
                 </Stack>
               </Box>
               <Stack>
@@ -206,18 +226,6 @@ const styles = stylex.create({
     borderWidth: 1,
     paddingBlock: `calc(${tokens["--spacing"]} * 2.5)`,
     paddingInline: `calc(${tokens["--spacing"]} * 3)`,
-  },
-  select: {
-    backgroundColor: tokens["--background"],
-    borderColor: tokens["--input"],
-    borderRadius: tokens["--radius-sm"],
-    borderStyle: "solid",
-    borderWidth: 1,
-    color: tokens["--foreground"],
-    fontFamily: tokens["--font-sans"],
-    fontSize: "0.875rem",
-    minBlockSize: "2.25rem",
-    paddingInline: "0.625rem",
   },
 })
 

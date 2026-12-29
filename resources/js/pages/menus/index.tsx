@@ -13,11 +13,20 @@ import { Heading } from "@/components/ui/heading"
 import { HStack } from "@/components/ui/hstack"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { Workspace } from "@/layouts/workspace"
 import { tokens } from "@/styles/tokens.stylex"
+
+const locationOptions = { header: "Header", footer: "Footer", custom: "Custom" }
 
 function emptyMenuItem(): MenuItem {
   return { id: nanoid(), label: "", url: "", openInNewTab: false }
@@ -53,11 +62,9 @@ export function MenuEditorForm({ initial }: { initial?: SiteMenu }) {
 
   const [location, setLocation] = useState(initial?.location ?? "header")
 
-  const handleLocationChange = useEventCallback(
-    (event: React.ChangeEvent<HTMLSelectElement>) => {
-      setLocation(event.target.value)
-    },
-  )
+  const handleLocationChange = useEventCallback((value: string | null) => {
+    setLocation(value ?? "")
+  })
 
   const addItem = useEventCallback(() => {
     setItems((prev) => [...prev, emptyMenuItem()])
@@ -121,17 +128,21 @@ export function MenuEditorForm({ initial }: { initial?: SiteMenu }) {
                   <Label htmlFor={`menu-loc-${initial?.id ?? "new"}`}>
                     Location
                   </Label>
-                  <select
-                    id={`menu-loc-${initial?.id ?? "new"}`}
+                  <Select
+                    items={locationOptions}
                     name="location"
                     value={location}
-                    onChange={handleLocationChange}
-                    {...stylex.props(styles.select)}
+                    onValueChange={handleLocationChange}
                   >
-                    <option value="header">Header</option>
-                    <option value="footer">Footer</option>
-                    <option value="custom">Custom</option>
-                  </select>
+                    <SelectTrigger id={`menu-loc-${initial?.id ?? "new"}`}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectPopup>
+                      <SelectItem value="header">Header</SelectItem>
+                      <SelectItem value="footer">Footer</SelectItem>
+                      <SelectItem value="custom">Custom</SelectItem>
+                    </SelectPopup>
+                  </Select>
                 </Stack>
               </Box>
               <Stack>
@@ -284,18 +295,6 @@ const styles = stylex.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: `calc(${tokens["--spacing"]} * 2)`,
-  },
-  select: {
-    backgroundColor: tokens["--background"],
-    borderColor: tokens["--input"],
-    borderRadius: tokens["--radius-sm"],
-    borderStyle: "solid",
-    borderWidth: 1,
-    color: tokens["--foreground"],
-    fontFamily: tokens["--font-sans"],
-    fontSize: "0.875rem",
-    minBlockSize: "2.25rem",
-    paddingInline: "0.625rem",
   },
 })
 

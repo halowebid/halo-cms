@@ -19,6 +19,13 @@ import { Heading } from "@/components/ui/heading"
 import { HStack } from "@/components/ui/hstack"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { useEventCallback } from "@/hooks/use-event-callback"
@@ -120,17 +127,23 @@ export function TypeMappingCard({
   postTypes: PostType[]
   onUpdate: (sourcePostType: string, nextRule: TypeMappingRule) => void
 }) {
+  const targetOptions = [
+    { value: "", label: "Skip this WordPress post type" },
+    ...postTypes.map((pt) => ({
+      value: pt.id,
+      label: `${pt.plural} (${pt.key})`,
+    })),
+  ]
+
   const targetType = postTypes.find((pt) => pt.id === rule.targetTypeId)
 
-  const changeTargetType = useEventCallback(
-    (event: ChangeEvent<HTMLSelectElement>) => {
-      onUpdate(rule.sourcePostType, {
-        ...rule,
-        targetTypeId: event.target.value,
-        fields: [],
-      })
-    },
-  )
+  const changeTargetType = useEventCallback((value: string | null) => {
+    onUpdate(rule.sourcePostType, {
+      ...rule,
+      targetTypeId: value ?? "",
+      fields: [],
+    })
+  })
 
   const addFieldRule = useEventCallback(() => {
     const firstDest = targetType?.fields[0]?.id ?? ""
@@ -179,19 +192,22 @@ export function TypeMappingCard({
           <Label htmlFor={`target-type-${rule.sourcePostType}`}>
             Destination Halo CMS post type
           </Label>
-          <select
-            id={`target-type-${rule.sourcePostType}`}
-            value={rule.targetTypeId}
-            onChange={changeTargetType}
-            {...stylex.props(styles.select)}
-          >
-            <option value="">Skip this WordPress post type</option>
-            {postTypes.map((pt) => (
-              <option key={pt.id} value={pt.id}>
-                {pt.plural} ({pt.key})
-              </option>
-            ))}
-          </select>
+          <Select value={rule.targetTypeId} onValueChange={changeTargetType}>
+            <SelectTrigger id={`target-type-${rule.sourcePostType}`}>
+              <SelectValue>
+                {targetOptions.find((item) => item.value === rule.targetTypeId)
+                  ?.label ?? rule.targetTypeId}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="">Skip this WordPress post type</SelectItem>
+              {postTypes.map((pt) => (
+                <SelectItem key={pt.id} value={pt.id}>
+                  {pt.plural} ({pt.key})
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
         </Stack>
         {targetType && (
           <Stack>
@@ -241,6 +257,14 @@ export function FieldMappingRow({
   onUpdate: (index: number, nextField: FieldMappingRule) => void
   onRemove: (index: number) => void
 }) {
+  const destinationOptions = [
+    { value: "", label: "Choose destination field" },
+    ...targetType.fields.map((field) => ({
+      value: field.id,
+      label: `${field.label} (${field.kind})`,
+    })),
+  ]
+
   const listId = `wp-src-${sourcePostType}-${index}`
 
   const sourceSuggestions = [
@@ -257,17 +281,13 @@ export function FieldMappingRow({
     },
   )
 
-  const changeTransform = useEventCallback(
-    (event: ChangeEvent<HTMLSelectElement>) => {
-      onUpdate(index, { ...rule, transform: event.target.value })
-    },
-  )
+  const changeTransform = useEventCallback((value: string | null) => {
+    onUpdate(index, { ...rule, transform: value ?? "" })
+  })
 
-  const changeDestination = useEventCallback(
-    (event: ChangeEvent<HTMLSelectElement>) => {
-      onUpdate(index, { ...rule, destinationFieldId: event.target.value })
-    },
-  )
+  const changeDestination = useEventCallback((value: string | null) => {
+    onUpdate(index, { ...rule, destinationFieldId: value ?? "" })
+  })
 
   const handleRemove = useEventCallback(() => onRemove(index))
 
@@ -286,37 +306,40 @@ export function FieldMappingRow({
           </option>
         ))}
       </datalist>
-      <select
-        aria-label={`Transform ${index + 1}`}
+      <Select
+        items={transformOptions}
         value={rule.transform}
-        onChange={changeTransform}
-        {...stylex.props(styles.select)}
+        onValueChange={changeTransform}
       >
-        {transformOptions.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
-      <select
-        aria-label={`Destination field ${index + 1}`}
-        value={rule.destinationFieldId}
-        onChange={changeDestination}
-        {...stylex.props(styles.select)}
-      >
-        <option value="">Choose destination field</option>
-        {targetType.fields.map((field) => (
-          <option key={field.id} value={field.id}>
-            {field.label} ({field.kind})
-          </option>
-        ))}
-      </select>
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        onClick={handleRemove}
-      >
+        <SelectTrigger aria-label={`Transform ${index + 1}`}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectPopup>
+          {transformOptions.map((opt) => (
+            <SelectItem key={opt.value} value={opt.value}>
+              {opt.label}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+      <Select value={rule.destinationFieldId} onValueChange={changeDestination}>
+        <SelectTrigger aria-label={`Destination field ${index + 1}`}>
+          <SelectValue>
+            {destinationOptions.find(
+              (item) => item.value === rule.destinationFieldId,
+            )?.label ?? rule.destinationFieldId}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectPopup>
+          <SelectItem value="">Choose destination field</SelectItem>
+          {targetType.fields.map((field) => (
+            <SelectItem key={field.id} value={field.id}>
+              {field.label} ({field.kind})
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+      <Button type="button" size="sm" variant="ghost" onClick={handleRemove}>
         Remove
       </Button>
     </Box>
@@ -342,19 +365,8 @@ const styles = stylex.create({
   },
   ruleRow: {
     display: "grid",
-    gridTemplateColumns:
-      "minmax(0, 1fr) minmax(0, 11rem) minmax(0, 1fr) auto",
+    gridTemplateColumns: "minmax(0, 1fr) minmax(0, 11rem) minmax(0, 1fr) auto",
     gap: `calc(${tokens["--spacing"]} * 2)`,
     alignItems: "center",
-  },
-  select: {
-    borderColor: tokens["--input"],
-    borderRadius: tokens["--radius-sm"],
-    borderStyle: "solid",
-    borderWidth: 1,
-    backgroundColor: tokens["--control-background"],
-    color: tokens["--foreground"],
-    padding: "0.45rem 0.65rem",
-    fontSize: "0.875rem",
   },
 })
