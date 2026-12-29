@@ -4,10 +4,19 @@ import { PlusIcon, SearchIcon } from "lucide-react"
 
 import type { Entry, PostType } from "@/types/content"
 
+import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Stack } from "@/components/ui/stack"
+import {
+  Table,
+  TableCaption,
+  TableHeader,
+  TableRow,
+  TableHead,
+  TableCell,
+  TableBody,
+} from "@/components/ui/table"
 import { Text } from "@/components/ui/text"
 import { Workspace } from "@/layouts/workspace"
 import { tokens } from "@/styles/tokens.stylex"
@@ -105,30 +114,34 @@ export function EntriesIndex({
           )}
         </Form>
       </Box>
-      {entries.length === 0 ? (
-        <Text>No entries found.</Text>
-      ) : (
-        <Stack>
+      <Table variant="card" rowBorders>
+        <TableCaption>
+          {postType.plural} · Page {page}
+        </TableCaption>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col">Title</TableHead>
+            <TableHead scope="col">Status</TableHead>
+            <TableHead scope="col">Actions</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {entries.map((entry) => (
-            <Box key={entry.id} render={<div {...stylex.props(styles.row)} />}>
-              <Button
-                render={
-                  <Link
-                    href={`${base}/${entry.id}/edit`}
-                    {...stylex.props(styles.button)}
-                  />
-                }
-                variant="outline"
-              >
-                {entry.title || "Untitled"}
-              </Button>
-              <Text tone="muted" size="small">
-                {entry.status === "in_trash" ? "Trash" : "Draft"}
-              </Text>
-            </Box>
+            <EntryRow key={entry.id} entry={entry} base={base} />
           ))}
-        </Stack>
-      )}
+          {entries.length === 0 && (
+            <TableRow>
+              <TableCell colSpan={3}>
+                <Text tone="muted">
+                  {search
+                    ? "No matches. Try a different search."
+                    : "No entries found."}
+                </Text>
+              </TableCell>
+            </TableRow>
+          )}
+        </TableBody>
+      </Table>
       <Box render={<div {...stylex.props(styles.actions)} />}>
         {page > 1 && (
           <Button
@@ -138,7 +151,7 @@ export function EntriesIndex({
             Previous
           </Button>
         )}
-        <Text>Page {page}</Text>
+
         {hasMore && (
           <Button
             render={<Link href={listURL({ page: page + 1 })} />}
@@ -158,6 +171,43 @@ export function EntriesIndex({
         </Button>
       </Box>
     </Workspace>
+  )
+}
+
+function entryStatus(entry: Entry) {
+  if (entry.status === "in_trash") return "Trash"
+
+  if (entry.publicationState === "published") return "Published"
+
+  if (entry.publicationState === "modified") return "Modified"
+
+  return "Draft"
+}
+
+export function EntryRow({ entry, base }: { entry: Entry; base: string }) {
+  const title = entry.title || "Untitled"
+  const href = `${base}/${entry.id}/edit`
+
+  return (
+    <TableRow>
+      <TableCell>
+        <Link href={href} {...stylex.props(styles.title)}>
+          {title}
+        </Link>
+      </TableCell>
+      <TableCell>
+        <Badge variant="secondary">{entryStatus(entry)}</Badge>
+      </TableCell>
+      <TableCell>
+        <Button
+          variant="ghost"
+          size="sm"
+          render={<Link href={href} aria-label={`Edit ${title}`} />}
+        >
+          Edit
+        </Button>
+      </TableCell>
+    </TableRow>
   )
 }
 
@@ -190,17 +240,10 @@ const styles = stylex.create({
     maxInlineSize: "100%",
     inlineSize: "min(23rem,100%)",
   },
-  row: {
-    display: "flex",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    gap: `calc(${tokens["--spacing"]} * 2)`,
-    padding: `calc(${tokens["--spacing"]} * 4)`,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: tokens["--border"],
-    borderRadius: tokens["--radius"],
-    minInlineSize: 0,
+  title: {
+    color: tokens["--foreground"],
+    fontWeight: 600,
+    textDecoration: { default: "none", ":hover": "underline" },
   },
 })
 
