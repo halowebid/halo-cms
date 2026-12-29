@@ -29,6 +29,7 @@ interface Starter {
   key: string
   name: string
   description: string
+  companions: TypeOption[]
   definition: PostType
 }
 
@@ -163,6 +164,12 @@ export function CreatePostType({
                 }
               />
               <Text>{preview.description}</Text>
+              <Text size="small" tone="muted">
+                Linked post types:{" "}
+                {preview.companions.map((item) => item.plural).join(", ")}.
+                Saving creates missing drafts for the links you keep. Existing
+                types are reused.
+              </Text>
               <Box render={<ul {...stylex.props(styles.fields)} />}>
                 {preview.definition.fields.map((field) => (
                   <Box
@@ -190,7 +197,10 @@ export function CreatePostType({
                         {field.constraints?.targetTypeKey ===
                         preview.definition.key
                           ? preview.definition.plural
-                          : field.constraints?.targetTypeKey}
+                          : (preview.companions.find(
+                              (item) =>
+                                item.key === field.constraints?.targetTypeKey,
+                            )?.plural ?? field.constraints?.targetTypeKey)}
                         .
                       </Text>
                     )}
@@ -234,12 +244,17 @@ export function CreatePostType({
     ? override.definition
     : importedDefinition
 
+  const starter = starters.find(
+    (item) => item.definition === activeStartingPoint,
+  )
+
   const designerKey = `${version}-${importedDefinition?.key ?? ""}-${importReport?.length ?? 0}`
 
   return (
     <PostTypeDesigner
       key={designerKey}
       startingPoint={activeStartingPoint}
+      starter={starter}
       imported={!override.active && Boolean(importedDefinition)}
       availableTypes={availableTypes}
       roles={roles}

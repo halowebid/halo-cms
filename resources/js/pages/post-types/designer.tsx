@@ -316,6 +316,7 @@ export function PostTypeDesigner({
   roles,
   migrationPreview,
   startingPoint,
+  starter,
   imported,
   chooser,
   onDirtyChange,
@@ -326,6 +327,7 @@ export function PostTypeDesigner({
   roles?: RoleSummary[]
   migrationPreview?: MigrationReport
   startingPoint?: PostType
+  starter?: { key: string; companions: TypeOption[] }
   imported?: boolean
   chooser?: ReactNode
   onDirtyChange?: (dirty: boolean) => void
@@ -449,6 +451,7 @@ export function PostTypeDesigner({
           {({ errors, processing }) => (
             <Stack>
               <FormErrors errors={errors} />
+              {starter && <StarterLinks starter={starter} fields={fields} />}
               <DesignerIdentityPanel
                 label={label}
                 plural={plural}
@@ -574,6 +577,7 @@ export function PostTypeDesigner({
           <FieldEditor
             editing={editing}
             allFields={fields}
+            companions={starter?.companions}
             availableTypes={availableTypes}
             sourceKey={key}
             sourceLabel={label}
@@ -595,6 +599,33 @@ export function PostTypeDesigner({
         )}
       </Workspace>
     </UnsavedChanges>
+  )
+}
+
+export function StarterLinks({
+  starter,
+  fields,
+}: {
+  starter: { key: string; companions: TypeOption[] }
+  fields: DesignerField[]
+}) {
+  const links = starter.companions.filter((item) =>
+    fields.some(({ field }) => field.constraints?.targetTypeKey === item.key),
+  )
+
+  if (!links.length) return null
+
+  return (
+    <Box>
+      <input type="hidden" name="starterKey" value={starter.key} />
+      <Text variant="label">
+        Linked post types: {links.map((item) => item.plural).join(", ")}
+      </Text>
+      <Text size="small" tone="muted">
+        Saving creates missing drafts. Activate the linked types before using
+        them for entries.
+      </Text>
+    </Box>
   )
 }
 
@@ -1100,6 +1131,7 @@ export function DesignerFieldRow({
 const emptyRelationConstraints: FieldConstraints = {}
 
 interface FieldEditorProps {
+  companions?: TypeOption[]
   sourceKey: string
   sourceLabel: string
   sourcePlural: string
@@ -1228,18 +1260,26 @@ export function FieldSettings({
   sourceKey,
   sourceLabel,
   sourcePlural,
-  availableTypes: targets,
+  availableTypes: existing,
+  companions,
   activeFields,
   hasActiveType,
   hasLocales,
   onFinish,
 }: FieldEditorProps & { initial: DesignerField }) {
   const [availableTypes] = useState(() => {
+    const targets = [
+      ...(existing ?? []),
+      ...(companions ?? []).filter(
+        (item) => !existing?.some((type) => type.key === item.key),
+      ),
+    ]
+
     if (!sourceKey || targets?.some((type) => type.key === sourceKey))
       return targets
 
     return [
-      ...(targets ?? []),
+      ...targets,
       {
         key: sourceKey,
         label: sourceLabel || sourceKey,
