@@ -134,6 +134,10 @@ func TestACFRepeatPreviewMatchesSourceKeys(t *testing.T) {
 	})
 	client.Post(path, url.Values{"acfJson": {first}}).AssertOK().AssertProp("matchedTypeId", id).
 		AssertProp("importReport.0.comparison", "unchanged").AssertProp("importReport.1.comparison", "unchanged")
+	const unrelated = `{"key":"group_other","title":"Custom Listing","fields":[
+		{"key":"field_title","name":"title","type":"text"}]}`
+	client.Post(path, url.Values{"acfJson": {unrelated}}).AssertOK().AssertPropMissing("matchedTypeId").
+		AssertProp("importReport.0.comparison", "ambiguous")
 	const changed = `{"key":"group_listing","title":"Homes","fields":[
 		{"key":"field_title","name":"headline","type":"text"},
 		{"key":"field_price","name":"price","type":"number"}]}`

@@ -227,7 +227,11 @@ type ACFImportResult struct {
 
 func (result *ACFImportResult) Compare(types []models.PostType) string {
 	var matched models.PostType
+	keyTaken := false
 	for _, pt := range types {
+		if pt.Key == result.Definition.Key {
+			keyTaken = true
+		}
 		if pt.ACFGroupKey == result.Definition.ACFGroupKey {
 			matched = pt
 			break
@@ -245,6 +249,9 @@ func (result *ACFImportResult) Compare(types []models.PostType) string {
 		switch {
 		case !supported && !exists:
 			continue
+		case matched.ID == "" && keyTaken:
+			item.Comparison = "ambiguous"
+			item.Note = strings.TrimSpace(item.Note + " The type key is in use by a different definition. Choose a new type key before saving.")
 		case !exists:
 			item.Comparison = "added"
 		case !supported:
