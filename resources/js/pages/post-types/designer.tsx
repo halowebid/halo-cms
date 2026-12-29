@@ -64,7 +64,7 @@ import { fieldKindLabel, fieldKinds, isChoiceKind } from "@/lib/field-kinds"
 import { tokens } from "@/styles/tokens.stylex"
 
 import { FieldConstraintSettings } from "./field-constraints"
-import { FieldIcon } from "./field-icon"
+import { FieldIcon, IconLabel } from "./field-icon"
 import { FieldKindSelect } from "./nested-constraints"
 import { RelationConstraints, relationPatterns } from "./structured-constraints"
 
@@ -1529,8 +1529,10 @@ export function FieldPicker({
         {matches.map((group) => (
           <Stack key={group.title}>
             <Text size="small" tone="muted">
-              <group.icon aria-hidden size={14} /> {group.title} ·{" "}
-              {group.kinds.length}
+              <IconLabel>
+                <group.icon aria-hidden size={14} /> {group.title} ·{" "}
+                {group.kinds.length}
+              </IconLabel>
             </Text>
             <Box render={<div {...stylex.props(styles.choices)} />}>
               {group.kinds.map((kind) => (

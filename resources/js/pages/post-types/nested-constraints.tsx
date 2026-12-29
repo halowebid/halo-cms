@@ -33,7 +33,7 @@ import { useEventCallback } from "@/hooks/use-event-callback"
 import { fieldKindLabel, fieldKinds, isContainerKind } from "@/lib/field-kinds"
 import { tokens } from "@/styles/tokens.stylex"
 
-import { FieldIcon } from "./field-icon"
+import { FieldIcon, IconLabel } from "./field-icon"
 
 const operators: { value: ConditionOperator; label: string }[] = [
   { value: "equals", label: "Equals" },
@@ -737,13 +737,17 @@ export function FieldKindSelect({
       <Select value={value} disabled={disabled} onValueChange={onChange}>
         <SelectTrigger id={id}>
           <SelectValue>
-            <FieldIcon kind={value} /> {fieldKindLabel(value)}
+            <IconLabel>
+              <FieldIcon kind={value} /> {fieldKindLabel(value)}
+            </IconLabel>
           </SelectValue>
         </SelectTrigger>
         <SelectPopup>
           {options.map((kind) => (
             <SelectItem key={kind.value} value={kind.value}>
-              <FieldIcon kind={kind.value} /> {kind.label}
+              <IconLabel>
+                <FieldIcon kind={kind.value} /> {kind.label}
+              </IconLabel>
             </SelectItem>
           ))}
         </SelectPopup>

@@ -1,3 +1,6 @@
+import type { ReactNode } from "react"
+
+import * as stylex from "@stylexjs/stylex"
 import {
   Link2Icon,
   ImageIcon,
@@ -33,6 +36,8 @@ import {
 } from "lucide-react"
 
 import type { FieldKind, FieldConstraints } from "@/types/content"
+
+import { Box } from "@/components/ui/box"
 
 const icons = {
   relation: Link2Icon,
@@ -87,4 +92,17 @@ export function FieldIcon({
   const Icon = icons[kind]
 
   return <Icon size={16} aria-hidden />
+}
+
+const styles = stylex.create({
+  label: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "0.375rem",
+    verticalAlign: "middle",
+  },
+})
+
+export function IconLabel({ children }: { children: ReactNode }) {
+  return <Box render={<span {...stylex.props(styles.label)} />}>{children}</Box>
 }

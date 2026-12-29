@@ -23,7 +23,7 @@ import {
   SchemaImportPanel,
 } from "./acf-import-panel"
 import { PostTypeDesigner } from "./designer"
-import { FieldIcon } from "./field-icon"
+import { FieldIcon, IconLabel } from "./field-icon"
 
 interface Starter {
   key: string
@@ -171,12 +171,14 @@ export function CreatePostType({
                   >
                     <strong>{field.label}</strong>
                     <Text tone="muted" size="small">
-                      <FieldIcon
-                        kind={field.kind}
-                        constraints={field.constraints}
-                      />{" "}
-                      {fieldKindLabel(field.kind)}
-                      {field.required ? " · Required" : " · Optional"}
+                      <IconLabel>
+                        <FieldIcon
+                          kind={field.kind}
+                          constraints={field.constraints}
+                        />{" "}
+                        {fieldKindLabel(field.kind)}
+                        {field.required ? " · Required" : " · Optional"}
+                      </IconLabel>
                     </Text>
                     {field.kind === "relation" && (
                       <Text size="small">
