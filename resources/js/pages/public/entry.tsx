@@ -25,8 +25,8 @@ export function PublicEntryPage({
 
   return (
     <PublicSiteLayout
-      title={document.title || "Untitled"}
-      description={document.description}
+      title={document.seoTitle ?? (document.title || "Untitled")}
+      description={document.seoDescription ?? document.description}
       canonicalUrl={canonicalUrl}
       headerMenu={headerMenu}
       footerMenu={footerMenu}

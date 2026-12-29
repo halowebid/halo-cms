@@ -36,6 +36,8 @@ type RenderedDocument struct {
 	PublicationState string          `json:"publicationState"`
 	IsPreview        bool            `json:"isPreview"`
 	Description      string          `json:"description,omitempty"`
+	SEOTitle         string          `json:"seoTitle,omitempty"`
+	SEODescription   string          `json:"seoDescription,omitempty"`
 	Fields           []RenderedField `json:"fields"`
 }
 
@@ -325,13 +327,64 @@ func slugFor(fields []models.Field, values map[string]json.RawMessage, fallbackI
 	return fallbackID
 }
 
+func seoTextFor(fields []models.Field, values map[string]json.RawMessage, key string) string {
+	for _, f := range fields {
+		if f.Key == key && (f.Kind == "text" || f.Kind == "textarea") {
+			var value string
+			if json.Unmarshal(values[f.ID], &value) == nil {
+				return strings.TrimSpace(value)
+			}
+		}
+	}
+	return ""
+}
+
+func publicBodyFields(fields []models.Field) []models.Field {
+	return slices.DeleteFunc(slices.Clone(fields), func(f models.Field) bool {
+		return f.Key == "seo_title" || f.Key == "seo_description"
+	})
+}
+
 func descriptionFor(fields []models.Field, values map[string]json.RawMessage) string {
 	for _, f := range fields {
-		if f.Key == "summary" || f.Key == "excerpt" || f.Key == "description" || f.Key == "seo_description" {
-			var s string
-			if json.Unmarshal(values[f.ID], &s) == nil && strings.TrimSpace(s) != "" {
-				return strings.TrimSpace(s)
+		if f.Key != "summary" && f.Key != "excerpt" && f.Key != "description" && f.Key != "seo_description" {
+			continue
+		}
+		var value string
+		if f.Kind == "richtext" {
+			var doc LexicalDocument
+			if json.Unmarshal(values[f.ID], &doc) == nil && doc.Root.Type == "root" {
+				var text strings.Builder
+				var walk func(LexicalNode, int)
+				walk = func(node LexicalNode, depth int) {
+					if depth > maxRichTextDepth {
+						return
+					}
+					switch node.Type {
+					case "text", "code-highlight":
+						text.WriteString(node.Text)
+					case "linebreak":
+						text.WriteByte(' ')
+					default:
+						if node.Type != "root" && node.Type != "link" {
+							text.WriteByte(' ')
+						}
+						for _, child := range node.Children {
+							walk(child, depth+1)
+						}
+						if node.Type != "root" && node.Type != "link" {
+							text.WriteByte(' ')
+						}
+					}
+				}
+				walk(doc.Root, 0)
+				value = strings.Join(strings.Fields(text.String()), " ")
 			}
+		} else if json.Unmarshal(values[f.ID], &value) != nil {
+			continue
+		}
+		if value = strings.TrimSpace(value); value != "" {
+			return value
 		}
 	}
 	return ""
@@ -370,6 +423,7 @@ func BuildDraftPreview(ctx context.Context, scope models.AccessScope, typeID, do
 		return RenderedDocument{}, err
 	}
 	visible := FilterPostTypeForScope(pt, scope)
+	bodyFields := publicBodyFields(visible.Fields)
 	title := titleFor(visible.Fields, entry.Values)
 	if title == "" {
 		title = entry.Title
@@ -386,8 +440,10 @@ func BuildDraftPreview(ctx context.Context, scope models.AccessScope, typeID, do
 		Status:           entry.Status,
 		PublicationState: entry.PublicationState,
 		IsPreview:        true,
-		Description:      descriptionFor(visible.Fields, entry.Values),
-		Fields:           renderFields(visible.Fields, entry.Values),
+		Description:      descriptionFor(bodyFields, entry.Values),
+		SEOTitle:         seoTextFor(visible.Fields, entry.Values, "seo_title"),
+		SEODescription:   seoTextFor(visible.Fields, entry.Values, "seo_description"),
+		Fields:           renderFields(bodyFields, entry.Values),
 	}, nil
 }
 
@@ -494,6 +550,7 @@ func GetPublishedBySlug(ctx context.Context, typeKey, slugOrID, requestedLocale 
 			if t == "" {
 				t = doc.Title
 			}
+			bodyFields := publicBodyFields(pt.Fields)
 			return RenderedDocument{
 				DocumentID:       doc.ID,
 				TypeID:           pt.ID,
@@ -506,8 +563,10 @@ func GetPublishedBySlug(ctx context.Context, typeKey, slugOrID, requestedLocale 
 				Status:           doc.Status,
 				PublicationState: "published",
 				IsPreview:        false,
-				Description:      descriptionFor(pt.Fields, vals),
-				Fields:           renderFields(pt.Fields, vals),
+				Description:      descriptionFor(bodyFields, vals),
+				SEOTitle:         seoTextFor(pt.Fields, vals, "seo_title"),
+				SEODescription:   seoTextFor(pt.Fields, vals, "seo_description"),
+				Fields:           renderFields(bodyFields, vals),
 			}, nil
 		}
 	}

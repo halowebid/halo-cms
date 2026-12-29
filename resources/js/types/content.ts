@@ -169,6 +169,8 @@ export interface RenderedDocument {
   publicationState: string
   isPreview: boolean
   description?: string
+  seoTitle?: string
+  seoDescription?: string
   fields: RenderedField[]
 }
 
