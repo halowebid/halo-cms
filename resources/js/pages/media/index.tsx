@@ -1,12 +1,19 @@
 import { Form, Link } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
+import { FileIcon } from "lucide-react"
 import { useState } from "react"
 
 import type { MediaAsset, MediaFolder } from "@/types/content"
 
-import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
 import { FileUpload } from "@/components/ui/file-upload"
 import { Heading } from "@/components/ui/heading"
 import { HStack } from "@/components/ui/hstack"
@@ -83,17 +90,15 @@ const kindLabels = {
 export function FolderSelect({
   folders,
   value,
-  label,
   id,
 }: {
   folders: MediaFolder[]
   value?: string
-  label?: string
   id?: string
 }) {
   return (
     <Select key={value} name="folderId" defaultValue={value ?? ""}>
-      <SelectTrigger id={id} aria-label={label}>
+      <SelectTrigger id={id}>
         <SelectValue>
           {(selected) =>
             folders.find((folder) => folder.id === selected)?.name ??
@@ -319,110 +324,154 @@ export function MediaAssetCard({
   asset: MediaAsset
   folders: MediaFolder[]
 }) {
+  const [open, setOpen] = useState(false)
+  const close = useEventCallback(() => setOpen(false))
+  const assetPath = `/dashboard/media/assets/${asset.id}`
+  const usage = asset.referenceCount ?? 0
+
   return (
-    <Box render={<article {...stylex.props(styles.card)} />}>
-      <Stack>
-        {asset.isImage ? (
-          <img
-            src={asset.url}
-            alt={asset.altText || asset.name}
-            width={asset.width > 0 ? asset.width : undefined}
-            height={asset.height > 0 ? asset.height : undefined}
-            {...stylex.props(styles.preview)}
-          />
-        ) : (
-          <Box render={<div {...stylex.props(styles.filePlaceholder)} />}>
-            <Badge variant="secondary">{asset.mimeType}</Badge>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger
+        aria-label={`Edit ${asset.name}`}
+        render={<button type="button" {...stylex.props(styles.assetTile)} />}
+      >
+        <Box render={<span {...stylex.props(styles.thumbnail)} />}>
+          {asset.isImage ? (
+            <img
+              src={asset.url}
+              alt={asset.altText}
+              loading="lazy"
+              {...stylex.props(styles.thumbnailImage)}
+            />
+          ) : (
+            <FileIcon size={26} aria-hidden />
+          )}
+        </Box>
+        <Box render={<span {...stylex.props(styles.assetLabel)} />}>
+          <Box render={<span {...stylex.props(styles.assetName)} />}>
+            {asset.name}
           </Box>
-        )}
-        <Text variant="label">{asset.name}</Text>
-        <HStack>
-          <Text size="small" tone="muted">
+          <Box render={<span {...stylex.props(styles.assetMeta)} />}>
             {formatBytes(asset.sizeBytes)}
-            {asset.width > 0 ? ` · ${asset.width}x${asset.height}` : ""} ·{" "}
-            {asset.mimeType}
-          </Text>
-          {(asset.referenceCount ?? 0) > 0 && (
-            <Badge variant="secondary">
-              Used in {asset.referenceCount}{" "}
-              {asset.referenceCount === 1 ? "draft" : "drafts"}
-            </Badge>
-          )}
-        </HStack>
-        <Form
-          action={`/dashboard/media/assets/${asset.id}`}
-          errorBag={`asset-${asset.id}`}
-          method="patch"
-        >
-          {({ processing }) => (
-            <Stack>
-              <Input
-                name="name"
-                aria-label={`Name for ${asset.name}`}
-                defaultValue={asset.name}
-                maxLength={255}
-                required
+            {asset.width > 0 ? ` · ${asset.width} × ${asset.height}` : ""}
+          </Box>
+        </Box>
+      </DialogTrigger>
+      <DialogPopup
+        frameTitle={
+          <DialogTitle>
+            <Box render={<span {...stylex.props(styles.detailTitle)} />}>
+              {asset.name}
+            </Box>
+          </DialogTitle>
+        }
+      >
+        <DialogPanel>
+          <Stack>
+            {asset.isImage && (
+              <img
+                src={asset.url}
+                alt={asset.altText}
+                {...stylex.props(styles.detailImage)}
               />
-              <Input
-                name="altText"
-                aria-label={`Alternative text for ${asset.name}`}
-                defaultValue={asset.altText}
-                placeholder="Alternative text"
-                maxLength={500}
-              />
-              <Input
-                name="caption"
-                aria-label={`Caption for ${asset.name}`}
-                defaultValue={asset.caption}
-                placeholder="Caption"
-                maxLength={1000}
-              />
-              <FolderSelect
-                folders={folders}
-                value={asset.folderId}
-                label={`Folder for ${asset.name}`}
-              />
-              <Button
-                type="submit"
-                size="sm"
-                variant="outline"
-                disabled={processing}
-              >
-                Save details
-              </Button>
-            </Stack>
-          )}
-        </Form>
-        <HStack>
-          <Button
-            size="sm"
-            variant="ghost"
-            render={
-              <a
-                aria-label={`Open file ${asset.name}`}
-                href={asset.url}
-                rel="noreferrer"
-                target="_blank"
-              />
-            }
-          >
-            Open file
-          </Button>
-          <Form action={`/dashboard/media/assets/${asset.id}`} method="delete">
-            {({ processing }) => (
-              <Button
-                type="submit"
-                size="sm"
-                variant="outline"
-                disabled={processing}
-              >
-                Delete
-              </Button>
             )}
-          </Form>
-        </HStack>
-      </Stack>
-    </Box>
+            <Text size="small" tone="muted">
+              {asset.mimeType} · {formatBytes(asset.sizeBytes)}
+              {usage > 0 &&
+                ` · Used in ${usage} ${usage === 1 ? "draft" : "drafts"}`}
+            </Text>
+            <Form
+              action={assetPath}
+              errorBag={`asset-${asset.id}`}
+              method="patch"
+              onSuccess={close}
+            >
+              {({ errors, processing }) => (
+                <Stack>
+                  {errors.form && (
+                    <Text role="alert" tone="destructive">
+                      {errors.form}
+                    </Text>
+                  )}
+                  <Label htmlFor="asset-edit-name">Display name</Label>
+                  <Input
+                    id="asset-edit-name"
+                    name="name"
+                    defaultValue={asset.name}
+                    maxLength={255}
+                    required
+                  />
+                  <Label htmlFor="asset-edit-alt">Alternative text</Label>
+                  <Input
+                    id="asset-edit-alt"
+                    name="altText"
+                    defaultValue={asset.altText}
+                    maxLength={500}
+                  />
+                  <Label htmlFor="asset-edit-caption">Caption</Label>
+                  <Input
+                    id="asset-edit-caption"
+                    name="caption"
+                    defaultValue={asset.caption}
+                    maxLength={1000}
+                  />
+                  <Label htmlFor="asset-edit-folder">Folder</Label>
+                  <FolderSelect
+                    folders={folders}
+                    value={asset.folderId}
+                    id="asset-edit-folder"
+                  />
+                  <HStack>
+                    <Button type="submit" disabled={processing}>
+                      Save details
+                    </Button>
+                  </HStack>
+                </Stack>
+              )}
+            </Form>
+            <Box render={<div {...stylex.props(styles.splitActions)} />}>
+              <Button
+                size="sm"
+                variant="outline"
+                render={
+                  <a
+                    aria-label="Open file (opens in a new tab)"
+                    href={asset.url}
+                    rel="noreferrer"
+                    target="_blank"
+                  />
+                }
+              >
+                Open file
+              </Button>
+              <Form
+                action={assetPath}
+                errorBag={`delete-asset-${asset.id}`}
+                method="delete"
+              >
+                {({ errors, processing }) => (
+                  <Stack>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      variant="outline"
+                      disabled={processing}
+                    >
+                      Delete asset
+                    </Button>
+                    {errors.form && (
+                      <Text role="alert" tone="destructive">
+                        {errors.form}
+                      </Text>
+                    )}
+                  </Stack>
+                )}
+              </Form>
+            </Box>
+          </Stack>
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
   )
 }
 
@@ -445,22 +494,78 @@ const styles = stylex.create({
   },
   grid: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 18rem), 1fr))",
-    gap: `calc(${tokens["--spacing"]} * 4)`,
+    gridTemplateColumns: {
+      default: "repeat(auto-fill, minmax(min(100%, 9rem), 1fr))",
+      "@media (min-width: 720px)":
+        "repeat(auto-fill, minmax(min(100%, 12rem), 1fr))",
+    },
+    gap: "0.75rem",
   },
-  preview: {
-    width: "100%",
-    height: "10rem",
+  assetTile: {
+    minInlineSize: 0,
+    overflow: "hidden",
+    borderRadius: tokens["--radius"],
+    borderStyle: "solid",
+    borderWidth: 1,
+    borderColor: {
+      default: tokens["--card-border"],
+      ":hover": tokens["--muted-foreground"],
+    },
+    backgroundColor: tokens["--card"],
+    color: tokens["--card-foreground"],
+    cursor: "pointer",
+    display: "grid",
+    padding: 0,
+    textAlign: "start",
+    outlineColor: tokens["--ring"],
+    outlineOffset: 2,
+    outlineStyle: { default: "none", ":focus-visible": "solid" },
+    outlineWidth: 2,
+  },
+  thumbnail: {
+    display: "grid",
+    placeItems: "center",
+    position: "relative",
+    aspectRatio: "4 / 3",
+    overflow: "hidden",
+    backgroundColor: tokens["--muted"],
+    color: tokens["--muted-foreground"],
+  },
+  thumbnailImage: {
+    position: "absolute",
+    inset: 0,
+    inlineSize: "100%",
+    blockSize: "100%",
+    minBlockSize: 0,
     objectFit: "cover",
-    borderRadius: tokens["--radius"],
+  },
+  assetLabel: {
+    display: "grid",
+    gap: "0.15rem",
+    padding: "0.65rem 0.75rem",
+    minInlineSize: 0,
+  },
+  assetName: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontSize: "0.875rem",
+    fontWeight: 600,
+  },
+  assetMeta: { fontSize: "0.75rem", color: tokens["--muted-foreground"] },
+  detailTitle: { display: "block", overflowWrap: "anywhere" },
+  detailImage: {
+    inlineSize: "100%",
+    maxBlockSize: "14rem",
+    objectFit: "contain",
+    borderRadius: tokens["--radius-sm"],
     backgroundColor: tokens["--muted"],
   },
-  filePlaceholder: {
-    height: "10rem",
+  splitActions: {
     display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: tokens["--radius"],
-    backgroundColor: tokens["--muted"],
+    gap: "0.5rem",
+    alignItems: "start",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
   },
 })
