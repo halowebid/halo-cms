@@ -10,6 +10,7 @@ import {
 
 import type { RoleSummary } from "@/types/content"
 
+import { BackupSettings } from "@/components/backup-settings"
 import { type OIDCMemberPage, OIDCMembers } from "@/components/oidc-members"
 import { type MemberPage, PasswordMembers } from "@/components/password-members"
 import { type RoleAssignment, RolesPanel } from "@/components/roles-panel"
@@ -65,7 +66,12 @@ export function DashboardContent({
   roleAssignments,
 }: DashboardProps) {
   if (section === "settings" && site && appURL) {
-    return <SiteSettingsForm appURL={appURL} site={site} status={siteStatus} />
+    return (
+      <Stack>
+        <SiteSettingsForm appURL={appURL} site={site} status={siteStatus} />
+        <BackupSettings />
+      </Stack>
+    )
   }
 
   if (section === "users" && members && adminID) {

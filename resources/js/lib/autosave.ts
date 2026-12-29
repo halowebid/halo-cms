@@ -19,7 +19,7 @@ interface ParsedAutosaveBody {
   error: string
 }
 
-function xsrfToken(): string {
+export function xsrfToken(): string {
   const cookie = document.cookie
     .split("; ")
     .find((part) => part.startsWith("XSRF-TOKEN="))
