@@ -333,59 +333,10 @@ func BuildBackupBundle(ctx context.Context) (models.BackupBundle, error) {
 		return models.BackupBundle{}, err
 	}
 
-	docs, err := db.Table("documents").
-		Select("id", "type_id", "title", "status").
-		OrderBy("id").
-		Get[documentRow](ctx)
+	exportedDocs, err := backupDocuments(ctx)
 	if err != nil {
 		return models.BackupBundle{}, err
 	}
-	variants, err := db.Table("document_variants").
-		Select("id", "document_id", "locale", "draft_id").
-		Get[variantRow](ctx)
-	if err != nil {
-		return models.BackupBundle{}, err
-	}
-	revs, err := db.Table("content_revisions").
-		Select("id", "variant_id", "payload").
-		Get[revisionPayloadRow](ctx)
-	if err != nil {
-		return models.BackupBundle{}, err
-	}
-	revByID := make(map[string]revisionPayloadRow, len(revs))
-	for _, r := range revs {
-		revByID[r.ID] = r
-	}
-	variantsByDoc := map[string][]variantRow{}
-	for _, v := range variants {
-		variantsByDoc[v.DocumentID] = append(variantsByDoc[v.DocumentID], v)
-	}
-
-	exportedDocs := make([]models.BackupDocument, 0, len(docs))
-	for _, doc := range docs {
-		for _, v := range variantsByDoc[doc.ID] {
-			vals := map[string]any{}
-			if v.DraftID != "" {
-				rev, ok := revByID[v.DraftID]
-				if !ok || rev.VariantID != v.ID {
-					return models.BackupBundle{}, fmt.Errorf("missing draft for variant %s", v.ID)
-				}
-				if err := json.Unmarshal([]byte(rev.Payload), &vals); err != nil || vals == nil {
-					return models.BackupBundle{}, fmt.Errorf("invalid draft payload for variant %s", v.ID)
-				}
-			}
-			exportedDocs = append(exportedDocs, models.BackupDocument{
-				ID:      doc.ID,
-				TypeID:  doc.TypeID,
-				Title:   doc.Title,
-				Status:  doc.Status,
-				Locale:  v.Locale,
-				DraftID: v.DraftID,
-				Values:  vals,
-			})
-		}
-	}
-
 	media, err := mediaManifest(ctx)
 	if err != nil {
 		return models.BackupBundle{}, err
@@ -406,18 +357,83 @@ func BuildBackupBundle(ctx context.Context) (models.BackupBundle, error) {
 	}, nil
 }
 
+func backupDocuments(ctx context.Context) ([]models.BackupDocument, error) {
+	docs, err := db.Table("documents").
+		Select("id", "type_id", "title", "status").
+		OrderBy("id").
+		Get[documentRow](ctx)
+	if err != nil {
+		return nil, err
+	}
+	variants, err := db.Table("document_variants").
+		Select("id", "document_id", "locale", "draft_id").
+		Get[variantRow](ctx)
+	if err != nil {
+		return nil, err
+	}
+	revs, err := db.Table("content_revisions as r").
+		Join("document_variants as v", "v.draft_id", "=", "r.id").
+		Select("r.id", "r.variant_id", "r.payload").
+		Get[revisionPayloadRow](ctx)
+	if err != nil {
+		return nil, err
+	}
+	revByID := make(map[string]revisionPayloadRow, len(revs))
+	for _, r := range revs {
+		revByID[r.ID] = r
+	}
+	variantsByDoc := map[string][]variantRow{}
+	for _, v := range variants {
+		variantsByDoc[v.DocumentID] = append(variantsByDoc[v.DocumentID], v)
+	}
+
+	exportedDocs := make([]models.BackupDocument, 0, len(docs))
+	for _, doc := range docs {
+		for _, v := range variantsByDoc[doc.ID] {
+			vals := map[string]any{}
+			if v.DraftID != "" {
+				rev, ok := revByID[v.DraftID]
+				if !ok || rev.VariantID != v.ID {
+					return nil, fmt.Errorf("missing draft for variant %s", v.ID)
+				}
+				if err := json.Unmarshal([]byte(rev.Payload), &vals); err != nil || vals == nil {
+					return nil, fmt.Errorf("invalid draft payload for variant %s", v.ID)
+				}
+			}
+			exportedDocs = append(exportedDocs, models.BackupDocument{
+				ID:      doc.ID,
+				TypeID:  doc.TypeID,
+				Title:   doc.Title,
+				Status:  doc.Status,
+				Locale:  v.Locale,
+				DraftID: v.DraftID,
+				Values:  vals,
+			})
+		}
+	}
+
+	return exportedDocs, nil
+}
+
 func mediaManifest(ctx context.Context) ([]models.BackupMedia, error) {
 	return db.Table("media_assets").
 		Select("id", "filename", "mime_type", "size_bytes", "sha256").
 		OrderBy("id").Get[models.BackupMedia](ctx)
 }
 
+type BackupVariant struct {
+	ID     string `json:"id"`
+	Locale string `json:"locale"`
+}
+
 type BackupPreview struct {
-	Variants        int      `json:"variants"`
-	MissingTypes    []string `json:"missingTypes"`
-	SchemaConflicts []string `json:"schemaConflicts"`
-	MissingMedia    []string `json:"missingMedia"`
-	MediaConflicts  []string `json:"mediaConflicts"`
+	MissingVariants   []BackupVariant `json:"missingVariants"`
+	DocumentConflicts []BackupVariant `json:"documentConflicts"`
+	Variants          int             `json:"variants"`
+	MissingTypes      []string        `json:"missingTypes"`
+	SchemaConflicts   []string        `json:"schemaConflicts"`
+	MissingMedia      []string        `json:"missingMedia"`
+	MediaConflicts    []string        `json:"mediaConflicts"`
 }
 
 func PreviewBackup(ctx context.Context, data []byte) (BackupPreview, error) {
@@ -426,6 +442,7 @@ func PreviewBackup(ctx context.Context, data []byte) (BackupPreview, error) {
 		return BackupPreview{}, models.ErrInvalid
 	}
 	preview := BackupPreview{
+		MissingVariants: []BackupVariant{}, DocumentConflicts: []BackupVariant{},
 		Variants: len(bundle.Documents), MissingTypes: []string{}, SchemaConflicts: []string{},
 		MissingMedia: []string{}, MediaConflicts: []string{},
 	}
@@ -449,13 +466,26 @@ func PreviewBackup(ctx context.Context, data []byte) (BackupPreview, error) {
 			preview.SchemaConflicts = append(preview.SchemaConflicts, pt.ID)
 		}
 	}
-	variants := make(map[[2]string]bool)
+	documents, err := backupDocuments(ctx)
+	if err != nil {
+		return BackupPreview{}, err
+	}
+	localVariants := make(map[BackupVariant]models.BackupDocument, len(documents))
+	for _, doc := range documents {
+		localVariants[BackupVariant{ID: doc.ID, Locale: doc.Locale}] = doc
+	}
+	variants := make(map[BackupVariant]bool)
 	for _, doc := range bundle.Documents {
-		key := [2]string{doc.ID, doc.Locale}
+		key := BackupVariant{ID: doc.ID, Locale: doc.Locale}
 		if doc.ID == "" || !seenTypes[doc.TypeID] || doc.Values == nil || variants[key] {
 			return BackupPreview{}, models.ErrInvalid
 		}
 		variants[key] = true
+		if local, ok := localVariants[key]; !ok {
+			preview.MissingVariants = append(preview.MissingVariants, key)
+		} else if !reflect.DeepEqual(local, doc) {
+			preview.DocumentConflicts = append(preview.DocumentConflicts, key)
+		}
 	}
 	assets, err := mediaManifest(ctx)
 	if err != nil {

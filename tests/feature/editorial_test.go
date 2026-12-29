@@ -156,14 +156,22 @@ func TestEditorialWorkflowCommentsRevisionDiffAndBackupExport(t *testing.T) {
 	if err := json.Unmarshal([]byte(export.Body), &bundle); err != nil {
 		t.Fatal(err)
 	}
+	other := bundle.Documents[0]
+	other.Locale = "fr"
+	bundle.Documents = append(bundle.Documents, other)
+	bundle.Documents[0].Values["headline"] = "Private replacement"
 	bundle.PostTypes[0].Fields[0].Kind = "integer"
 	changed, err := json.Marshal(bundle)
 	if err != nil {
 		t.Fatal(err)
 	}
 	auth.Post(preview, url.Values{"bundleJson": {string(changed)}}).AssertOK().
-		AssertSee(`"schemaConflicts":["` + pt.ID + `"]`)
-	auth.Post(preview, form).AssertOK().AssertSee(`"schemaConflicts":[]`)
+		AssertSee(`"schemaConflicts":["` + pt.ID + `"]`).
+		AssertSee(`"documentConflicts":[{"id":"` + docID + `","locale":"` + bundle.Documents[0].Locale + `"}]`).
+		AssertSee(`"missingVariants":[{"id":"` + docID + `","locale":"fr"}]`).
+		AssertDontSee("Private replacement")
+	auth.Post(preview, form).AssertOK().AssertSee(`"schemaConflicts":[]`).
+		AssertSee(`"documentConflicts":[]`).AssertSee(`"missingVariants":[]`)
 
 	if err := db.Table("document_variants").Insert(client.Context(), db.Values{
 		"id": "other-variant", "document_id": docID, "locale": "fr",
