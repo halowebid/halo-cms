@@ -91,6 +91,10 @@ func TestMediaLibraryUploadFoldersReplaceAndDelete(t *testing.T) {
 		t.Fatalf("unexpected media manifest: %+v", bundle.Media)
 	}
 
+	const preview = "/dashboard/backups/preview"
+	form := url.Values{"bundleJson": {export.Body}}
+	client.ActingAs(&admin).Post(preview, form).AssertOK().AssertSee(`"mediaConflicts":[]`)
+
 	// File endpoint streams bytes with safe headers.
 	fileRes := client.ActingAs(&admin).Get("/dashboard/media/assets/" + asset.ID + "/file").AssertOK()
 	if got := fileRes.Header.Get("X-Content-Type-Options"); got != "nosniff" {
@@ -133,10 +137,13 @@ func TestMediaLibraryUploadFoldersReplaceAndDelete(t *testing.T) {
 		t.Fatalf("unexpected replaced asset: %+v", updatedAssets[0])
 	}
 
+	client.ActingAs(&admin).Post(preview, form).AssertOK().AssertSee(`"mediaConflicts":["` + asset.ID + `"]`)
+
 	// Deleting the folder succeeds and deleting the asset removes it.
 	client.ActingAs(&admin).Delete("/dashboard/media/folders/" + folderID).AssertRedirect("/dashboard/media")
 	client.ActingAs(&admin).Delete("/dashboard/media/assets/" + asset.ID).AssertRedirect("/dashboard/media")
 	client.ActingAs(&admin).Get("/dashboard/media/assets/" + asset.ID + "/file").AssertStatus(404)
+	client.ActingAs(&admin).Post(preview, form).AssertOK().AssertSee(`"missingMedia":["` + asset.ID + `"]`)
 }
 
 func TestMediaFieldValidationGalleryAndReferenceTracking(t *testing.T) {

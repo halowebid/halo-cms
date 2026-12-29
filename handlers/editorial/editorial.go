@@ -8,6 +8,7 @@ import (
 	"github.com/halowebid/halo-cms/actions/entries"
 	"github.com/halowebid/halo-cms/handlers/accounts"
 	"github.com/halowebid/halo-cms/models"
+	"github.com/halowebid/halo-cms/rules"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -143,6 +144,32 @@ func CompareRevisions(r *web.Request) *web.Response {
 		return failure(err)
 	}
 	return web.JSON(diff)
+}
+
+type backupPreviewForm struct {
+	BundleJSON string `json:"bundleJson"`
+}
+
+func (f *backupPreviewForm) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.BundleJSON, rule.Required, rule.Max(8<<20)))
+}
+
+func PreviewBackup(r *web.Request) *web.Response {
+	form, err := r.Validate[backupPreviewForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !rules.ContentFields(r, "bundleJson") {
+		return web.Invalid("bundleJson", "Submit one export file.")
+	}
+	preview, err := edactions.PreviewBackup(r, []byte(form.BundleJSON))
+	if errors.Is(err, models.ErrInvalid) {
+		return web.Invalid("bundleJson", "Select a valid version 1.0 export with a media manifest.")
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(preview).WithHeader("Cache-Control", "no-store")
 }
 
 func ExportBackup(r *web.Request) *web.Response {

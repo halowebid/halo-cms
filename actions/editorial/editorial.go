@@ -2,8 +2,10 @@ package editorial
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -318,14 +320,6 @@ func BuildBackupBundle(ctx context.Context) (models.BackupBundle, error) {
 	if err != nil {
 		return models.BackupBundle{}, err
 	}
-	fullTypes := make([]models.PostType, 0, len(allTypes))
-	for _, pt := range allTypes {
-		loaded, err := posttypes.Get(ctx, pt.ID, false)
-		if err != nil {
-			return models.BackupBundle{}, err
-		}
-		fullTypes = append(fullTypes, loaded)
-	}
 	taxList, err := taxonomies.List(ctx)
 	if err != nil {
 		return models.BackupBundle{}, err
@@ -392,9 +386,7 @@ func BuildBackupBundle(ctx context.Context) (models.BackupBundle, error) {
 		}
 	}
 
-	media, err := db.Table("media_assets").
-		Select("id", "filename", "mime_type", "size_bytes", "sha256").
-		OrderBy("id").Get[models.BackupMedia](ctx)
+	media, err := mediaManifest(ctx)
 	if err != nil {
 		return models.BackupBundle{}, err
 	}
@@ -406,10 +398,87 @@ func BuildBackupBundle(ctx context.Context) (models.BackupBundle, error) {
 		Media:      media,
 		Version:    "1.0",
 		ExportedAt: date.Now(ctx).UTC().Format(time.RFC3339),
-		PostTypes:  fullTypes,
+		PostTypes:  allTypes,
 		Taxonomies: taxList,
 		Menus:      menus,
 		Redirects:  redirects,
 		Documents:  exportedDocs,
 	}, nil
+}
+
+func mediaManifest(ctx context.Context) ([]models.BackupMedia, error) {
+	return db.Table("media_assets").
+		Select("id", "filename", "mime_type", "size_bytes", "sha256").
+		OrderBy("id").Get[models.BackupMedia](ctx)
+}
+
+type BackupPreview struct {
+	Variants        int      `json:"variants"`
+	MissingTypes    []string `json:"missingTypes"`
+	SchemaConflicts []string `json:"schemaConflicts"`
+	MissingMedia    []string `json:"missingMedia"`
+	MediaConflicts  []string `json:"mediaConflicts"`
+}
+
+func PreviewBackup(ctx context.Context, data []byte) (BackupPreview, error) {
+	var bundle models.BackupBundle
+	if err := json.Unmarshal(data, &bundle); err != nil || bundle.Version != "1.0" || bundle.PostTypes == nil || bundle.Documents == nil || bundle.Media == nil {
+		return BackupPreview{}, models.ErrInvalid
+	}
+	preview := BackupPreview{
+		Variants: len(bundle.Documents), MissingTypes: []string{}, SchemaConflicts: []string{},
+		MissingMedia: []string{}, MediaConflicts: []string{},
+	}
+	types, err := posttypes.List(ctx)
+	if err != nil {
+		return BackupPreview{}, err
+	}
+	localTypes := make(map[string]models.PostType, len(types))
+	for _, pt := range types {
+		localTypes[pt.ID] = pt
+	}
+	seenTypes := make(map[string]bool)
+	for _, pt := range bundle.PostTypes {
+		if pt.ID == "" || pt.Key == "" || pt.Fields == nil || seenTypes[pt.ID] {
+			return BackupPreview{}, models.ErrInvalid
+		}
+		seenTypes[pt.ID] = true
+		if local, ok := localTypes[pt.ID]; !ok {
+			preview.MissingTypes = append(preview.MissingTypes, pt.ID)
+		} else if !reflect.DeepEqual(local, pt) {
+			preview.SchemaConflicts = append(preview.SchemaConflicts, pt.ID)
+		}
+	}
+	variants := make(map[[2]string]bool)
+	for _, doc := range bundle.Documents {
+		key := [2]string{doc.ID, doc.Locale}
+		if doc.ID == "" || !seenTypes[doc.TypeID] || doc.Values == nil || variants[key] {
+			return BackupPreview{}, models.ErrInvalid
+		}
+		variants[key] = true
+	}
+	assets, err := mediaManifest(ctx)
+	if err != nil {
+		return BackupPreview{}, err
+	}
+	localMedia := make(map[string]models.BackupMedia, len(assets))
+	for _, asset := range assets {
+		localMedia[asset.ID] = asset
+	}
+	seenMedia := make(map[string]bool)
+	for _, asset := range bundle.Media {
+		if asset.ID == "" || seenMedia[asset.ID] || asset.SizeBytes < 0 || len(asset.SHA256) != 64 {
+			return BackupPreview{}, models.ErrInvalid
+		}
+		if _, err := hex.DecodeString(asset.SHA256); err != nil {
+			return BackupPreview{}, models.ErrInvalid
+		}
+		seenMedia[asset.ID] = true
+		if local, ok := localMedia[asset.ID]; !ok {
+			preview.MissingMedia = append(preview.MissingMedia, asset.ID)
+		} else if local != asset {
+			preview.MediaConflicts = append(preview.MediaConflicts, asset.ID)
+		}
+	}
+	return preview, nil
 }

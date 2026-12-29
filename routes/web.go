@@ -63,6 +63,7 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Patch("/dashboard/content/{type}/{document}/comments/{comment}", editorial.ResolveComment).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Get("/dashboard/content/{type}/{document}/revisions/compare", editorial.CompareRevisions).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Get("/dashboard/backups/export.json", editorial.ExportBackup).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/backups/preview", editorial.PreviewBackup).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/taxonomies", taxonomies.Index).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/taxonomies", taxonomies.Store).Middleware(web.MiddlewareFunc(accounts.RequireDesignTypes))
 	route.Delete("/dashboard/taxonomies/{taxonomy}", taxonomies.Destroy).Middleware(web.MiddlewareFunc(accounts.RequireDesignTypes))

@@ -135,13 +135,35 @@ func TestEditorialWorkflowCommentsRevisionDiffAndBackupExport(t *testing.T) {
 
 	// Admin downloads full CMS JSON backup export; writer gets 403.
 	writer.Get("/dashboard/backups/export.json").AssertStatus(http.StatusForbidden)
-	auth.Get("/dashboard/backups/export.json").
-		AssertOK().
+	export := auth.Get("/dashboard/backups/export.json")
+	export.AssertOK().
 		AssertHeader("Cache-Control", "no-store").
 		AssertSee(`"version":"1.0"`).
 		AssertSee(`"media":[]`).
 		AssertSee(`"Updated Headline"`).
 		AssertSee(`"Stable summary"`)
+
+	const preview = "/dashboard/backups/preview"
+	form := url.Values{"bundleJson": {export.Body}}
+	client.NewBrowser().Post(preview, form).AssertRedirect("/auth/login")
+	writer.Post(preview, form).AssertStatus(http.StatusForbidden)
+	auth.Post(preview, form).AssertOK().AssertHeader("Cache-Control", "no-store").
+		AssertSee(`"schemaConflicts":[]`).AssertSee(`"variants":1`).AssertDontSee("Updated Headline")
+	for _, invalid := range []string{"{", `{"version":"2.0"}`, `{"version":"1.0"}`} {
+		auth.Post(preview, url.Values{"bundleJson": {invalid}}).AssertInvalid("bundleJson")
+	}
+	var bundle models.BackupBundle
+	if err := json.Unmarshal([]byte(export.Body), &bundle); err != nil {
+		t.Fatal(err)
+	}
+	bundle.PostTypes[0].Fields[0].Kind = "integer"
+	changed, err := json.Marshal(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth.Post(preview, url.Values{"bundleJson": {string(changed)}}).AssertOK().
+		AssertSee(`"schemaConflicts":["` + pt.ID + `"]`)
+	auth.Post(preview, form).AssertOK().AssertSee(`"schemaConflicts":[]`)
 
 	if err := db.Table("document_variants").Insert(client.Context(), db.Values{
 		"id": "other-variant", "document_id": docID, "locale": "fr",
