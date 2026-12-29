@@ -98,6 +98,12 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 	})
 	siteID := sites[0].ID
 
+	client.CommandArgs([]string{"wordpress:rehearse", siteID}).AssertSuccessful().
+		AssertOutputContains("create=4 update=0 skip=0 errors=0").AssertOutputContains("fingerprint=")
+	client.AssertDatabaseCount("documents", 0)
+	client.AssertDatabaseCount("wp_migration_records", 0)
+	client.Command("wordpress:rehearse missing-site").AssertFailed()
+
 	// Dry-run preview reports 4 records to create and creates 0 CMS entries.
 	client.ActingAs(&admin).Post("/dashboard/migrations/wordpress/"+siteID+"/preview", nil).AssertRedirect("/dashboard/migrations/wordpress/" + siteID)
 	var previewDetail wpmigrations.SiteDetail
@@ -196,6 +202,8 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 		"schemaRevision": {propType.CandidateID}, "expectedDraft": {garden.DraftID}, "operationId": {"localGardenEdit000001"}, "locale": {"en"}, "changesJson": {string(changes)}, "clearJson": {"[]"},
 	}).AssertValid()
 	auth.Post(path+"/run", beforeEdit).AssertInvalid("form")
+	client.CommandArgs([]string{"wordpress:rehearse", siteID}).AssertFailed().
+		AssertOutputContains("create=0 update=0 skip=3 errors=1")
 	conflictPlan := previewApproval(t, auth, path)
 	for _, mode := range []string{"dry_run", "execute"} {
 		if mode == "execute" {
