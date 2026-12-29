@@ -17,6 +17,7 @@ import (
 )
 
 type input struct {
+	StarterKey    string `json:"starterKey"`
 	ACFGroupKey   string `json:"acfGroupKey"`
 	Label         string `json:"label"`
 	Plural        string `json:"plural"`
@@ -31,6 +32,7 @@ type input struct {
 
 func (f *input) Rules() validation.Rules {
 	return validation.For(f,
+		rule.Field(&f.StarterKey, rule.Max(64)),
 		rule.Field(&f.ACFGroupKey, rule.Max(128)),
 		rule.Field(&f.Label, rule.Required, rule.Max(255)),
 		rule.Field(&f.Plural, rule.Required, rule.Max(255)),
@@ -145,7 +147,7 @@ func save(r *web.Request, id string) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if !rules.ContentFields(r, "acfGroupKey", "label", "plural", "key", "kind", "localesJson", "defaultLocale", "fieldsJson", "candidateId", "activeId") {
+	if !rules.ContentFields(r, "starterKey", "acfGroupKey", "label", "plural", "key", "kind", "localesJson", "defaultLocale", "fieldsJson", "candidateId", "activeId") {
 		return web.Invalid("form", "Submit only the listed fields, once each.")
 	}
 	var locales []string
@@ -163,7 +165,7 @@ func save(r *web.Request, id string) *web.Response {
 		Locales: locales, DefaultLocale: form.DefaultLocale,
 		Fields: fields, CandidateID: form.CandidateID, ActiveID: form.ActiveID,
 	}
-	id, err = posttypes.Save(r, accounts.Actor(r), id, postType)
+	id, err = posttypes.Save(r, accounts.Actor(r), id, postType, form.StarterKey)
 	if err != nil {
 		return failure(err)
 	}

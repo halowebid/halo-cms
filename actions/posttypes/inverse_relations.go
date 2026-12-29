@@ -21,6 +21,28 @@ func checkRelationGraph(ctx context.Context, candidate models.PostType, rows []t
 	return validateRelationGraph(candidate, active)
 }
 
+func checkDraftRelationGraph(ctx context.Context, candidate models.PostType, rows []typeRow) error {
+	definitions := make([]models.PostType, 0, len(rows))
+	targets := make(map[string]bool)
+	for _, field := range candidate.Fields {
+		if field.Kind == "relation" && field.Constraints != nil {
+			targets[field.Constraints.TargetTypeKey] = true
+		}
+	}
+	for _, row := range rows {
+		if row.Status != "active" && (row.Status != "draft" || !targets[row.Key]) {
+			continue
+		}
+		active := row.Status == "active" && row.ActiveID != ""
+		value, err := fromRow(ctx, row, active)
+		if err != nil {
+			return err
+		}
+		definitions = append(definitions, value)
+	}
+	return validateRelationGraph(candidate, definitions)
+}
+
 func validateRelationGraph(candidate models.PostType, active []models.PostType) error {
 	types := make(map[string]models.PostType, len(active))
 	for _, value := range active {

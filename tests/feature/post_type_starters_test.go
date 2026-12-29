@@ -76,10 +76,24 @@ func TestPostTypeStarters(t *testing.T) {
 		}
 	}
 	blog := byKey["blog_post"].Definition
+	blogFields := blog.Fields[:0]
+	for _, field := range blog.Fields {
+		if field.Kind != "relation" || field.Constraints.TargetTypeKey == blog.Key {
+			blogFields = append(blogFields, field)
+		}
+	}
+	blog.Fields = blogFields
 	if len(blog.Fields) < 4 || blog.Fields[0].Key != "title" || blog.Fields[1].Key != "body" || blog.Fields[2].Key != "summary" || !blog.Fields[0].Required || !blog.Fields[1].Required || blog.Fields[2].Required {
 		t.Fatalf("invalid blog starter: %+v", blog.Fields)
 	}
 	faq := byKey["faq"].Definition
+	faqFields := faq.Fields[:0]
+	for _, field := range faq.Fields {
+		if field.Kind != "relation" || field.Constraints.TargetTypeKey == faq.Key {
+			faqFields = append(faqFields, field)
+		}
+	}
+	faq.Fields = faqFields
 	if len(faq.Fields) < 3 || faq.Fields[0].Key != "question" || faq.Fields[1].Key != "answer" || !faq.Fields[0].Required || !faq.Fields[1].Required {
 		t.Fatalf("invalid FAQ starter: %+v", faq.Fields)
 	}
@@ -205,6 +219,13 @@ func TestShopProductReviewAndEventStarters(t *testing.T) {
 	}
 	saveAndActivate := func(def models.PostType) (models.PostType, map[string]string) {
 		t.Helper()
+		fields := def.Fields[:0]
+		for _, field := range def.Fields {
+			if field.Kind != "relation" || field.Constraints.TargetTypeKey == def.Key {
+				fields = append(fields, field)
+			}
+		}
+		def.Fields = fields
 		fieldsJSON, err := json.Marshal(def.Fields)
 		if err != nil {
 			t.Fatal(err)

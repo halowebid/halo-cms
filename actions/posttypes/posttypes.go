@@ -913,7 +913,7 @@ func checkActiveDefinition(ctx context.Context, activeID string, candidate model
 	return compatible(active, candidate)
 }
 
-func Save(ctx context.Context, actor, id string, input models.PostType) (string, error) {
+func Save(ctx context.Context, actor, id string, input models.PostType, starterKey string) (string, error) {
 	creating := id == ""
 	if creating && (input.CandidateID != "" || input.ActiveID != "") {
 		return "", invalid("Unexpected revision.")
@@ -929,6 +929,15 @@ func Save(ctx context.Context, actor, id string, input models.PostType) (string,
 		rows, err := db.Table("post_types").OrderBy("id").LockForUpdate().Get[typeRow](ctx)
 		if err != nil {
 			return err
+		}
+		if creating && starterKey != "" {
+			if err := createStarterCompanions(ctx, actor, starterKey, input, rows); err != nil {
+				return err
+			}
+			rows, err = db.Table("post_types").OrderBy("id").LockForUpdate().Get[typeRow](ctx)
+			if err != nil {
+				return err
+			}
 		}
 		var row typeRow
 		known := map[string]string{}
@@ -964,7 +973,7 @@ func Save(ctx context.Context, actor, id string, input models.PostType) (string,
 		if err := checkActiveDefinition(ctx, row.ActiveID, input); err != nil {
 			return err
 		}
-		if err := checkRelationGraph(ctx, input, rows); err != nil {
+		if err := checkDraftRelationGraph(ctx, input, rows); err != nil {
 			return err
 		}
 		revisionID, err := gonanoid.New()
