@@ -2,8 +2,10 @@ package wpmigrations
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/halowebid/halo-cms/models"
@@ -56,6 +58,23 @@ func TestAutoMatchAndPreviewWorkedPropertyMigration(t *testing.T) {
 	report := PreviewMapping(snap, mapping, map[string]models.PostType{propertyType.ID: propertyType}, nil, nil)
 	if report.TotalRecords != 4 || report.CreatedCount != 4 || report.ErrorCount != 0 {
 		t.Fatalf("unexpected dry-run report: %+v", report)
+	}
+
+	if len(report.Joins) != 1 {
+		t.Fatalf("expected one viewing join, got %+v", report.Joins)
+	}
+	join := report.Joins[0]
+	if join.RootsBefore != 4 || join.RootsAfter != 4 || join.Unmatched != 3 || join.MaxChildren != 2 || join.Orphans != 0 || join.Duplicates != 0 {
+		t.Fatalf("unexpected join evidence: %+v", join)
+	}
+	orphanSnap := snap
+	orphanSnap.CustomTables = maps.Clone(snap.CustomTables)
+	orphan := maps.Clone(snap.CustomTables["news_7_viewings"][0])
+	orphan["property_id"] = 91
+	orphanSnap.CustomTables["news_7_viewings"] = append(slices.Clone(snap.CustomTables["news_7_viewings"]), orphan)
+	orphanReport := PreviewMapping(orphanSnap, mapping, map[string]models.PostType{propertyType.ID: propertyType}, nil, nil)
+	if orphanReport.TotalRecords != 4 || orphanReport.Joins[0].Orphans != 1 || orphanReport.Joins[0].Duplicates != 1 {
+		t.Fatalf("orphan or duplicate missing: %+v", orphanReport)
 	}
 
 	// Verify exact transformation of worked property 421:

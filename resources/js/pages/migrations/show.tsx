@@ -196,6 +196,17 @@ export function MigrationReportPanel({
           <Badge variant="outline">Errors: {report.errorCount}</Badge>
         </HStack>
         <Stack>
+          {report.joins?.map((join) => (
+            <Text
+              key={`${join.sourceType}:${join.table}:${join.column}`}
+              size="small"
+            >
+              {join.sourceType} → {join.table}.{join.column}: {join.rootsBefore}{" "}
+              roots before, {join.rootsAfter} after. Unmatched roots:{" "}
+              {join.unmatched}. Maximum rows per root: {join.maxChildren}.
+              Orphan rows: {join.orphans}. Duplicate keys: {join.duplicates}.
+            </Text>
+          ))}
           {report.records.map((rec) => (
             <Box
               key={`${rec.sourceType}-${rec.sourceId}-${rec.locale}`}

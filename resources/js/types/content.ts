@@ -348,6 +348,17 @@ export interface PreviewRecord {
 }
 
 export interface WordPressMigrationReport {
+  joins?: {
+    sourceType: string
+    table: string
+    column: string
+    rootsBefore: number
+    rootsAfter: number
+    unmatched: number
+    maxChildren: number
+    orphans: number
+    duplicates: number
+  }[]
   planId?: string
   fingerprint?: string
   mode: string

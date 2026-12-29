@@ -46,7 +46,20 @@ type PreviewRecord struct {
 	Diagnostics      []string `json:"diagnostics"`
 }
 
+type JoinEvidence struct {
+	SourceType  string `json:"sourceType"`
+	Table       string `json:"table"`
+	Column      string `json:"column"`
+	RootsBefore int    `json:"rootsBefore"`
+	RootsAfter  int    `json:"rootsAfter"`
+	Unmatched   int    `json:"unmatched"`
+	MaxChildren int    `json:"maxChildren"`
+	Orphans     int    `json:"orphans"`
+	Duplicates  int    `json:"duplicates"`
+}
+
 type MigrationReport struct {
+	Joins        []JoinEvidence  `json:"joins,omitempty"`
 	PlanID       string          `json:"planId,omitempty"`
 	Fingerprint  string          `json:"fingerprint,omitempty"`
 	Mode         string          `json:"mode"`
@@ -519,6 +532,42 @@ func migrationLocale(target models.PostType, post NormalizedPost) string {
 	return target.DefaultLocale
 }
 
+func inspectJoin(snap NormalizedSnapshot, sourceType string, rule FieldMappingRule) JoinEvidence {
+	result := JoinEvidence{SourceType: sourceType, Table: rule.TableName, Column: rule.JoinColumn}
+	children := map[string]int{}
+	for _, post := range snap.Posts {
+		if post.Type == sourceType {
+			result.RootsBefore++
+			children[post.ID] = 0
+		}
+	}
+	seen := map[string]bool{}
+	for _, row := range snap.CustomTables[rule.TableName] {
+		key := stringifyID(row["key"])
+		if key == "" {
+			key = stringifyID(row["id"])
+		}
+		if key != "" && seen[key] {
+			result.Duplicates++
+		}
+		seen[key] = true
+		parent := stringifyID(row[rule.JoinColumn])
+		if _, ok := children[parent]; !ok {
+			result.Orphans++
+			continue
+		}
+		children[parent]++
+	}
+	result.RootsAfter = len(children)
+	for _, count := range children {
+		if count == 0 {
+			result.Unmatched++
+		}
+		result.MaxChildren = max(result.MaxChildren, count)
+	}
+	return result
+}
+
 func PreviewMapping(
 	snap NormalizedSnapshot,
 	mapping MigrationMapping,
@@ -542,6 +591,11 @@ func PreviewMapping(
 		target, ok := targetsByID[rule.TargetTypeID]
 		if !ok || target.ActiveID == "" {
 			continue
+		}
+		for _, field := range rule.Fields {
+			if field.Transform == "custom_table_join" {
+				report.Joins = append(report.Joins, inspectJoin(snap, rule.SourcePostType, field))
+			}
 		}
 		for _, post := range snap.Posts {
 			if post.Type != rule.SourcePostType {

@@ -387,7 +387,7 @@ func importApprovedPlan(ctx context.Context, scope models.AccessScope, siteID, p
 	}
 
 	report := MigrationReport{
-		Mode: "execute", PlanID: planID, Fingerprint: reviewed.Fingerprint,
+		Mode: "execute", PlanID: planID, Fingerprint: reviewed.Fingerprint, Joins: plan.preview.Joins,
 		Records: []PreviewRecord{},
 	}
 	pendingRels := []pendingRelationPatch{}
