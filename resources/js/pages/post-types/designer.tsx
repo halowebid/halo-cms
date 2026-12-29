@@ -358,6 +358,9 @@ export function PostTypeDesigner({
   })
 
   const markDirty = useEventCallback(() => setDirty(true))
+  const [saving, setSaving] = useState(false)
+  const startSaving = useEventCallback(() => setSaving(true))
+  const finishSaving = useEventCallback(() => setSaving(false))
   const saved = useEventCallback(() => setDirty(false))
 
   const {
@@ -443,12 +446,15 @@ export function PostTypeDesigner({
         </Box>
         {chooser}
         <Form
+          id="save-definition"
+          onStart={startSaving}
+          onFinish={finishSaving}
           onChange={markDirty}
           onSuccess={saved}
           action={postType ? `${base}/${postType.id}` : base}
           method={postType ? "patch" : "post"}
         >
-          {({ errors, processing }) => (
+          {({ errors }) => (
             <Stack>
               <FormErrors errors={errors} />
               {starter && <StarterLinks starter={starter} fields={fields} />}
@@ -569,7 +575,6 @@ export function PostTypeDesigner({
                   />
                 </Box>
               </Box>
-              <DefinitionActions dirty={dirty} processing={processing} />
             </Stack>
           )}
         </Form>
@@ -590,15 +595,73 @@ export function PostTypeDesigner({
             onClose={closeEditor}
           />
         )}
-        {postType?.candidateId && (
+        <DefinitionFooter
+          postType={postType}
+          migrationPreview={migrationPreview}
+          availableTypes={availableTypes}
+          saving={saving}
+          dirty={dirty}
+        />
+      </Workspace>
+    </UnsavedChanges>
+  )
+}
+
+export function DefinitionFooter({
+  postType,
+  migrationPreview,
+  availableTypes,
+  saving,
+  dirty,
+}: {
+  postType?: PostType
+  migrationPreview?: MigrationReport
+  availableTypes?: TypeOption[]
+  saving: boolean
+  dirty: boolean
+}) {
+  return (
+    <>
+      {" "}
+      {migrationPreview?.hasPendingChanges && (
+        <Box render={<section {...stylex.props(styles.panel)} />}>
+          <Stack>
+            <Heading render={<h2>Migration preview</h2>} />
+            <Text tone="muted" size="small">
+              Affected entries: {migrationPreview.affectedEntries} ·{" "}
+              {migrationPreview.compatible
+                ? "Compatible with existing entries"
+                : "Incompatible change requires review"}
+            </Text>
+            {migrationPreview.changes.length > 0 && (
+              <Box render={<ul />}>
+                {migrationPreview.changes.map((item) => (
+                  <Box
+                    key={`${item.fieldKey}-${item.change}-${item.detail}`}
+                    render={<li />}
+                  >
+                    <Text size="small">{item.detail}</Text>
+                  </Box>
+                ))}
+              </Box>
+            )}
+          </Stack>
+        </Box>
+      )}
+      <Box render={<div {...stylex.props(styles.stickyActions)} />}>
+        {postType?.candidateId ? (
           <ActivationForm
             postType={postType}
             migrationPreview={migrationPreview}
+            availableTypes={availableTypes}
+            saving={saving}
             dirty={dirty}
           />
+        ) : (
+          <DefinitionActions dirty={dirty} saving={saving} />
         )}
-      </Workspace>
-    </UnsavedChanges>
+      </Box>
+    </>
   )
 }
 
@@ -622,8 +685,7 @@ export function StarterLinks({
         Linked post types: {links.map((item) => item.plural).join(", ")}
       </Text>
       <Text size="small" tone="muted">
-        Saving creates missing drafts. Activate the linked types before using
-        them for entries.
+        Save to create missing drafts. You can activate them together.
       </Text>
     </Box>
   )
@@ -631,10 +693,16 @@ export function StarterLinks({
 
 export function DefinitionActions({
   dirty,
-  processing,
+  saving,
+  activating = false,
+  notice,
+  children,
 }: {
   dirty: boolean
-  processing: boolean
+  saving: boolean
+  activating?: boolean
+  notice?: string
+  children?: ReactNode
 }) {
   return (
     <Box render={<div {...stylex.props(styles.bar, styles.saveBar)} />}>
@@ -644,17 +712,24 @@ export function DefinitionActions({
           Preview
         </Button>
       </Box>
-      <Box render={<div {...stylex.props(styles.desktop)} />}>
+      <Box render={<div {...stylex.props(!notice && styles.desktop)} />}>
         <Text variant="label">
           {dirty ? "Unsaved changes" : "Post type definition"}
         </Text>
         <Text tone="muted" size="small">
-          Save now and activate when you’re ready. Entries stay unpublished.
+          {notice ?? "Save first, then activate. Entries stay unpublished."}
         </Text>
       </Box>
-      <Button type="submit" disabled={processing}>
-        {processing ? "Saving…" : "Save definition"}
-      </Button>
+      <Box render={<div {...stylex.props(styles.tools)} />}>
+        <Button
+          type="submit"
+          form="save-definition"
+          disabled={saving || activating}
+        >
+          {saving ? "Saving…" : "Save definition"}
+        </Button>
+        {children}
+      </Box>
     </Box>
   )
 }
@@ -920,20 +995,86 @@ export function DesignerPreviewPanel({
   )
 }
 
+function activationNotice({
+  canActivate,
+  dirty,
+  active,
+  blocked,
+  drafts,
+}: {
+  canActivate: boolean
+  dirty: boolean
+  active: boolean
+  blocked: boolean
+  drafts: TypeOption[]
+}) {
+  if (!canActivate)
+    return "Ask someone with activation permission to activate this definition."
+
+  if (dirty) return "Save changes before activating."
+
+  if (active) return "Current definition is active."
+
+  if (blocked) return "Review incompatible changes before activating."
+
+  if (drafts.length)
+    return `This will also activate: ${drafts.map((item) => item.plural).join(", ")}.`
+
+  return "Activation updates the entry form without publishing content."
+}
+
+function linkedDrafts(postType: PostType, availableTypes: TypeOption[] = []) {
+  const targets = new Set(
+    postType.fields.flatMap((field) =>
+      field.kind === "relation" && field.constraints?.targetTypeKey
+        ? [field.constraints.targetTypeKey]
+        : [],
+    ),
+  )
+
+  return availableTypes.filter(
+    (item) =>
+      item.draftRevisionId &&
+      item.key !== postType.key &&
+      targets.has(item.key),
+  )
+}
+
 export function ActivationForm({
   postType,
   migrationPreview,
   dirty,
+  saving,
+  availableTypes,
 }: {
   postType: PostType
   migrationPreview?: MigrationReport
   dirty: boolean
+  saving: boolean
+  availableTypes?: TypeOption[]
 }) {
   const {
     props: { menuActivateTypes, menuManageCMS },
   } = usePage<{ menuActivateTypes?: boolean; menuManageCMS: boolean }>()
 
   const canActivate = menuActivateTypes ?? menuManageCMS
+
+  const drafts = linkedDrafts(postType, availableTypes)
+
+  const revisions = Object.fromEntries(
+    drafts.map((item) => [item.key, item.draftRevisionId]),
+  )
+
+  const active = postType.candidateId === postType.activeId
+  const blocked = migrationPreview?.compatible === false
+
+  const notice = activationNotice({
+    canActivate,
+    dirty,
+    active,
+    blocked,
+    drafts,
+  })
 
   return (
     <Form
@@ -949,64 +1090,34 @@ export function ActivationForm({
             value={postType.candidateId}
           />
           <input type="hidden" name="activeId" value={postType.activeId} />
-          {migrationPreview?.hasPendingChanges && (
-            <Box render={<section {...stylex.props(styles.panel)} />}>
-              <Stack>
-                <Heading render={<h2>Migration preview</h2>} />
-                <Text tone="muted" size="small">
-                  Affected entries: {migrationPreview.affectedEntries} ·{" "}
-                  {migrationPreview.compatible
-                    ? "Compatible with existing entries"
-                    : "Incompatible change requires review"}
-                </Text>
-                {migrationPreview.changes.length > 0 && (
-                  <Box render={<ul />}>
-                    {migrationPreview.changes.map((item) => (
-                      <Box
-                        key={`${item.fieldKey}-${item.change}-${item.detail}`}
-                        render={<li />}
-                      >
-                        <Text size="small">{item.detail}</Text>
-                      </Box>
-                    ))}
-                  </Box>
-                )}
-              </Stack>
-            </Box>
+          {drafts.length > 0 && (
+            <input
+              type="hidden"
+              name="linkedRevisionsJson"
+              value={JSON.stringify(revisions)}
+            />
           )}
-          <Box
-            render={
-              <section {...stylex.props(styles.bar, styles.activation)} />
-            }
+          <DefinitionActions
+            saving={saving}
+            dirty={dirty}
+            activating={processing}
+            notice={notice}
           >
-            <Box>
-              <Text variant="label">
-                {postType.candidateId === postType.activeId
-                  ? "Current definition is active"
-                  : "Activate saved definition"}
-              </Text>
-              <Text tone="muted" size="small">
-                {!canActivate
-                  ? "Ask someone with activation permission to activate this definition."
-                  : dirty
-                    ? "Save changes before activating."
-                    : "Activation updates the entry form without publishing content."}
-              </Text>
-            </Box>
             <Button
               type="submit"
               variant="outline"
               disabled={
                 !canActivate ||
                 processing ||
+                saving ||
                 dirty ||
-                postType.candidateId === postType.activeId ||
-                migrationPreview?.compatible === false
+                active ||
+                blocked
               }
             >
-              {processing ? "Activating…" : "Activate definition"}
+              {processing ? "Activating…" : "Activate"}
             </Button>
-          </Box>
+          </DefinitionActions>
         </Stack>
       )}
     </Form>
@@ -1626,15 +1737,12 @@ const styles = stylex.create({
   desktop: {
     display: { default: "none", "@media (min-width: 1152px)": "block" },
   },
-  activation: {
-    paddingInline: "1.25rem",
-    paddingBlock: "0.5rem",
-    rowGap: "0.75rem",
-  },
-  saveBar: {
+  stickyActions: {
     position: "sticky",
     bottom: "max(0.75rem, env(safe-area-inset-bottom))",
     zIndex: 2,
+  },
+  saveBar: {
     backgroundColor: tokens["--background"],
     borderColor: tokens["--border"],
     borderWidth: 1,
