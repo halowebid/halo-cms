@@ -203,6 +203,7 @@ export interface InverseReference {
 }
 
 export interface TypeOption {
+  draftRevisionId?: string
   key: string
   label: string
   plural: string
