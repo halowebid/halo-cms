@@ -51,10 +51,6 @@ const styles = stylex.create({
     transitionProperty: "box-shadow",
     transitionTimingFunction: "cubic-bezier(0.4, 0, 0.2, 1)",
     whiteSpace: "nowrap",
-    "[data-loading]": {
-      color: "transparent",
-      userSelect: "none",
-    },
     ":focus-visible": {
       boxShadow: "0 0 0 1px var(--background), 0 0 0 3px var(--ring)",
     },
@@ -179,6 +175,10 @@ const styles = stylex.create({
       "[data-pressed]": "underline",
     },
     textUnderlineOffset: "4px",
+  },
+  loading: {
+    color: "transparent",
+    userSelect: "none",
   },
   loadingIndicator: {
     blockSize: { default: "1.125rem", "@media (min-width: 640px)": "1rem" },
@@ -481,6 +481,7 @@ export function Button({
       sizeStyles[size ?? "default"],
       variantStyles[variant ?? "default"],
       xstyle,
+      loading && styles.loading,
     ),
     "aria-disabled": loading || undefined,
     "data-loading": loading ? "" : undefined,
