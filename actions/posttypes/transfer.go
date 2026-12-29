@@ -475,7 +475,7 @@ func mapACFFieldKind(item acfField, target *models.Field, depth int, report *[]A
 		return "native", "", true
 	case "wysiwyg":
 		target.Kind = "textarea"
-		return "converted", "Mapped rich text to long text until Lexical editor is available.", true
+		return "converted", "Imported rich text as plain text without formatting.", true
 	case "email":
 		target.Kind = "email"
 		return "native", "", true

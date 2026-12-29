@@ -31,7 +31,7 @@ export const fieldKinds: { value: FieldKind; label: string }[] = [
   { value: "computed", label: "Computed (read-only)" },
   { value: "relation", label: "Relation" },
   { value: "media", label: "Media asset" },
-  { value: "richtext", label: "Rich text (Lexical)" },
+  { value: "richtext", label: "Rich text" },
   { value: "group", label: "Field group" },
   { value: "repeater", label: "Repeater" },
   { value: "flexible", label: "Flexible layout" },

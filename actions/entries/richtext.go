@@ -78,10 +78,10 @@ func validateRichTextURL(raw string) bool {
 func validateRichTextValue(field models.Field, raw json.RawMessage) (json.RawMessage, string) {
 	var doc LexicalDocument
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		return nil, "Rich text content must be valid Lexical JSON."
+		return nil, "Invalid rich text format."
 	}
 	if doc.Root.Type != "root" {
-		return nil, "Rich text content must contain a Lexical root node."
+		return nil, "The rich text document is incomplete."
 	}
 	preset := presetFor(field.Constraints)
 	count := 0
@@ -229,7 +229,7 @@ func textFormatBits(raw any) int {
 func RenderLexicalHTML(raw json.RawMessage) (string, error) {
 	var doc LexicalDocument
 	if err := json.Unmarshal(raw, &doc); err != nil || doc.Root.Type != "root" {
-		return "", invalid("Invalid Lexical document.")
+		return "", invalid("Invalid rich text document.")
 	}
 	var b strings.Builder
 	for _, child := range doc.Root.Children {

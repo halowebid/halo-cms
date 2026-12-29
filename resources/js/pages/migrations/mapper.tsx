@@ -33,7 +33,7 @@ import { tokens } from "@/styles/tokens.stylex"
 
 const transformOptions = [
   { value: "copy", label: "Copy value" },
-  { value: "gutenberg_to_lexical", label: "Gutenberg -> Lexical" },
+  { value: "gutenberg_to_lexical", label: "Gutenberg → Rich text" },
   { value: "slugify", label: "Slugify" },
   { value: "boolean", label: "Strict boolean" },
   { value: "integer", label: "Integer" },
