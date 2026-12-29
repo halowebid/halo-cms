@@ -392,7 +392,18 @@ func BuildBackupBundle(ctx context.Context) (models.BackupBundle, error) {
 		}
 	}
 
+	media, err := db.Table("media_assets").
+		Select("id", "filename", "mime_type", "size_bytes", "sha256").
+		OrderBy("id").Get[models.BackupMedia](ctx)
+	if err != nil {
+		return models.BackupBundle{}, err
+	}
+	if media == nil {
+		media = []models.BackupMedia{}
+	}
+
 	return models.BackupBundle{
+		Media:      media,
 		Version:    "1.0",
 		ExportedAt: date.Now(ctx).UTC().Format(time.RFC3339),
 		PostTypes:  fullTypes,

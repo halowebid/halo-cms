@@ -81,6 +81,16 @@ func TestMediaLibraryUploadFoldersReplaceAndDelete(t *testing.T) {
 		t.Fatalf("unexpected uploaded asset metadata: %+v", asset)
 	}
 
+	export := client.ActingAs(&admin).Get("/dashboard/backups/export.json").AssertOK()
+	export.AssertDontSee(`"storagePath"`).AssertDontSee(`"creator"`)
+	var bundle models.BackupBundle
+	if err := json.Unmarshal([]byte(export.Body), &bundle); err != nil {
+		t.Fatal(err)
+	}
+	if len(bundle.Media) != 1 || bundle.Media[0].ID != asset.ID || bundle.Media[0].SHA256 != asset.SHA256 || bundle.Media[0].SizeBytes != int64(len(imgBytes)) {
+		t.Fatalf("unexpected media manifest: %+v", bundle.Media)
+	}
+
 	// File endpoint streams bytes with safe headers.
 	fileRes := client.ActingAs(&admin).Get("/dashboard/media/assets/" + asset.ID + "/file").AssertOK()
 	if got := fileRes.Header.Get("X-Content-Type-Options"); got != "nosniff" {

@@ -139,6 +139,7 @@ func TestEditorialWorkflowCommentsRevisionDiffAndBackupExport(t *testing.T) {
 		AssertOK().
 		AssertHeader("Cache-Control", "no-store").
 		AssertSee(`"version":"1.0"`).
+		AssertSee(`"media":[]`).
 		AssertSee(`"Updated Headline"`).
 		AssertSee(`"Stable summary"`)
 

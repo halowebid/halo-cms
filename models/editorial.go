@@ -44,7 +44,16 @@ type BackupDocument struct {
 	Values  map[string]any `json:"values"`
 }
 
+type BackupMedia struct {
+	ID        string `db:"id" json:"id"`
+	Filename  string `db:"filename" json:"filename"`
+	MimeType  string `db:"mime_type" json:"mimeType"`
+	SizeBytes int64  `db:"size_bytes" json:"sizeBytes"`
+	SHA256    string `db:"sha256" json:"sha256"`
+}
+
 type BackupBundle struct {
+	Media      []BackupMedia       `json:"media"`
 	Version    string              `json:"version"`
 	ExportedAt string              `json:"exportedAt"`
 	PostTypes  []PostType          `json:"postTypes"`
