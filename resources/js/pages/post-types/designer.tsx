@@ -8,6 +8,7 @@ import { useRef, useState } from "react"
 import type {
   Field,
   FieldKind,
+  JsonValue,
   MigrationReport,
   PostType,
   RoleSummary,
@@ -73,6 +74,7 @@ export function PostTypeDesigner({
   roles,
   migrationPreview,
   startingPoint,
+  imported,
   chooser,
   onDirtyChange,
 }: {
@@ -82,6 +84,7 @@ export function PostTypeDesigner({
   roles?: RoleSummary[]
   migrationPreview?: MigrationReport
   startingPoint?: PostType
+  imported?: boolean
   chooser?: ReactNode
   onDirtyChange?: (dirty: boolean) => void
 }) {
@@ -270,6 +273,13 @@ export function PostTypeDesigner({
                 onChangeDefaultLocale={changeDefaultLocale}
               />
               {postType && <input type="hidden" name="key" value={key} />}
+              <DesignerImportInputs
+                fields={fields}
+                groupKey={
+                  !postType && imported ? startingPoint?.acfGroupKey : undefined
+                }
+                preserveFieldKeys={Boolean(postType ?? imported)}
+              />
               <input type="hidden" name="kind" value={kind} />
               <input
                 type="hidden"
@@ -290,11 +300,6 @@ export function PostTypeDesigner({
                 type="hidden"
                 name="activeId"
                 value={postType?.activeId ?? ""}
-              />
-              <input
-                type="hidden"
-                name="fieldsJson"
-                value={JSON.stringify(fields.map((item) => item.field))}
               />
               <Box render={<section {...stylex.props(styles.panel)} />}>
                 <Stack>
@@ -358,6 +363,33 @@ export function PostTypeDesigner({
         )}
       </Workspace>
     </UnsavedChanges>
+  )
+}
+
+export function DesignerImportInputs({
+  fields,
+  groupKey,
+  preserveFieldKeys,
+}: {
+  fields: DesignerField[]
+  groupKey?: string
+  preserveFieldKeys: boolean
+}) {
+  return (
+    <>
+      {groupKey && <input type="hidden" name="acfGroupKey" value={groupKey} />}
+      <input
+        type="hidden"
+        name="fieldsJson"
+        value={JSON.stringify(
+          fields.map((item) => item.field),
+          (property, value: JsonValue) =>
+            !preserveFieldKeys && property === "acfFieldKey"
+              ? undefined
+              : value,
+        )}
+      />
+    </>
   )
 }
 

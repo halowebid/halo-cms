@@ -20,6 +20,7 @@ export interface ACFImportItem {
   targetKey?: string
   targetKind?: string
   status: "native" | "converted" | "presentation" | "unsupported"
+  comparison?: "added" | "changed" | "unchanged" | "missing" | "ambiguous"
   note?: string
 }
 
@@ -124,6 +125,9 @@ export function ACFImportPanel({ report }: { report?: ACFImportItem[] }) {
                     >
                       {item.status}
                     </Badge>
+                    {item.comparison && (
+                      <Badge variant="outline">{item.comparison}</Badge>
+                    )}
                   </HStack>
                   {item.targetKey && (
                     <Text tone="muted" size="small">

@@ -1,5 +1,6 @@
 import type { MouseEvent } from "react"
 
+import { Link } from "@inertiajs/react"
 import { useRef, useState } from "react"
 
 import type { PostType, RoleSummary, TypeOption } from "@/types/content"
@@ -10,6 +11,7 @@ import { Heading } from "@/components/ui/heading"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { useEventCallback } from "@/hooks/use-event-callback"
+import { Workspace } from "@/layouts/workspace"
 import { fieldKindLabel } from "@/lib/field-kinds"
 
 import {
@@ -32,12 +34,14 @@ export function CreatePostType({
   roles,
   importedDefinition,
   importReport,
+  matchedTypeId,
 }: {
   starters: Starter[]
   availableTypes?: TypeOption[]
   roles?: RoleSummary[]
   importedDefinition?: PostType
   importReport?: ACFImportItem[]
+  matchedTypeId?: string
 }) {
   const [preview, setPreview] = useState<Starter | null>(null)
 
@@ -82,6 +86,26 @@ export function CreatePostType({
       document.getElementById(`preview-starter-${key}`)?.focus(),
     )
   })
+
+  if (matchedTypeId) {
+    return (
+      <Workspace title="ACF import preview">
+        <Stack>
+          <Text>This field group matches an existing post type.</Text>
+          <Button
+            render={
+              <Link
+                href={`/dashboard/post-types/${encodeURIComponent(matchedTypeId)}/edit`}
+              />
+            }
+          >
+            Edit existing post type
+          </Button>
+          <ACFImportPanel report={importReport} />
+        </Stack>
+      </Workspace>
+    )
+  }
 
   const chooser = (
     <Box render={<section aria-labelledby="starter-heading" />}>
@@ -150,6 +174,7 @@ export function CreatePostType({
     <PostTypeDesigner
       key={designerKey}
       startingPoint={activeStartingPoint}
+      imported={!override.active && Boolean(importedDefinition)}
       availableTypes={availableTypes}
       roles={roles}
       chooser={chooser}

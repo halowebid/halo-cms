@@ -84,6 +84,7 @@ export interface FieldConstraints {
 }
 
 export interface Field {
+  acfFieldKey?: string
   id: string
   key: string
   label: string
@@ -100,6 +101,7 @@ export interface Field {
 }
 
 export interface PostType {
+  acfGroupKey?: string
   id: string
   label: string
   plural: string
