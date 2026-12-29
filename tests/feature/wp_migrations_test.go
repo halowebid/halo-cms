@@ -13,11 +13,13 @@ import (
 	"testing"
 
 	"github.com/halowebid/halo-cms/actions/entries"
+	mediaactions "github.com/halowebid/halo-cms/actions/media"
 	"github.com/halowebid/halo-cms/actions/wpmigrations"
 	"github.com/halowebid/halo-cms/models"
 	"github.com/halowebid/halo-cms/tests"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
+	"go.laravel.com/storage"
 	"go.laravel.com/webtest"
 )
 
@@ -332,6 +334,24 @@ func TestWordPressStagedImageRecovery(t *testing.T) {
 		t.Fatalf("missing site: %v", err)
 	}
 	path := base + "/" + sites[0].ID
+	stored, err := mediaactions.GetAsset(auth.Context(), asset.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk := storage.From(auth.Context())
+	beforeLoss := previewApproval(t, auth, path)
+	if err := disk.Delete(auth.Context(), stored.StoragePath); err != nil {
+		t.Fatal(err)
+	}
+	auth.Post(path+"/run", beforeLoss).AssertInvalid("form")
+	missing := previewApproval(t, auth, path)
+	auth.Get(path).AssertProp("detail.lastReport.errorCount", 1)
+	auth.Post(path+"/run", missing).AssertRedirect(path)
+	auth.AssertDatabaseCount("content_revisions", 0)
+	auth.AssertDatabaseCount("revision_media_references", 0)
+	if err := disk.Put(auth.Context(), stored.StoragePath, png); err != nil {
+		t.Fatal(err)
+	}
 	for i := range 2 {
 		approval := previewApproval(t, auth, path)
 		auth.Post(path+"/run", approval).AssertRedirect(path)
