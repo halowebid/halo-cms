@@ -3,10 +3,10 @@ package feature_test
 import (
 	"encoding/json"
 	"errors"
-	"github.com/halowebid/halo-cms/actions/entries"
 	"net/url"
 	"testing"
 
+	"github.com/halowebid/halo-cms/actions/entries"
 	"github.com/halowebid/halo-cms/models"
 	"github.com/halowebid/halo-cms/tests"
 	"go.laravel.com/webtest"
@@ -131,9 +131,30 @@ func TestRelationFieldsAndInverseReferences(t *testing.T) {
 	if err := entries.UpdateInverse(client.Context(), denied, change); !errors.Is(err, models.ErrForbidden) {
 		t.Fatalf("denied field: %v", err)
 	}
-	if err := entries.UpdateInverse(client.Context(), scope, change); err != nil {
+	hidden := models.AccessScope{Actor: "editor", CanManageContent: true, DeniedFields: map[string]bool{"authors.contribution": true}}
+	options, err := entries.InverseOptions(client.Context(), hidden, "authors", grace.ID)
+	if err != nil {
 		t.Fatal(err)
 	}
+	for _, option := range options {
+		if option.Key == "contribution" {
+			t.Fatal("denied inverse field was exposed")
+		}
+	}
+	broken := change
+	broken.SourceDocumentIDs = []string{"missing"}
+	if err := entries.UpdateInverse(client.Context(), scope, broken); err == nil {
+		t.Fatal("missing source accepted")
+	}
+	gracePath := authorWorkspace + "/" + grace.ID
+	client.Get(gracePath+"/edit").AssertOK().AssertProp("inverseRelations.1.selectedIds.0", sourceID)
+	selection, err := json.Marshal(change.ExpectedIDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.From(gracePath+"/edit").Post(gracePath+"/inverse-relations", url.Values{
+		"fieldId": {change.FieldID}, "sourceTypeId": {articleType.ID}, "expectedIdsJson": {string(selection)}, "sourceIdsJson": {"[]"},
+	}).AssertValid().AssertRedirect(gracePath + "/edit")
 	if err := entries.UpdateInverse(client.Context(), scope, change); !errors.Is(err, models.ErrConflict) {
 		t.Fatalf("stale inverse: %v", err)
 	}
