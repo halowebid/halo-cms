@@ -363,7 +363,7 @@ func ExecuteMigration(ctx context.Context, scope models.AccessScope, siteID stri
 					Title:         post.Title,
 					TargetTypeKey: target.Key,
 					Action:        "skip",
-					Diagnostics:   []string{"Excluded by status filter (" + post.Status + ")."},
+					Diagnostics:   append([]string{"Excluded by status filter (" + post.Status + ")."}, mediaDiagnostics(snap, post)...),
 				})
 				continue
 			}

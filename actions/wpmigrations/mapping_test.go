@@ -18,6 +18,13 @@ func TestAutoMatchAndPreviewWorkedPropertyMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	media, err := os.ReadFile(filepath.Join("..", "..", "tests", "fixtures", "wordpress", "media.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(media, &snap.MediaManifest); err != nil {
+		t.Fatal(err)
+	}
 	inv := BuildInventory(snap)
 
 	propertyType := models.PostType{

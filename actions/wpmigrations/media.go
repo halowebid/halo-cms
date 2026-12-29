@@ -1,6 +1,9 @@
 package wpmigrations
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 type MediaReference struct {
 	ID   int    `json:"id"`
@@ -31,6 +34,24 @@ type MediaFinding struct {
 type MediaInventory struct {
 	Assets   []MediaAsset   `json:"assets"`
 	Findings []MediaFinding `json:"findings"`
+}
+
+func mediaPlacementMatchesPost(path string, post NormalizedPost) bool {
+	return post.Type != "" && post.ID != "" && strings.HasPrefix(path, post.Type+":"+post.ID+".")
+}
+
+func mediaDiagnostics(snapshot NormalizedSnapshot, post NormalizedPost) []string {
+	inventory, err := InventoryMedia(snapshot, snapshot.MediaManifest)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	diagnostics := []string{}
+	for _, finding := range inventory.Findings {
+		if mediaPlacementMatchesPost(finding.Placement, post) {
+			diagnostics = append(diagnostics, fmt.Sprintf("Media attachment %d is %s at %s.", finding.AttachmentID, finding.Reason, finding.Placement))
+		}
+	}
+	return diagnostics
 }
 
 func InventoryMedia(snapshot NormalizedSnapshot, manifest MediaManifest) (MediaInventory, error) {

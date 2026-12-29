@@ -232,6 +232,10 @@ func transformPost(
 		Diagnostics:  []string{},
 	}
 
+	mediaIssues := mediaDiagnostics(snap, post)
+	out.Diagnostics = append(out.Diagnostics, mediaIssues...)
+	out.FatalError = len(mediaIssues) > 0
+
 	for _, fr := range rule.Fields {
 		field, ok := fieldByID[fr.DestinationFieldID]
 		if !ok || fr.SourcePath == "" {
@@ -501,7 +505,7 @@ func PreviewMapping(
 					Title:         post.Title,
 					TargetTypeKey: target.Key,
 					Action:        "skip",
-					Diagnostics:   []string{"Excluded by status filter (" + post.Status + ")."},
+					Diagnostics:   append([]string{"Excluded by status filter (" + post.Status + ")."}, mediaDiagnostics(snap, post)...),
 				})
 				continue
 			}

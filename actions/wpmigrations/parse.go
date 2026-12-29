@@ -30,6 +30,7 @@ type NormalizedSnapshot struct {
 	Taxonomies         map[string][]string         `json:"taxonomies,omitempty"`
 	CustomTables       map[string][]map[string]any `json:"customTables,omitempty"`
 	MediaReferences    []MediaReference            `json:"mediaReferences,omitempty"`
+	MediaManifest      MediaManifest               `json:"mediaManifest,omitempty"`
 }
 
 type NormalizedPost struct {
@@ -106,8 +107,9 @@ func ParseSource(data []byte) (NormalizedSnapshot, error) {
 }
 
 type rawSnapshotFile struct {
-	Installation string `json:"installation"`
-	Sites        []struct {
+	Installation  string        `json:"installation"`
+	MediaManifest MediaManifest `json:"media_manifest"`
+	Sites         []struct {
 		BlogID             int                         `json:"blog_id"`
 		Prefix             string                      `json:"prefix"`
 		Timezone           string                      `json:"timezone"`
@@ -183,6 +185,7 @@ func parseJSONSnapshot(data []byte) (NormalizedSnapshot, error) {
 		Taxonomies:         site.Taxonomies,
 		CustomTables:       site.CustomTables,
 		MediaReferences:    site.MediaReferences,
+		MediaManifest:      raw.MediaManifest,
 		Posts:              make([]NormalizedPost, 0, len(site.Posts)),
 	}
 	for _, p := range site.Posts {
@@ -210,6 +213,21 @@ func parseJSONSnapshot(data []byte) (NormalizedSnapshot, error) {
 			Blocks:        blocks,
 			Meta:          decodeMetaMap(p.Meta),
 		})
+	}
+	if _, err := InventoryMedia(snap, snap.MediaManifest); err != nil {
+		return NormalizedSnapshot{}, err
+	}
+	for _, ref := range snap.MediaReferences {
+		matched := false
+		for _, post := range snap.Posts {
+			if mediaPlacementMatchesPost(ref.Path, post) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return NormalizedSnapshot{}, invalid("Media placement does not identify a snapshot post: " + ref.Path)
+		}
 	}
 	return snap, nil
 }

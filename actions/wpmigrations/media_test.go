@@ -2,8 +2,12 @@ package wpmigrations
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"github.com/halowebid/halo-cms/models"
 	"testing"
 )
 
@@ -81,5 +85,79 @@ func TestMediaInventoryUnknownAndDuplicateManifest(t *testing.T) {
 	_, err = InventoryMedia(snapshot, MediaManifest{Attachments: []MediaAttachment{{ID: 94}, {ID: 94}}})
 	if err == nil {
 		t.Fatal("expected duplicate attachment IDs to fail")
+	}
+}
+
+func TestSnapshotMediaPreview(t *testing.T) {
+	source := `{"sites":[{"posts":[{"id":421,"type":"property","status":"publish"},{"id":422,"type":"property","status":"publish"}],"media_references":[{"id":94,"path":"property:421.rooms[0].photos[1]"},{"id":94,"path":"property:421.sections[2].image"}]}],"media_manifest":%s}`
+	target := models.PostType{ID: "target", Key: "properties", ActiveID: "active"}
+	mapping := MigrationMapping{Types: []TypeMappingRule{{SourcePostType: "property", TargetTypeID: "target"}}}
+	for _, tc := range []struct {
+		name, manifest, reason string
+		errors                 int
+	}{
+		{"present", `{"attachments":[{"id":94,"path":"uploads/garden.synthetic","present":true}]}`, "", 0},
+		{"missing", `{"attachments":[{"id":94,"present":false}]}`, "missing", 1},
+		{"unknown", `{"attachments":[{"id":94}]}`, "unknown", 1},
+		{"absent", `null`, "unknown", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap, err := ParseSource([]byte(fmt.Sprintf(source, tc.manifest)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved, err := json.Marshal(snap)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(saved, &snap); err != nil {
+				t.Fatal(err)
+			}
+			report := PreviewMapping(snap, mapping, map[string]models.PostType{"target": target}, nil, nil)
+			if report.ErrorCount != tc.errors || report.CreatedCount != 2-tc.errors {
+				t.Fatalf("report: %+v", report)
+			}
+			if tc.reason != "" {
+				if report.Records[0].Action != "error" || len(report.Records[0].Diagnostics) != 2 {
+					t.Fatalf("record: %+v", report.Records[0])
+				}
+				for i, path := range []string{"property:421.rooms[0].photos[1]", "property:421.sections[2].image"} {
+					diag := report.Records[0].Diagnostics[i]
+					if !strings.Contains(diag, path) || !strings.Contains(diag, tc.reason) || !strings.Contains(diag, "94") {
+						t.Fatalf("diagnostic: %s", diag)
+					}
+				}
+				transformed := transformPost(snap, snap.Posts[0], mapping.Types[0], target, nil)
+				if !transformed.FatalError {
+					t.Fatal("execute must not import affected row")
+				}
+			}
+		})
+	}
+}
+
+func TestExcludedRowReportsMediaFindings(t *testing.T) {
+	source := `{"sites":[{"posts":[{"id":421,"type":"property","status":"draft"}],"media_references":[{"id":94,"path":"property:421.image"}]}]}`
+	snap, err := ParseSource([]byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := models.PostType{ID: "target", Key: "properties", ActiveID: "active"}
+	mapping := MigrationMapping{Types: []TypeMappingRule{{SourcePostType: "property", TargetTypeID: "target", IncludeStatuses: []string{"publish"}}}}
+	report := PreviewMapping(snap, mapping, map[string]models.PostType{"target": target}, nil, nil)
+	if report.SkippedCount != 1 || len(report.Records[0].Diagnostics) != 2 || !strings.Contains(report.Records[0].Diagnostics[1], "property:421.image") {
+		t.Fatalf("report: %+v", report)
+	}
+}
+
+func TestSnapshotRejectsInvalidMedia(t *testing.T) {
+	for _, source := range []string{
+		`{"sites":[{"posts":[],"media_references":[{"id":1,"path":"property:1.image"}]}]}`,
+		`{"sites":[{"posts":[{"id":1,"type":"property"}],"media_references":[{"id":0,"path":"property:1.image"}]}]}`,
+		`{"sites":[{"posts":[]}],"media_manifest":{"attachments":[{"id":1},{"id":1}]}}`,
+	} {
+		if _, err := ParseSource([]byte(source)); err == nil {
+			t.Fatalf("accepted invalid media: %s", source)
+		}
 	}
 }
