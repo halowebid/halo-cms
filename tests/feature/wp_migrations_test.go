@@ -553,4 +553,36 @@ func TestWordPressCustomJoinBlocksAmbiguousChildren(t *testing.T) {
 	assertReport("execute")
 	client.AssertDatabaseCount("documents", 2)
 	client.AssertDatabaseCount("wp_migration_records", 2)
+
+	approval = previewApproval(t, auth, path)
+	renamed := strings.ReplaceAll(snapshot, `"property_id"`, `"listing_id"`)
+	auth.Post(path+"/sync", url.Values{"sourceText": {renamed}}).AssertRedirect(path)
+	const missingColumn = `Join column "property_id" is missing from table "rooms".`
+	auth.Post(path+"/preview", nil).AssertInvalidMessage("form", "invalid content: "+missingColumn)
+	auth.Post(path+"/run", approval).AssertInvalidMessage("form", "invalid content: "+missingColumn)
+	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"key":"mapping"`).AssertSee(`"readyForCutover":false`)
+
+	var mapping wpmigrations.MigrationMapping
+	auth.Get(path).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("detail.mapping", func(value wpmigrations.MigrationMapping) bool {
+			mapping = value
+			return len(value.Types) == 1
+		}).Etc()
+	})
+	for i, field := range mapping.Types[0].Fields {
+		if field.TableName == "rooms" {
+			mapping.Types[0].Fields[i].JoinColumn = "listing_id"
+		}
+	}
+	updated, err := json.Marshal(mapping)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth.Patch(path+"/mapping", url.Values{"mappingJson": {string(updated)}}).AssertRedirect(path)
+	auth.Post(path+"/run", approval).AssertInvalid("form")
+	auth.Post(path+"/run", previewApproval(t, auth, path)).AssertRedirect(path)
+	auth.Get(path).AssertProp("detail.lastReport.joins.0.column", "listing_id").
+		AssertProp("detail.lastReport.skippedCount", 2).AssertProp("detail.lastReport.createdCount", 0)
+	client.AssertDatabaseCount("documents", 2)
+	client.AssertDatabaseCount("wp_migration_records", 2)
 }

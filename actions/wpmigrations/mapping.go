@@ -169,8 +169,15 @@ func validateMapping(mapping MigrationMapping, inventoryJSON string, targets map
 			}
 			delete(fields, fr.DestinationFieldID)
 			if fr.Transform == "custom_table_join" {
-				if field.Kind != "repeater" || fr.SourcePath != "table."+fr.TableName || !slices.Contains(tables[fr.TableName], fr.JoinColumn) {
-					return invalid("Choose an inventory table, a join column, and a repeater field.")
+				if field.Kind != "repeater" || fr.SourcePath != "table."+fr.TableName {
+					return invalid("Choose an inventory table and a repeater field for the join.")
+				}
+				columns, ok := tables[fr.TableName]
+				if !ok {
+					return invalid(fmt.Sprintf("Join table %q is missing from the source inventory.", fr.TableName))
+				}
+				if !slices.Contains(columns, fr.JoinColumn) {
+					return invalid(fmt.Sprintf("Join column %q is missing from table %q.", fr.JoinColumn, fr.TableName))
 				}
 				continue
 			}
