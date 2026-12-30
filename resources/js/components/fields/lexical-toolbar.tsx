@@ -24,12 +24,15 @@ import {
 } from "lexical"
 import {
   BoldIcon,
+  BookmarkIcon,
   CodeIcon,
   ImageIcon,
+  InfoIcon,
   ItalicIcon,
   Link2Icon,
   ListIcon,
   ListOrderedIcon,
+  ListTreeIcon,
   MinusIcon,
   Redo2Icon,
   StrikethroughIcon,
@@ -37,6 +40,7 @@ import {
   UnderlineIcon,
   Undo2Icon,
   UnlinkIcon,
+  VideoIcon,
 } from "lucide-react"
 import { useState } from "react"
 
@@ -63,7 +67,13 @@ import { tokens } from "@/styles/tokens.stylex"
 import {
   type ActiveFormatState,
   type BlockType,
+  type CalloutIntent,
+  createCalloutNode,
+  createEmbedNode,
+  createFootnoteNode,
   createImageNode,
+  createTOCNode,
+  parseEmbedURL,
 } from "./lexical-nodes"
 
 const blockLabels = new Map<BlockType, string>([
@@ -74,6 +84,13 @@ const blockLabels = new Map<BlockType, string>([
   ["code", "Code block"],
   ["ul", "Bulleted list"],
   ["ol", "Numbered list"],
+])
+
+const calloutLabels = new Map<CalloutIntent, string>([
+  ["note", "Note"],
+  ["tip", "Tip"],
+  ["warning", "Warning"],
+  ["important", "Important"],
 ])
 
 function keepSelection(event: MouseEvent<HTMLButtonElement>) {
@@ -427,6 +444,13 @@ export function BlockInsertControls({
     })
   })
 
+  const insertTOC = useEventCallback(() => {
+    editor.update(() => {
+      $insertNodes([createTOCNode("page", 4)])
+    })
+    editor.focus()
+  })
+
   const insertDivider = useEventCallback(() => {
     editor.dispatchCommand(INSERT_HORIZONTAL_RULE_COMMAND, undefined)
   })
@@ -468,21 +492,303 @@ export function BlockInsertControls({
       >
         <TableIcon size={15} aria-hidden />
       </Button>
+      <CalloutPopoverControl />
+      <FootnotePopoverControl />
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Insert table of contents"
+        title="Insert table of contents"
+        onMouseDown={keepSelection}
+        onClick={insertTOC}
+      >
+        <ListTreeIcon size={15} aria-hidden />
+      </Button>
       {preset === "page" && (
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          aria-label="Insert divider"
-          title="Insert divider"
-          onMouseDown={keepSelection}
-          onClick={insertDivider}
-        >
-          <MinusIcon size={15} aria-hidden />
-        </Button>
+        <>
+          <EmbedPopoverControl />
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Insert divider"
+            title="Insert divider"
+            onMouseDown={keepSelection}
+            onClick={insertDivider}
+          >
+            <MinusIcon size={15} aria-hidden />
+          </Button>
+        </>
       )}
       <ImagePopoverControl mediaAssets={mediaAssets} />
     </Box>
+  )
+}
+
+export function CalloutPopoverControl() {
+  const [editor] = useLexicalComposerContext()
+  const [open, setOpen] = useState(false)
+  const [intent, setIntent] = useState<CalloutIntent>("note")
+  const [title, setTitle] = useState("")
+  const [body, setBody] = useState("")
+
+  const handleIntentChange = useEventCallback((next: string | null) => {
+    if (
+      next === "note" ||
+      next === "tip" ||
+      next === "warning" ||
+      next === "important"
+    ) {
+      setIntent(next)
+    }
+  })
+
+  const handleTitleChange = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      setTitle(event.target.value)
+    },
+  )
+
+  const handleBodyChange = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      setBody(event.target.value)
+    },
+  )
+
+  const insertCallout = useEventCallback(() => {
+    editor.update(() => {
+      $insertNodes([
+        createCalloutNode(
+          intent,
+          title.trim(),
+          body.trim() || "Editorial callout note.",
+        ),
+      ])
+    })
+    setTitle("")
+    setBody("")
+    setOpen(false)
+    editor.focus()
+  })
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Insert callout"
+            title="Insert callout"
+          />
+        }
+      >
+        <InfoIcon size={15} aria-hidden />
+      </PopoverTrigger>
+      <PopoverPopup align="end">
+        <Box render={<div {...stylex.props(styles.popoverBody)} />}>
+          <Stack>
+            <Label htmlFor="halo-rt-callout-title">Callout</Label>
+            <Select value={intent} onValueChange={handleIntentChange}>
+              <SelectTrigger size="sm" aria-label="Callout intent">
+                <SelectValue>{calloutLabels.get(intent) ?? "Note"}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value="note">Note</SelectItem>
+                <SelectItem value="tip">Tip</SelectItem>
+                <SelectItem value="warning">Warning</SelectItem>
+                <SelectItem value="important">Important</SelectItem>
+              </SelectPopup>
+            </Select>
+            <Input
+              id="halo-rt-callout-title"
+              size="sm"
+              value={title}
+              placeholder="Optional heading"
+              onChange={handleTitleChange}
+            />
+            <Input
+              size="sm"
+              value={body}
+              placeholder="Callout message"
+              onChange={handleBodyChange}
+            />
+            <Button type="button" size="sm" onClick={insertCallout}>
+              Insert callout
+            </Button>
+          </Stack>
+        </Box>
+      </PopoverPopup>
+    </Popover>
+  )
+}
+
+export function FootnotePopoverControl() {
+  const [editor] = useLexicalComposerContext()
+  const [open, setOpen] = useState(false)
+  const [noteId, setNoteId] = useState("fn1")
+  const [noteText, setNoteText] = useState("")
+
+  const handleIdChange = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      setNoteId(event.target.value)
+    },
+  )
+
+  const handleTextChange = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      setNoteText(event.target.value)
+    },
+  )
+
+  const insertFootnote = useEventCallback(() => {
+    const cleanId = noteId.trim().replace(/[^A-Za-z0-9_-]/g, "")
+    const cleanText = noteText.trim()
+
+    if (cleanId.length === 0 || cleanText.length === 0) return
+
+    editor.update(() => {
+      $insertNodes([createFootnoteNode(cleanId, cleanText)])
+    })
+    setNoteText("")
+    setOpen(false)
+    editor.focus()
+  })
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Insert footnote"
+            title="Insert footnote"
+          />
+        }
+      >
+        <BookmarkIcon size={15} aria-hidden />
+      </PopoverTrigger>
+      <PopoverPopup align="end">
+        <Box render={<div {...stylex.props(styles.popoverBody)} />}>
+          <Stack>
+            <Label htmlFor="halo-rt-footnote-id">Footnote</Label>
+            <Input
+              id="halo-rt-footnote-id"
+              size="sm"
+              value={noteId}
+              placeholder="Note ID (e.g. fn1)"
+              onChange={handleIdChange}
+            />
+            <Input
+              size="sm"
+              value={noteText}
+              placeholder="Footnote explanation"
+              onChange={handleTextChange}
+            />
+            <Button type="button" size="sm" onClick={insertFootnote}>
+              Insert footnote
+            </Button>
+          </Stack>
+        </Box>
+      </PopoverPopup>
+    </Popover>
+  )
+}
+
+export function EmbedPopoverControl() {
+  const [editor] = useLexicalComposerContext()
+  const [open, setOpen] = useState(false)
+  const [url, setUrl] = useState("")
+  const [title, setTitle] = useState("")
+  const [error, setError] = useState("")
+
+  const handleUrlChange = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      setUrl(event.target.value)
+      setError("")
+    },
+  )
+
+  const handleTitleChange = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      setTitle(event.target.value)
+    },
+  )
+
+  const insertEmbed = useEventCallback(() => {
+    const parsed = parseEmbedURL(url)
+
+    if (!parsed) {
+      setError("Enter an approved YouTube or Vimeo URL.")
+
+      return
+    }
+
+    editor.update(() => {
+      $insertNodes([
+        createEmbedNode(
+          parsed.provider,
+          parsed.embedId,
+          title.trim(),
+          parsed.startSeconds,
+        ),
+      ])
+    })
+    setUrl("")
+    setTitle("")
+    setError("")
+    setOpen(false)
+    editor.focus()
+  })
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Insert approved video embed"
+            title="Insert YouTube or Vimeo embed"
+          />
+        }
+      >
+        <VideoIcon size={15} aria-hidden />
+      </PopoverTrigger>
+      <PopoverPopup align="end">
+        <Box render={<div {...stylex.props(styles.popoverBody)} />}>
+          <Stack>
+            <Label htmlFor="halo-rt-embed-url">Video URL</Label>
+            <Input
+              id="halo-rt-embed-url"
+              size="sm"
+              value={url}
+              placeholder="https://www.youtube.com/watch?v=..."
+              onChange={handleUrlChange}
+            />
+            <Input
+              size="sm"
+              value={title}
+              placeholder="Accessible video title"
+              onChange={handleTitleChange}
+            />
+            {error.length > 0 && (
+              <Text size="small" tone="destructive">
+                {error}
+              </Text>
+            )}
+            <Button type="button" size="sm" onClick={insertEmbed}>
+              Insert embed
+            </Button>
+          </Stack>
+        </Box>
+      </PopoverPopup>
+    </Popover>
   )
 }
 

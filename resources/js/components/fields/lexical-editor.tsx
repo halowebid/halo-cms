@@ -1,21 +1,41 @@
+import type { KeyboardEvent } from "react"
+
+import { $createCodeNode } from "@lexical/code"
+import {
+  INSERT_ORDERED_LIST_COMMAND,
+  INSERT_UNORDERED_LIST_COMMAND,
+} from "@lexical/list"
 import { LexicalComposer } from "@lexical/react/LexicalComposer"
+import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext"
 import { ContentEditable } from "@lexical/react/LexicalContentEditable"
 import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary"
 import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin"
+import { INSERT_HORIZONTAL_RULE_COMMAND } from "@lexical/react/LexicalHorizontalRuleNode"
 import { HorizontalRulePlugin } from "@lexical/react/LexicalHorizontalRulePlugin"
 import { LinkPlugin } from "@lexical/react/LexicalLinkPlugin"
 import { ListPlugin } from "@lexical/react/LexicalListPlugin"
 import { OnChangePlugin } from "@lexical/react/LexicalOnChangePlugin"
 import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin"
 import { TablePlugin } from "@lexical/react/LexicalTablePlugin"
+import { $createHeadingNode, $createQuoteNode } from "@lexical/rich-text"
+import { $setBlocksType } from "@lexical/selection"
+import { INSERT_TABLE_COMMAND } from "@lexical/table"
 import * as stylex from "@stylexjs/stylex"
-import { type EditorState, type SerializedEditorState } from "lexical"
+import {
+  $getSelection,
+  $insertNodes,
+  $isParagraphNode,
+  $isRangeSelection,
+  type EditorState,
+  type SerializedEditorState,
+} from "lexical"
 import { useRef, useState, useSyncExternalStore } from "react"
 
 import type { Field, FieldValue, JsonValue, MediaAsset } from "@/types/content"
 
 import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
+import { Button } from "@/components/ui/button"
 import { Text } from "@/components/ui/text"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { isNumber, isString } from "@/lib/stylex"
@@ -23,16 +43,120 @@ import { tokens } from "@/styles/tokens.stylex"
 
 import {
   type ActiveFormatState,
+  closedSlashState,
+  createCalloutNode,
+  createTOCNode,
   defaultFormatState,
   extractPlainWords,
   lexicalTheme,
   nodesForPreset,
   readActiveSelectionState,
+  readSlashTrigger,
   serializeInitialEditorState,
+  type SlashTriggerState,
 } from "./lexical-nodes"
 import { LexicalToolbar } from "./lexical-toolbar"
 
 const emptyAssets: MediaAsset[] = []
+
+interface SlashCommandOption {
+  id: string
+  label: string
+  group: string
+  aliases: string[]
+  minPreset: "article" | "page"
+}
+
+const slashOptions: SlashCommandOption[] = [
+  {
+    id: "h2",
+    label: "Heading 2",
+    group: "Text",
+    aliases: ["h2", "heading", "section"],
+    minPreset: "article",
+  },
+  {
+    id: "h3",
+    label: "Heading 3",
+    group: "Text",
+    aliases: ["h3", "subheading"],
+    minPreset: "article",
+  },
+  {
+    id: "quote",
+    label: "Quote",
+    group: "Text",
+    aliases: ["quote", "blockquote"],
+    minPreset: "article",
+  },
+  {
+    id: "ul",
+    label: "Bulleted list",
+    group: "Text",
+    aliases: ["list", "bullet", "ul"],
+    minPreset: "article",
+  },
+  {
+    id: "ol",
+    label: "Numbered list",
+    group: "Text",
+    aliases: ["number", "ordered", "ol"],
+    minPreset: "article",
+  },
+  {
+    id: "code",
+    label: "Code block",
+    group: "Structure",
+    aliases: ["code", "pre", "snippet"],
+    minPreset: "article",
+  },
+  {
+    id: "table",
+    label: "Table (3x3)",
+    group: "Structure",
+    aliases: ["table", "grid"],
+    minPreset: "article",
+  },
+  {
+    id: "callout",
+    label: "Callout note",
+    group: "Structure",
+    aliases: ["callout", "note", "alert", "tip"],
+    minPreset: "article",
+  },
+  {
+    id: "toc",
+    label: "Table of contents",
+    group: "Structure",
+    aliases: ["toc", "contents", "outline"],
+    minPreset: "article",
+  },
+  {
+    id: "hr",
+    label: "Divider",
+    group: "Layout",
+    aliases: ["hr", "divider", "separator"],
+    minPreset: "page",
+  },
+]
+
+function filterSlashOptions(
+  preset: "compact" | "article" | "page",
+  query: string,
+): SlashCommandOption[] {
+  if (preset === "compact") return []
+
+  return slashOptions.filter((option) => {
+    if (option.minPreset === "page" && preset !== "page") return false
+
+    if (query.length === 0) return true
+
+    return (
+      option.label.toLowerCase().includes(query) ||
+      option.aliases.some((alias) => alias.includes(query))
+    )
+  })
+}
 
 function subscribeClient() {
   return () => undefined
@@ -125,6 +249,137 @@ function formatPresetLabel(preset: "compact" | "article" | "page"): string {
   return "Article"
 }
 
+export function SlashCommandOptionButton({
+  option,
+  active,
+  onSelect,
+}: {
+  option: SlashCommandOption
+  active: boolean
+  onSelect: (id: string) => void
+}) {
+  const handleClick = useEventCallback(() => onSelect(option.id))
+
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant={active ? "secondary" : "ghost"}
+      onClick={handleClick}
+      render={<button {...stylex.props(styles.slashItem)} />}
+    >
+      <Box render={<span />}>{option.label}</Box>
+      <Badge variant="outline">{option.group}</Badge>
+    </Button>
+  )
+}
+
+export function SlashCommandMenu({
+  preset,
+  slash,
+  activeIndex,
+  onClose,
+}: {
+  preset: "compact" | "article" | "page"
+  slash: SlashTriggerState
+  activeIndex: number
+  onClose: () => void
+}) {
+  const [editor] = useLexicalComposerContext()
+  const matches = filterSlashOptions(preset, slash.query)
+
+  const runCommand = useEventCallback((commandId: string) => {
+    editor.update(() => {
+      const selection = $getSelection()
+
+      if ($isRangeSelection(selection)) {
+        const top = selection.anchor.getNode().getTopLevelElementOrThrow()
+
+        if ($isParagraphNode(top)) {
+          top.clear()
+        }
+      }
+
+      if (commandId === "h2") {
+        const sel = $getSelection()
+
+        if ($isRangeSelection(sel)) {
+          $setBlocksType(sel, () => $createHeadingNode("h2"))
+        }
+      } else if (commandId === "h3") {
+        const sel = $getSelection()
+
+        if ($isRangeSelection(sel)) {
+          $setBlocksType(sel, () => $createHeadingNode("h3"))
+        }
+      } else if (commandId === "quote") {
+        const sel = $getSelection()
+
+        if ($isRangeSelection(sel)) {
+          $setBlocksType(sel, () => $createQuoteNode())
+        }
+      } else if (commandId === "code") {
+        const sel = $getSelection()
+
+        if ($isRangeSelection(sel)) {
+          $setBlocksType(sel, () => $createCodeNode())
+        }
+      } else if (commandId === "callout") {
+        $insertNodes([createCalloutNode("note", "Note", "Callout text")])
+      } else if (commandId === "toc") {
+        $insertNodes([createTOCNode("page", 4)])
+      }
+    })
+
+    if (commandId === "ul") {
+      editor.dispatchCommand(INSERT_UNORDERED_LIST_COMMAND, undefined)
+    } else if (commandId === "ol") {
+      editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined)
+    } else if (commandId === "table") {
+      editor.dispatchCommand(INSERT_TABLE_COMMAND, {
+        columns: "3",
+        rows: "3",
+        includeHeaders: true,
+      })
+    } else if (commandId === "hr") {
+      editor.dispatchCommand(INSERT_HORIZONTAL_RULE_COMMAND, undefined)
+    }
+
+    onClose()
+    editor.focus()
+  })
+
+  if (!slash.open || preset === "compact") return null
+
+  return (
+    <Box
+      render={
+        <menu
+          aria-label="Slash insert commands"
+          {...stylex.props(styles.slashMenu)}
+        />
+      }
+    >
+      {matches.length > 0 ? (
+        matches.map((option, idx) => (
+          <SlashCommandOptionButton
+            key={option.id}
+            option={option}
+            active={idx === activeIndex}
+            onSelect={runCommand}
+          />
+        ))
+      ) : (
+        <Box render={<div {...stylex.props(styles.slashEmpty)} />}>
+          <Text size="small" tone="muted">
+            No commands match “/{slash.query}”. Press Escape to continue typing.
+          </Text>
+        </Box>
+      )}
+    </Box>
+  )
+}
+
 export function RichTextFieldInput({
   field,
   value,
@@ -149,6 +404,9 @@ export function RichTextFieldInput({
   const [activeFormat, setActiveFormat] =
     useState<ActiveFormatState>(defaultFormatState)
 
+  const [slash, setSlash] = useState<SlashTriggerState>(closedSlashState)
+  const [slashIndex, setSlashIndex] = useState(0)
+
   const initialSerialized = serializeInitialEditorState(value)
   const lastSerializedRef = useRef<string>(initialSerialized ?? "")
 
@@ -161,8 +419,21 @@ export function RichTextFieldInput({
     onError: onLexicalError,
   }))
 
+  const closeSlash = useEventCallback(() => {
+    setSlash(closedSlashState)
+    setSlashIndex(0)
+  })
+
   const handleEditorChange = useEventCallback((editorState: EditorState) => {
     setActiveFormat(readActiveSelectionState(editorState))
+
+    if (!preview && preset !== "compact") {
+      const nextSlash = readSlashTrigger(editorState)
+
+      setSlash(nextSlash)
+
+      if (!nextSlash.open) setSlashIndex(0)
+    }
 
     if (preview || !onChange) return
 
@@ -177,6 +448,25 @@ export function RichTextFieldInput({
     setWordCount(extractPlainWords(nextValue))
     onChange(nextValue)
   })
+
+  const handleKeyDown = useEventCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if (!slash.open) return
+
+      const matches = filterSlashOptions(preset, slash.query)
+
+      if (event.key === "Escape") {
+        event.preventDefault()
+        closeSlash()
+      } else if (event.key === "ArrowDown" && matches.length > 0) {
+        event.preventDefault()
+        setSlashIndex((prev) => (prev + 1) % matches.length)
+      } else if (event.key === "ArrowUp" && matches.length > 0) {
+        event.preventDefault()
+        setSlashIndex((prev) => (prev - 1 + matches.length) % matches.length)
+      }
+    },
+  )
 
   if (!hydrated) {
     return (
@@ -213,10 +503,13 @@ export function RichTextFieldInput({
                 id={controlId}
                 aria-label={field.label || "Rich text editor"}
                 aria-describedby={describedBy}
-                aria-placeholder="Start writing..."
+                aria-placeholder="Start writing or type / for commands..."
+                onKeyDown={handleKeyDown}
                 placeholder={
                   <Box render={<div {...stylex.props(styles.placeholder)} />}>
-                    Start writing...
+                    {preset === "compact"
+                      ? "Start writing..."
+                      : "Start writing or type / for commands..."}
                   </Box>
                 }
                 {...stylex.props(styles.editable)}
@@ -224,6 +517,14 @@ export function RichTextFieldInput({
             }
             ErrorBoundary={LexicalErrorBoundary}
           />
+          {!preview && (
+            <SlashCommandMenu
+              preset={preset}
+              slash={slash}
+              activeIndex={slashIndex}
+              onClose={closeSlash}
+            />
+          )}
         </Box>
         <HistoryPlugin />
         <LinkPlugin />
@@ -288,6 +589,26 @@ const styles = stylex.create({
     lineHeight: 1.7,
     pointerEvents: "none",
     userSelect: "none",
+  },
+  slashMenu: {
+    marginBlockStart: `calc(${tokens["--spacing"]} * 2)`,
+    display: "grid",
+    gap: `calc(${tokens["--spacing"]} * 0.5)`,
+    maxInlineSize: "20rem",
+    backgroundColor: tokens["--popover"],
+    borderColor: tokens["--border"],
+    borderRadius: tokens["--radius"],
+    borderStyle: "solid",
+    borderWidth: 1,
+    boxShadow: tokens["--shadow-md"],
+    padding: `calc(${tokens["--spacing"]} * 1.5)`,
+  },
+  slashItem: {
+    inlineSize: "100%",
+    justifyContent: "space-between",
+  },
+  slashEmpty: {
+    padding: `calc(${tokens["--spacing"]} * 1.5)`,
   },
   footer: {
     display: "flex",

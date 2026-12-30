@@ -565,4 +565,58 @@ main a:focus-visible {
     border-block-start: 1px solid var(--border);
     margin-block: 1.25em;
   }
+
+  .halo-rt-callout {
+    margin-block: 1em;
+    padding: 0.75rem 1rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    border-inline-start: 3px solid var(--info);
+    background-color: var(--muted);
+  }
+
+  .halo-rt-callout[data-intent="warning"] {
+    border-inline-start-color: var(--warning);
+  }
+
+  .halo-rt-callout[data-intent="important"] {
+    border-inline-start-color: var(--destructive);
+  }
+
+  .halo-rt-callout[data-intent="tip"] {
+    border-inline-start-color: var(--success);
+  }
+
+  .halo-rt-callout-title {
+    display: block;
+    font-size: 0.875rem;
+    margin-block-end: 0.25rem;
+  }
+
+  .halo-rt-callout-text {
+    margin: 0;
+    font-size: 0.875rem;
+  }
+
+  .halo-rt-footnote {
+    font-size: 0.75em;
+    color: var(--info);
+    margin-inline: 0.125rem;
+  }
+
+  .halo-rt-toc,
+  .halo-rt-embed,
+  .halo-rt-synced {
+    margin-block: 1em;
+    padding: 0.65rem 0.9rem;
+    border-radius: var(--radius-sm);
+    border: 1px dashed var(--border);
+    background-color: var(--muted);
+    font-size: 0.875rem;
+    color: var(--muted-foreground);
+  }
+
+  .halo-rt-embed-meta {
+    color: var(--muted-foreground);
+  }
 }
