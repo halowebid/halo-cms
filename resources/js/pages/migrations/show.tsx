@@ -173,7 +173,9 @@ export function MigrationExecutionBar({
                   planId={report.planId}
                   operation="batch"
                   label={
-                    paused ? "Import next batch" : "Approve and import first batch"
+                    paused
+                      ? "Import next batch"
+                      : "Approve and import first batch"
                   }
                 />
               )}
@@ -197,7 +199,10 @@ export function MigrationAction({
   label: string
 }) {
   return (
-    <Form action={`/dashboard/migrations/wordpress/${siteId}/run`} method="post">
+    <Form
+      action={`/dashboard/migrations/wordpress/${siteId}/run`}
+      method="post"
+    >
       {({ processing, errors }) => (
         <Stack>
           <input type="hidden" name="planId" value={planId} />
