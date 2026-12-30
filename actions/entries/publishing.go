@@ -149,6 +149,9 @@ func Publish(ctx context.Context, scope models.AccessScope, typeID, docID string
 		if len(fieldErrors) > 0 {
 			return &models.ValidationError{Message: "Fix the highlighted fields and try again.", Fields: fieldErrors}
 		}
+		if err := checkPublishedRouteOwnership(ctx, pt, docID, locale, isDefault, slugFor(pt.Fields, values, docID)); err != nil {
+			return err
+		}
 		_, refs, err := validateAndCollectReferences(ctx, scope, pt.Fields, values)
 		if err != nil {
 			return err
@@ -184,6 +187,65 @@ func Publish(ctx context.Context, scope models.AccessScope, typeID, docID string
 		_, err = db.Table("documents").WhereEq("id", docID).Update(ctx, db.Values{"updated_at": date.Now(ctx).UTC()})
 		return err
 	})
+}
+
+func checkPublishedRouteOwnership(ctx context.Context, pt models.PostType, docID, locale string, isDefault bool, slug string) error {
+	docs, err := db.Table("documents").WhereEq("type_id", pt.ID).WhereEq("status", "draft").LockForUpdate().Get[document](ctx)
+	if err != nil {
+		return err
+	}
+	for _, doc := range docs {
+		if doc.ID == docID {
+			continue
+		}
+		v, err := db.Table("document_variants").WhereEq("document_id", doc.ID).WhereEq("locale", locale).LockForUpdate().First[variant](ctx)
+		if db.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if v.PublishedID == "" {
+			continue
+		}
+		published, err := db.Table("content_revisions").WhereEq("id", v.PublishedID).WhereEq("variant_id", v.ID).LockForUpdate().First[revision](ctx)
+		if err != nil {
+			return err
+		}
+		values := map[string]json.RawMessage{}
+		if err := json.Unmarshal([]byte(published.Payload), &values); err != nil {
+			return err
+		}
+		if !isDefault {
+			if v.SharedPublishedID == "" {
+				continue
+			}
+			def, err := db.Table("document_variants").WhereEq("document_id", doc.ID).WhereEq("locale", defaultLocaleFor(pt)).LockForUpdate().First[variant](ctx)
+			if db.IsNotFound(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			sharedRevision, err := db.Table("content_revisions").WhereEq("id", v.SharedPublishedID).WhereEq("variant_id", def.ID).LockForUpdate().First[revision](ctx)
+			if db.IsNotFound(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			shared := map[string]json.RawMessage{}
+			if err := json.Unmarshal([]byte(sharedRevision.Payload), &shared); err != nil {
+				return err
+			}
+			values = mergeSharedAndLocalized(pt.Fields, shared, values)
+		}
+		siblingSlug := slugFor(pt.Fields, values, doc.ID)
+		if slug == siblingSlug || slug == doc.ID || docID == siblingSlug {
+			return conflict("This published route is already in use.")
+		}
+	}
+	return nil
 }
 
 func lockPublicationSchema(ctx context.Context, typeID, activeID string) error {
@@ -604,7 +666,6 @@ func GetPublishedBySlug(ctx context.Context, typeKey, slugOrID, requestedLocale 
 		WhereEq("type_id", pt.ID).
 		WhereEq("status", "draft").
 		OrderByDesc("updated_at").OrderBy("id").
-		Limit(200).
 		Get[document](ctx)
 	if err != nil {
 		return RenderedDocument{}, err
