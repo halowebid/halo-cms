@@ -65,7 +65,7 @@ async function install(page: Page, url: string, token: string) {
   await page.setViewportSize({ width: 320, height: 700 })
   await page.getByRole("link", { name: "Open dashboard" }).click()
   await page.getByRole("heading", { name: "Overview", exact: true }).waitFor()
-  await page.getByText("Studio CMS", { exact: true }).waitFor()
+  assert.equal(await page.title(), "Overview | Studio CMS")
   assert.ok(
     await page.evaluate(() => document.documentElement.scrollWidth <= 320),
     "The dashboard must not scroll horizontally at 320 CSS pixels",
