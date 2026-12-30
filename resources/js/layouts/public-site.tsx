@@ -6,8 +6,14 @@ import * as stylex from "@stylexjs/stylex"
 import type { MenuItem, SiteMenu } from "@/types/content"
 
 import { Box } from "@/components/ui/box"
+import { Button } from "@/components/ui/button"
 import { Container } from "@/components/ui/container"
-import { HStack } from "@/components/ui/hstack"
+import {
+  Menu,
+  MenuLinkItem,
+  MenuPopup,
+  MenuTrigger,
+} from "@/components/ui/menu"
 import { Text } from "@/components/ui/text"
 import { tokens } from "@/styles/tokens.stylex"
 
@@ -31,6 +37,42 @@ export function PublicMenuLink({ item }: { item: MenuItem }) {
     >
       {item.label}
     </a>
+  )
+}
+
+export function PublicNavigation({ menu }: { menu: SiteMenu }) {
+  return (
+    <Box render={<nav aria-label={menu.name} />}>
+      <Box render={<div {...stylex.props(styles.nav)} />}>
+        {menu.items.map((item) => (
+          <PublicMenuLink key={item.id} item={item} />
+        ))}
+      </Box>
+      <Box render={<div {...stylex.props(styles.compact)} />}>
+        <Menu>
+          <MenuTrigger render={<Button size="sm" variant="outline" />}>
+            {menu.name}
+          </MenuTrigger>
+          <MenuPopup align="end" sideOffset={4}>
+            {menu.items.map((item) => (
+              <MenuLinkItem
+                key={item.id}
+                href={item.url}
+                target={item.openInNewTab ? "_blank" : undefined}
+                rel="noopener noreferrer"
+                render={
+                  item.url.startsWith("/") && !item.openInNewTab ? (
+                    <Link href={item.url} />
+                  ) : undefined
+                }
+              >
+                {item.label}
+              </MenuLinkItem>
+            ))}
+          </MenuPopup>
+        </Menu>
+      </Box>
+    </Box>
   )
 }
 
@@ -85,18 +127,7 @@ export function PublicSiteLayout({
                 {siteName}
               </Link>
               {headerMenu && headerMenu.items.length > 0 && (
-                <Box
-                  render={
-                    <nav
-                      aria-label={headerMenu.name}
-                      {...stylex.props(styles.nav)}
-                    />
-                  }
-                >
-                  {headerMenu.items.map((item) => (
-                    <PublicMenuLink key={item.id} item={item} />
-                  ))}
-                </Box>
+                <PublicNavigation menu={headerMenu} />
               )}
             </Box>
           </Container>
@@ -111,11 +142,7 @@ export function PublicSiteLayout({
                 {siteName}
               </Text>
               {footerMenu && footerMenu.items.length > 0 && (
-                <HStack>
-                  {footerMenu.items.map((item) => (
-                    <PublicMenuLink key={item.id} item={item} />
-                  ))}
-                </HStack>
+                <PublicNavigation menu={footerMenu} />
               )}
             </Box>
           </Container>
@@ -153,8 +180,11 @@ const styles = stylex.create({
     fontWeight: 600,
     textDecorationLine: "none",
   },
+  compact: {
+    display: { default: "none", "@media (max-width: 40rem)": "block" },
+  },
   nav: {
-    display: "flex",
+    display: { default: "flex", "@media (max-width: 40rem)": "none" },
     flexWrap: "wrap",
     alignItems: "center",
     gap: `calc(${tokens["--spacing"]} * 4)`,
