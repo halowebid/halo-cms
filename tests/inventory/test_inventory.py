@@ -13,7 +13,7 @@ SCRIPT = ROOT / "tests/inventory/inventory.py"
 
 def run_inventory(variant="clean", directory=FIXTURE):
     return subprocess.run(
-        [sys.executable, str(SCRIPT), str(directory), "--variant", variant],
+        [sys.executable, "-B", str(SCRIPT), str(directory), "--variant", variant],
         check=True,
         capture_output=True,
         text=True,
@@ -41,6 +41,58 @@ class InventoryTest(unittest.TestCase):
             "unmatched_properties": [422, 423, 424], "orphan_keys": [],
             "duplicate_keys": [], "ordered_keys": {"421": ["v8", "v9"]},
         })
+
+    def form_report(self, forms):
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder) / "snapshot"
+            shutil.copytree(FIXTURE, directory)
+            path = directory / "snapshot.json"
+            snapshot = json.loads(path.read_text())
+            snapshot["sites"][0]["forms"] = forms
+            path.write_text(json.dumps(snapshot))
+            output = run_inventory(directory=directory)
+            self.assertNotIn("private@example.org", output)
+            return json.loads(output)["sites"][0]
+
+    def test_form_mapping_preview(self):
+        self.assertIsNone(json.loads(run_inventory())["sites"][0]["form_previews"])
+        self.assertEqual(self.form_report([])["form_previews"], [])
+        site = self.form_report([
+            {"id": 7, "shortcode": '[contact-form-7 id="7" title="Inquiry"]',
+             "form": "<label>Email [email* your-email]</label> [textarea message] [submit \"Send\"]",
+             "mail": {"recipient": "private@example.org"}},
+            {"id": 8, "shortcode": '[gravityform id="8"]', "fields": [
+                {"id": 1, "type": "text", "isRequired": True},
+                {"id": 2, "type": "page", "conditionalLogic": {
+                    "actionType": "show", "logicType": "all",
+                    "rules": [{"fieldId": "1", "operator": "is", "value": "yes"}]}},
+                {"id": 3, "type": "email"}],
+             "notifications": [{"to": "private@example.org"}]},
+        ])
+        self.assertEqual(site["issues"], [])
+        contact, gravity = site["form_previews"]
+        self.assertEqual(contact["fields"], [
+            {"key": "your-email", "kind": "email", "required": True},
+            {"key": "message", "kind": "textarea", "required": False}])
+        self.assertEqual(gravity["fields"][1], {
+            "key": "2", "kind": "step", "show_if": {"key": "1", "equals": "yes"}})
+        for preview in (contact, gravity):
+            self.assertTrue(preview["review_delivery"])
+            self.assertEqual(preview["mode"], "preview")
+
+    def test_unsupported_forms_have_no_partial_mapping(self):
+        forms = [
+            {"id": 1, "shortcode": '[contact-form-7 id="1"]', "form": "[text name][hidden recipient private@example.org]"},
+            {"id": 2, "shortcode": '[gravityform id="2"]', "fields": [{"id": 1, "type": "signature"}]},
+            {"id": 3, "shortcode": '[gravityform id="3"]', "fields": [{"id": 1, "type": "page", "conditionalLogic": {
+                "actionType": "show", "logicType": "all", "rules": [{"fieldId": "1", "operator": "is", "value": "yes"}]}}]},
+            {"id": 4, "shortcode": '[contact-form-7 id="5"]', "form": "[text name]"},
+            {"id": 5, "shortcode": '[gravityform id="5"]', "fields": [{"id": 1, "type": "text", "enableCalculation": True}]},
+        ]
+        site = self.form_report(forms)
+        self.assertEqual(site["form_previews"], [])
+        self.assertEqual([issue["form_id"] for issue in site["issues"]], [1, 2, 3, 4, 5])
+        self.assertTrue(all(issue["code"] == "UNSUPPORTED_FORM" for issue in site["issues"]))
 
     def test_viewing_join_preserves_roots_and_reports_bad_rows(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -82,7 +134,7 @@ class InventoryTest(unittest.TestCase):
 
     def test_invalid_variant_fails(self):
         result = subprocess.run(
-            [sys.executable, str(SCRIPT), str(FIXTURE), "--variant", "other"],
+            [sys.executable, "-B", str(SCRIPT), str(FIXTURE), "--variant", "other"],
             capture_output=True,
             text=True,
         )

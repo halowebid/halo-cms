@@ -9,6 +9,8 @@ from datetime import datetime
 from pathlib import Path
 from xml.etree import ElementTree
 
+from form_preview import form_previews
+
 
 def counts(values):
     return dict(sorted(Counter(values).items()))
@@ -120,6 +122,7 @@ def inventory(directory, variant):
             "wxr": {"coverage": "partial", "missing_post_ids": sorted(ids - set(wxr_ids)), "extra_post_ids": sorted(set(wxr_ids) - ids)},
             "media": {"manifest_entries": len(media["attachments"]), "placements": len(site["media_references"]), "missing_attachments": [{"id": key, "paths": value} for key, value in sorted(missing.items())]},
             "viewing_join": join,
+            "form_previews": form_previews(site["forms"], issues),
             "issues": issues,
         })
     return {"installation": snapshot["installation"], "variant": variant, "input_sha256": fingerprint.hexdigest(), "network": {"coverage": snapshot["network"]["coverage"], "site_ids": snapshot["network"]["site_ids"], "counts": {"custom_tables": snapshot["network"]["custom_tables"]}}, "sites": reports}
