@@ -222,7 +222,7 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	}
 	adminReport := auth.Get(path + "/reconciliation.json")
 	adminReport.AssertSee(`"reviewApproved":false`)
-	client.AssertDatabaseCount("wp_cutover_reviews", 1)
+	client.AssertDatabaseCount("wp_cutover_reviews", 2)
 	rule := redirects[0]
 	auth.Patch("/dashboard/redirects/"+rule.ID, url.Values{"enabled": {"false"}}).AssertValid()
 	if reviewID() == original {
@@ -328,6 +328,13 @@ func testCutoverReviewers(t *testing.T, client, admin *laraveltest.Client, path,
 	round, err := wpactions.CurrentReview(client.Context(), strings.TrimPrefix(path, "/dashboard/migrations/wordpress/"))
 	if err != nil || round.ID == "" {
 		t.Fatal("missing review round", err)
+	}
+	admin.PostJSON(review, subjects).AssertCreated()
+	reviewers["editorial"].PostJSON(review+"/approvals", map[string]string{"reviewId": reviewID, "roundId": round.ID}).AssertStatus(409)
+	admin.Get(path + "/reconciliation.json").AssertSee(`"reviewApproved":false`)
+	round, err = wpactions.CurrentReview(client.Context(), strings.TrimPrefix(path, "/dashboard/migrations/wordpress/"))
+	if err != nil || round.ID == "" {
+		t.Fatal("missing replacement round", err)
 	}
 	for _, role := range []string{"editorial", "operations", "dataOwner"} {
 		reviewer := reviewers[role]
