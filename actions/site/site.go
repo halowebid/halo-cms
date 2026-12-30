@@ -89,6 +89,49 @@ func NormalizePath(raw string) string {
 	return trimmed
 }
 
+func isSafeMenuURL(raw string) bool {
+	if raw == "" || raw != strings.TrimSpace(raw) || strings.ContainsAny(raw, "\\\r\n\t") {
+		return false
+	}
+	for _, r := range raw {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.User != nil {
+		return false
+	}
+	if parsed.Scheme == "" {
+		return parsed.Host == "" && (strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") || strings.HasPrefix(raw, "#") && len(raw) > 1)
+	}
+	switch strings.ToLower(parsed.Scheme) {
+	case "http", "https":
+		return parsed.Hostname() != "" && parsed.Opaque == ""
+	case "mailto":
+		return parsed.Opaque != "" && parsed.Host == ""
+	default:
+		return false
+	}
+}
+
+func decodePublicMenu(row menuRow) (models.SiteMenu, error) {
+	var items []models.MenuItem
+	if strings.TrimSpace(row.ItemsJSON) != "" {
+		if err := json.Unmarshal([]byte(row.ItemsJSON), &items); err != nil {
+			return models.SiteMenu{}, err
+		}
+	}
+	menu := decodeMenu(row)
+	menu.Items = make([]models.MenuItem, 0, len(items))
+	for _, item := range items {
+		if strings.TrimSpace(item.Label) != "" && isSafeMenuURL(item.URL) {
+			menu.Items = append(menu.Items, item)
+		}
+	}
+	return menu, nil
+}
+
 func decodeMenu(row menuRow) models.SiteMenu {
 	var items []models.MenuItem
 	if strings.TrimSpace(row.ItemsJSON) != "" {
@@ -133,7 +176,10 @@ func GetMenuByLocation(ctx context.Context, location string) (*models.SiteMenu, 
 	if err != nil {
 		return nil, err
 	}
-	menu := decodeMenu(row)
+	menu, err := decodePublicMenu(row)
+	if err != nil {
+		return nil, err
+	}
 	return &menu, nil
 }
 
@@ -170,7 +216,7 @@ func SaveMenu(ctx context.Context, in SaveMenuInput) (models.SiteMenu, error) {
 		if label == "" && target == "" {
 			continue
 		}
-		if label == "" || !isSafeURL(target) {
+		if label == "" || !isSafeMenuURL(target) {
 			return models.SiteMenu{}, &models.ValidationError{
 				Message: "Every menu link needs a label and a safe URL (relative path or http/https/mailto).",
 				Fields:  map[string][]string{"itemsJson": {"Invalid menu item label or URL."}},
@@ -178,7 +224,11 @@ func SaveMenu(ctx context.Context, in SaveMenuInput) (models.SiteMenu, error) {
 		}
 		itemID := strings.TrimSpace(item.ID)
 		if itemID == "" {
-			itemID, _ = nanoid.New()
+			var err error
+			itemID, err = nanoid.New()
+			if err != nil {
+				return models.SiteMenu{}, err
+			}
 		}
 		cleanItems = append(cleanItems, models.MenuItem{
 			ID:           itemID,
