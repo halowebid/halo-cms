@@ -2,6 +2,7 @@ package wpmigrations
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ type CutoverCheck struct {
 }
 
 type ReconciliationReport struct {
+	ReviewID               string         `json:"reviewId,omitempty"`
 	SiteID                 string         `json:"siteId"`
 	SiteName               string         `json:"siteName"`
 	SourceMappedCount      int            `json:"sourceMappedCount"`
@@ -99,8 +101,10 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 		}
 	}
 	expected, pendingPublication, unexpectedPublic := plan.cutoverRequirements()
+	destinations := make(map[string]string, len(expected))
 	legacyMatched := 0
 	for _, redirect := range expected {
+		destinations[redirect.SourcePath] = active[redirect.SourcePath]
 		if active[redirect.SourcePath] == redirect.TargetURL {
 			legacyMatched++
 		}
@@ -185,7 +189,7 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 		}
 	}
 
-	return ReconciliationReport{
+	report := ReconciliationReport{
 		SiteID:                 row.ID,
 		SiteName:               row.Name,
 		SourceMappedCount:      preview.TotalRecords,
@@ -199,7 +203,17 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 		LegacyRedirectsCreated: legacyMatched,
 		ReadyForCutover:        ready,
 		Checks:                 checks,
-	}, nil
+	}
+	evidence, err := json.Marshal(struct {
+		Plan         string
+		Destinations map[string]string
+		Report       ReconciliationReport
+	}{preview.Fingerprint, destinations, report})
+	if err != nil {
+		return ReconciliationReport{}, err
+	}
+	report.ReviewID = fmt.Sprintf("%x", sha256.Sum256(evidence))
+	return report, nil
 }
 
 func SyncSnapshot(ctx context.Context, siteID string, rawSource []byte) (MigrationInventory, error) {

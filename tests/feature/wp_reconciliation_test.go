@@ -199,8 +199,30 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 		AssertOK().
 		AssertSee(`"readyForCutover":true`)
 
+	reviewID := func() string {
+		t.Helper()
+		report, err := wpactions.ReconcileSite(client.Context(), siteID)
+		if err != nil || len(report.ReviewID) != 64 {
+			t.Fatalf("missing review ID: %v", err)
+		}
+		return report.ReviewID
+	}
+	original := reviewID()
+	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(original)
+	changedSettings := strings.Replace(v2, `"timezone": "UTC"`, `"timezone": "Asia/Tokyo"`, 1)
+	auth.Post(path+"/sync", url.Values{"sourceText": {changedSettings}}).AssertValid().AssertRedirect(path)
+	if reviewID() == original {
+		t.Fatal("settings change reused reconciliation review")
+	}
+	auth.Post(path+"/sync", url.Values{"sourceText": {v2}}).AssertValid().AssertRedirect(path)
+	if reviewID() != original {
+		t.Fatal("identical inputs changed review ID")
+	}
 	rule := redirects[0]
 	auth.Patch("/dashboard/redirects/"+rule.ID, url.Values{"enabled": {"false"}}).AssertValid()
+	if reviewID() == original {
+		t.Fatal("disabled redirect reused reconciliation review")
+	}
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).AssertSee(`"legacyRedirectsCreated":2`)
 	auth.Patch("/dashboard/redirects/"+rule.ID, url.Values{"enabled": {"true"}}).AssertValid()
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":true`)
