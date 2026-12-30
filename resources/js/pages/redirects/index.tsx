@@ -30,6 +30,7 @@ const statusOptions = {
   "302": "302 Found",
   "307": "307 Temporary Redirect",
   "308": "308 Permanent Redirect",
+  "410": "410 Gone",
 }
 
 export function RedirectsIndex({ redirects }: { redirects: SiteRedirect[] }) {
@@ -92,7 +93,8 @@ export function CreateRedirectPanel() {
                     id="redir-target"
                     name="targetUrl"
                     placeholder="/content/post/hello-world"
-                    required
+                    disabled={statusCode === "410"}
+                    required={statusCode !== "410"}
                   />
                 </Stack>
                 <Stack>
@@ -115,6 +117,7 @@ export function CreateRedirectPanel() {
                       <SelectItem value="308">
                         308 Permanent Redirect
                       </SelectItem>
+                      <SelectItem value="410">410 Gone</SelectItem>
                     </SelectPopup>
                   </Select>
                 </Stack>
@@ -147,7 +150,7 @@ export function RedirectRow({ rule }: { rule: SiteRedirect }) {
         <HStack>
           <strong>{rule.sourcePath}</strong>
           <Text size="small" tone="muted">
-            -&gt; {rule.targetUrl}
+            {rule.statusCode === 410 ? "Gone" : `→ ${rule.targetUrl}`}
           </Text>
           <Badge variant="secondary">{rule.statusCode}</Badge>
           <Badge variant={rule.enabled ? "default" : "outline"}>

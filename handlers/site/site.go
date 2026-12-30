@@ -42,7 +42,7 @@ type redirectForm struct {
 func (f *redirectForm) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.SourcePath, rule.Required, rule.Max(255)),
-		rule.Field(&f.TargetURL, rule.Required, rule.Max(512)),
+		rule.Field(&f.TargetURL, rule.When(f.StatusCode != http.StatusGone, rule.Required), rule.Max(512)),
 		rule.Field(&f.Notes, rule.Max(500)),
 	)
 }
@@ -173,6 +173,9 @@ func PublicEntry(r *web.Request) *web.Response {
 	typeKey := r.PathValue("type")
 	slug := r.PathValue("slug")
 	doc, err := entries.GetPublishedBySlug(r, typeKey, slug, query.Locale)
+	if errors.Is(err, models.ErrNotFound) {
+		return Fallback(r)
+	}
 	if err != nil {
 		return failure(err)
 	}
@@ -190,6 +193,9 @@ func PublicEntry(r *web.Request) *web.Response {
 func Fallback(r *web.Request) *web.Response {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		if target, status, ok, err := siteactions.MatchRedirect(r, r.URL.Path); err == nil && ok {
+			if status == http.StatusGone {
+				return web.Abort(http.StatusGone)
+			}
 			return web.Redirect(target).WithStatus(status)
 		}
 	}

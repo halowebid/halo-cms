@@ -193,6 +193,11 @@ func TestPublicWebsiteMenusRedirectsAndSitemap(t *testing.T) {
 		"sourcePath": {"/content/articles/hello-public-world"}, "targetUrl": {"/2024/01/hello-world"}, "statusCode": {"301"},
 	}).AssertInvalid("targetUrl")
 	client.AssertDatabaseCount("site_redirects", 4)
+	auth.Post("/dashboard/redirects", url.Values{"sourcePath": {"/removed"}, "statusCode": {"410"}, "targetUrl": {"/wrong"}}).AssertInvalid("targetUrl")
+	auth.Post("/dashboard/redirects", url.Values{"sourcePath": {"/removed"}, "statusCode": {"410"}}).AssertValid()
+	client.WithoutRedirects().Get("/removed").AssertStatus(http.StatusGone)
+	auth.Post("/dashboard/redirects", url.Values{"sourcePath": {"/content/articles/" + docID}, "statusCode": {"410"}}).AssertValid()
+	client.Get("/content/articles/"+docID).AssertOK().AssertProp("document.title", "Hello Public World")
 
 	document := "/dashboard/content/" + pt.ID + "/" + docID
 	var privateDraft string
@@ -206,6 +211,7 @@ func TestPublicWebsiteMenusRedirectsAndSitemap(t *testing.T) {
 		"expectedPublished": {draftID},
 		"schemaRevision":    {pt.CandidateID}, "expectedDraft": {privateDraft}, "mode": {"keep_draft"},
 	}).AssertValid().AssertRedirect(document + "/edit")
+	client.Get("/content/articles/" + docID).AssertStatus(http.StatusGone)
 	client.Get("/content/articles/hello-public-world").AssertStatus(http.StatusNotFound).AssertDontSee("Secret Draft Title")
 	client.Get("/content/articles").AssertOK().AssertPropMissing("items.0")
 	client.Get("/sitemap.xml").AssertOK().AssertDontSee("hello-public-world")

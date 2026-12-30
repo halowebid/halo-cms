@@ -389,6 +389,9 @@ func CreateRedirect(ctx context.Context, in CreateRedirectInput) (models.SiteRed
 		return models.SiteRedirect{}, err
 	}
 	destination, valid := redirectPath(target, site.Hostname())
+	if status == http.StatusGone {
+		valid = target == ""
+	}
 	if !valid {
 		return models.SiteRedirect{}, &models.ValidationError{
 			Message: "Target URL must be a relative path or http/https URL.",
@@ -398,9 +401,9 @@ func CreateRedirect(ctx context.Context, in CreateRedirectInput) (models.SiteRed
 	if err := checkRedirectChain(ctx, source, destination, site.Hostname()); err != nil {
 		return models.SiteRedirect{}, err
 	}
-	if status != http.StatusMovedPermanently && status != http.StatusFound && status != http.StatusTemporaryRedirect && status != http.StatusPermanentRedirect {
+	if status != http.StatusMovedPermanently && status != http.StatusFound && status != http.StatusTemporaryRedirect && status != http.StatusPermanentRedirect && status != http.StatusGone {
 		return models.SiteRedirect{}, &models.ValidationError{
-			Message: "Choose a supported redirect status code (301, 302, 307, or 308).",
+			Message: "Choose a supported redirect status code (301, 302, 307, 308, or 410).",
 			Fields:  map[string][]string{"statusCode": {"Unsupported redirect status code."}},
 		}
 	}
