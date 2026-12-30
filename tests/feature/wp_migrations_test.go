@@ -363,16 +363,62 @@ func batchSite(t *testing.T, auth *laraveltest.Client, posts []string) string {
 	return sites[0].ID
 }
 
-func pausedBatch(t *testing.T, auth *laraveltest.Client, path string) url.Values {
+func pausedBatch(t *testing.T, auth *laraveltest.Client, path string, expectedErrors int) url.Values {
 	t.Helper()
 	var id string
 	auth.Get(path).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("detail.lastReport", func(report wpmigrations.MigrationReport) bool {
 			id = report.PlanID
-			return report.Mode == "paused" && report.ErrorCount == 0 && id != ""
+			return report.Mode == "paused" && report.ErrorCount == expectedErrors && id != ""
 		}).Etc()
 	})
 	return url.Values{"planId": {id}, "operation": {"batch"}}
+}
+
+func relatedArticleMigration(t *testing.T) *laraveltest.Client {
+	t.Helper()
+	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}))
+	auth, _ := installMigrationArticleType(t, client, models.Field{
+		Key: "related", Label: "Related", Kind: "relation",
+		Constraints: &models.Constraints{TargetTypeKey: "articles", Cardinality: "many"},
+	})
+	return auth
+}
+
+func TestWordPressBatchMissingRelationTargets(t *testing.T) {
+	auth := relatedArticleMigration(t)
+	posts := batchArticles(27)
+	posts[0] = strings.TrimSuffix(posts[0], "}") + `,"meta":{"related":[2,28]}}`
+	posts[1] = strings.TrimSuffix(posts[1], "}") + `,"meta":{"related":[27]}}`
+	posts[26] = strings.Replace(posts[26], `"publish"`, `"trash"`, 1)
+	path := "/dashboard/migrations/wordpress/" + batchSite(t, auth, posts)
+	checkBlocked := func() {
+		t.Helper()
+		auth.Get(path).AssertProp("detail.lastReport.errorCount", 2).
+			AssertProp("detail.lastReport.records.0.action", "error").
+			AssertProp("detail.lastReport.records.0.diagnostics.0", "Referenced WordPress post ID 28 is not present in snapshot.").
+			AssertProp("detail.lastReport.records.1.action", "error").
+			AssertProp("detail.lastReport.records.1.diagnostics.0", "Referenced WordPress post ID 27 is not mapped to articles.")
+	}
+	first := previewApproval(t, auth, path)
+	checkBlocked()
+	first.Set("operation", "batch")
+	auth.Post(path+"/run", first).AssertValid().AssertRedirect(path)
+	checkBlocked()
+	auth.AssertDatabaseCount("documents", 23)
+	auth.AssertDatabaseCount("revision_references", 0)
+	auth.Post(path+"/run", pausedBatch(t, auth, path, 2)).AssertValid().AssertRedirect(path)
+	checkBlocked()
+	auth.AssertDatabaseCount("documents", 24)
+	auth.AssertDatabaseCount("revision_references", 0)
+	complete := batchArticles(28)
+	copy(complete[:2], posts[:2])
+	source := `{"installation":"batch","sites":[{"blog_id":1,"posts":[` + strings.Join(complete, ",") + `]}]}`
+	auth.Post(path+"/sync", url.Values{"sourceText": {source}}).AssertValid().AssertRedirect(path)
+	auth.Post(path+"/run", previewApproval(t, auth, path)).AssertValid().AssertRedirect(path)
+	auth.Get(path).AssertProp("detail.lastReport.errorCount", 0).AssertProp("detail.lastReport.skippedCount", 24)
+	auth.AssertDatabaseCount("documents", 28)
+	auth.AssertDatabaseCount("revision_references", 3)
 }
 
 func TestWordPressBatchCircularRelations(t *testing.T) {
@@ -382,11 +428,7 @@ func TestWordPressBatchCircularRelations(t *testing.T) {
 
 func importCircularRelations(t *testing.T, cancelRemaining bool) {
 	t.Helper()
-	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}))
-	auth, _ := installMigrationArticleType(t, client, models.Field{
-		Key: "related", Label: "Related", Kind: "relation",
-		Constraints: &models.Constraints{TargetTypeKey: "articles", Cardinality: "many"},
-	})
+	auth := relatedArticleMigration(t)
 	posts := batchArticles(26)
 	for i := range posts {
 		posts[i] = strings.TrimSuffix(posts[i], "}") + fmt.Sprintf(`,"meta":{"related":[%d]}}`, 26-i)
@@ -397,7 +439,7 @@ func importCircularRelations(t *testing.T, cancelRemaining bool) {
 	auth.Post(path+"/run", first).AssertValid().AssertRedirect(path)
 	auth.AssertDatabaseCount("documents", 25)
 	auth.AssertDatabaseCount("revision_references", 0)
-	second := pausedBatch(t, auth, path)
+	second := pausedBatch(t, auth, path, 0)
 	interruptReportWrite(t, auth, path, second)
 	auth.AssertDatabaseCount("content_revisions", 25)
 	auth.AssertDatabaseCount("revision_references", 0)
@@ -406,7 +448,7 @@ func importCircularRelations(t *testing.T, cancelRemaining bool) {
 	auth.AssertDatabaseCount("revision_references", 25)
 	auth.Get(path).AssertProp("detail.lastReport.records.25.pendingRelations", true)
 	if cancelRemaining {
-		cancel := pausedBatch(t, auth, path)
+		cancel := pausedBatch(t, auth, path, 0)
 		cancel.Set("operation", "cancel")
 		auth.Post(path+"/run", cancel).AssertValid().AssertRedirect(path)
 		fresh := previewApproval(t, auth, path)
@@ -414,7 +456,7 @@ func importCircularRelations(t *testing.T, cancelRemaining bool) {
 		fresh.Set("operation", "batch")
 		auth.Post(path+"/run", fresh).AssertValid().AssertRedirect(path)
 	}
-	auth.Post(path+"/run", pausedBatch(t, auth, path)).AssertValid().AssertRedirect(path)
+	auth.Post(path+"/run", pausedBatch(t, auth, path, 0)).AssertValid().AssertRedirect(path)
 	auth.Get(path).AssertProp("detail.lastReport.mode", "execute").AssertProp("detail.lastReport.errorCount", 0)
 	type imported struct {
 		DocumentID string `db:"document_id"`
@@ -630,7 +672,7 @@ func TestWordPressBatchMediaRecovery(t *testing.T) {
 	first := previewApproval(t, auth, path)
 	first.Set("operation", "batch")
 	auth.Post(path+"/run", first).AssertValid().AssertRedirect(path)
-	second := pausedBatch(t, auth, path)
+	second := pausedBatch(t, auth, path, 0)
 	stored, err := mediaactions.GetAsset(auth.Context(), asset.ID)
 	if err != nil {
 		t.Fatal(err)

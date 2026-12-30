@@ -340,7 +340,7 @@ func (plan *migrationPlan) refreshPreview() error {
 		Schemas, Images                    map[string]string
 		Records                            map[string]migratedRecordRow
 		Totals                             [5]int
-	}{"wordpress-v11", row.ID, row.SnapshotJSON, row.MappingJSON, schemas, plan.images, plan.existing, [5]int{report.TotalRecords, report.CreatedCount, report.UpdatedCount, report.SkippedCount, report.ErrorCount}})
+	}{"wordpress-v12", row.ID, row.SnapshotJSON, row.MappingJSON, schemas, plan.images, plan.existing, [5]int{report.TotalRecords, report.CreatedCount, report.UpdatedCount, report.SkippedCount, report.ErrorCount}})
 	if err != nil {
 		return err
 	}
@@ -442,6 +442,7 @@ func importApprovedPlan(ctx context.Context, scope models.AccessScope, request I
 		return reviewed, saveRunReport(ctx, siteID, reviewed.Mode, scope.Actor, reviewed)
 	}
 	snap, mapping, targets, existing := plan.snapshot, plan.mapping, plan.targets, plan.existing
+	relationTypes := relationTargetTypes(snap, mapping, targets)
 	// Track sourcePostID -> Halo CMS documentID across Pass 1 and existing records.
 	docBySourceID := map[string]string{}
 	for _, rec := range existing {
@@ -529,12 +530,13 @@ importRules:
 
 			report.TotalRecords++
 			transformed := transformPost(snap, post, rule, target, plan.images)
+			transformed.validateRelations(target, relationTypes)
 			if transformed.FatalError {
 				report.ErrorCount++
 				report.Records = append(report.Records, PreviewRecord{
 					SourceID:         post.ID,
 					SourceType:       post.Type,
-					Locale:           post.Locale,
+					Locale:           migrationLocale(target, post),
 					Title:            post.Title,
 					TargetTypeKey:    target.Key,
 					Action:           "error",

@@ -774,6 +774,40 @@ func inspectJoin(snap NormalizedSnapshot, sourceType string, rule FieldMappingRu
 	return result
 }
 
+func relationTargetTypes(snap NormalizedSnapshot, mapping MigrationMapping, targets map[string]models.PostType) map[string]string {
+	rules := make(map[string]TypeMappingRule, len(mapping.Types))
+	for _, rule := range mapping.Types {
+		rules[rule.SourcePostType] = rule
+	}
+	index := make(map[string]string, len(snap.Posts))
+	for _, post := range snap.Posts {
+		rule := rules[post.Type]
+		target := targets[rule.TargetTypeID]
+		if target.ActiveID != "" && (len(rule.IncludeStatuses) == 0 || slices.Contains(rule.IncludeStatuses, post.Status)) {
+			index[post.ID] = target.Key
+		} else {
+			index[post.ID] = ""
+		}
+	}
+	return index
+}
+
+func (post *transformedPost) validateRelations(target models.PostType, index map[string]string) {
+	for _, field := range target.Fields {
+		for _, id := range post.RelationRefs[field.ID] {
+			key, present := index[id]
+			if !present {
+				post.Diagnostics = append(post.Diagnostics, "Referenced WordPress post ID "+id+" is not present in snapshot.")
+			} else if field.Constraints != nil && key != field.Constraints.TargetTypeKey {
+				post.Diagnostics = append(post.Diagnostics, "Referenced WordPress post ID "+id+" is not mapped to "+field.Constraints.TargetTypeKey+".")
+			} else {
+				continue
+			}
+			post.FatalError = true
+		}
+	}
+}
+
 func PreviewMapping(
 	snap NormalizedSnapshot,
 	mapping MigrationMapping,
@@ -785,10 +819,7 @@ func PreviewMapping(
 		Mode:    "dry_run",
 		Records: []PreviewRecord{},
 	}
-	postIndex := map[string]bool{}
-	for _, p := range snap.Posts {
-		postIndex[p.ID] = true
-	}
+	relationTypes := relationTargetTypes(snap, mapping, targetsByID)
 
 	for _, rule := range mapping.Types {
 		if rule.TargetTypeID == "" {
@@ -825,13 +856,7 @@ func PreviewMapping(
 			}
 			report.TotalRecords++
 			transformed := transformPost(snap, post, rule, target, mediaByURL)
-			for _, refIDs := range transformed.RelationRefs {
-				for _, rid := range refIDs {
-					if !postIndex[rid] {
-						transformed.Diagnostics = append(transformed.Diagnostics, "Referenced WordPress post ID "+rid+" is not present in snapshot.")
-					}
-				}
-			}
+			transformed.validateRelations(target, relationTypes)
 			locale := migrationLocale(target, post)
 			recKey := recordKey(post.Type, post.ID, locale)
 			action := "create"
