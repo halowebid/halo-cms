@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"path"
 	"regexp"
 	"strings"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/models"
 	nanoid "github.com/matoous/go-nanoid/v2"
+	"go.laravel.com/config"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 )
@@ -277,6 +280,24 @@ func ListRedirects(ctx context.Context) ([]models.SiteRedirect, error) {
 	return out, nil
 }
 
+func redirectPath(raw, siteHost string) (string, bool) {
+	target, err := url.Parse(raw)
+	if err != nil || strings.Contains(raw, `\`) || target.User != nil {
+		return "", false
+	}
+	if target.IsAbs() {
+		if (target.Scheme != "http" && target.Scheme != "https") || target.Hostname() == "" {
+			return "", false
+		}
+		if !strings.EqualFold(target.Hostname(), siteHost) {
+			return "", true
+		}
+	} else if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") {
+		return "", false
+	}
+	return path.Clean("/" + target.Path), true
+}
+
 func CreateRedirect(ctx context.Context, in CreateRedirectInput) (models.SiteRedirect, error) {
 	source := NormalizePath(in.SourcePath)
 	target := strings.TrimSpace(in.TargetURL)
@@ -290,13 +311,18 @@ func CreateRedirect(ctx context.Context, in CreateRedirectInput) (models.SiteRed
 			Fields:  map[string][]string{"sourcePath": {"Source path cannot be empty, /, or an admin/auth path."}},
 		}
 	}
-	if !isSafeURL(target) {
+	site, err := url.Parse(config.From(ctx).App.URL)
+	if err != nil {
+		return models.SiteRedirect{}, err
+	}
+	destination, valid := redirectPath(target, site.Hostname())
+	if !valid {
 		return models.SiteRedirect{}, &models.ValidationError{
 			Message: "Target URL must be a relative path or http/https URL.",
 			Fields:  map[string][]string{"targetUrl": {"Enter a valid relative path or http/https URL."}},
 		}
 	}
-	if NormalizePath(target) == source {
+	if destination == source {
 		return models.SiteRedirect{}, &models.ValidationError{
 			Message: "Redirect source and target cannot be the same path.",
 			Fields:  map[string][]string{"targetUrl": {"Target path cannot match source path."}},

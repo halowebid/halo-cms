@@ -150,6 +150,12 @@ func TestPublicWebsiteMenusRedirectsAndSitemap(t *testing.T) {
 		"statusCode": {"301"},
 	}).AssertInvalid("targetUrl")
 
+	for _, target := range []string{"#section", "mailto:admin@example.com", "https://", `/\other.example`, "/bad%zz", "https://halo.example/loop?ref=old", "/archive/../loop", "/%6coop"} {
+		auth.Post("/dashboard/redirects", url.Values{
+			"sourcePath": {"/loop"}, "targetUrl": {target}, "statusCode": {"302"},
+		}).AssertInvalid("targetUrl")
+	}
+
 	redirResp := client.WithoutRedirects().Get("/2024/01/hello-world")
 	redirResp.AssertStatus(http.StatusMovedPermanently)
 	redirResp.AssertHeader("Location", "/content/articles/hello-public-world")
@@ -165,4 +171,8 @@ func TestPublicWebsiteMenusRedirectsAndSitemap(t *testing.T) {
 		"enabled": {"false"},
 	}).AssertRedirect("/dashboard/redirects")
 	client.WithoutRedirects().Get("/2024/01/hello-world").AssertStatus(http.StatusNotFound)
+	auth.Post("/dashboard/redirects", url.Values{
+		"sourcePath": {"/external"}, "targetUrl": {"https://other.example/external"}, "statusCode": {"302"},
+	}).AssertRedirect("/dashboard/redirects")
+	client.WithoutRedirects().Get("/external").AssertStatus(http.StatusFound).AssertHeader("Location", "https://other.example/external")
 }
