@@ -3,7 +3,9 @@ package entries
 import (
 	"encoding/json"
 	"errors"
+	"go.laravel.com/date"
 	"net/http"
+	"time"
 
 	"github.com/halowebid/halo-cms/actions/editorial"
 	"github.com/halowebid/halo-cms/actions/entries"
@@ -104,6 +106,7 @@ func Index(r *web.Request) *web.Response {
 			if err != nil {
 				return failure(err)
 			}
+			allowPreview(r, entry.DraftID)
 			return inertia.Render("entries/edit", inertia.Props{
 				"postType":          visibleType,
 				"entry":             entry,
@@ -213,6 +216,7 @@ func Edit(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
+	allowPreview(r, entry.DraftID)
 	return inertia.Render("entries/edit", inertia.Props{
 		"postType":          visibleType,
 		"entry":             entry,
@@ -452,6 +456,15 @@ func (f *previewQuery) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Locale, rule.Max(64)), rule.Field(&f.Revision, rule.Max(255)))
 }
 
+type previewGrant struct {
+	Revision string
+	Expires  int64
+}
+
+func allowPreview(r *web.Request, revision string) {
+	r.Session().Put("draftPreview", previewGrant{Revision: revision, Expires: date.Now(r).Add(10 * time.Minute).Unix()})
+}
+
 func Preview(r *web.Request) *web.Response {
 	query, err := r.Query[previewQuery]()
 	if err != nil {
@@ -460,6 +473,10 @@ func Preview(r *web.Request) *web.Response {
 	scope, err := accounts.AccessScope(r)
 	if err != nil {
 		return web.Fail(err)
+	}
+	grant, ok := r.Session().Value[previewGrant]("draftPreview")
+	if !ok || query.Revision == "" || grant.Revision != query.Revision || grant.Expires <= date.Now(r).Unix() {
+		return web.Abort(http.StatusNotFound)
 	}
 	doc, err := entries.BuildDraftPreview(r, scope, r.PathValue("type"), r.PathValue("document"), query.Locale, query.Revision)
 	if err != nil {
@@ -509,6 +526,7 @@ func Autosave(r *web.Request) *web.Response {
 		}
 		return web.Fail(err)
 	}
+	allowPreview(r, result.DraftID)
 	return web.JSON(result)
 }
 

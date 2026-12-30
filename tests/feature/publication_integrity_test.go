@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/halowebid/halo-cms/actions/entries"
 	"github.com/halowebid/halo-cms/models"
@@ -46,7 +47,14 @@ func TestPublicationIntegrity(t *testing.T) {
 	base := workspace + "/" + doc.ID
 	preview := base + "/preview?revision=" + url.QueryEscape(doc.DraftID)
 	client.NewBrowser().Get(preview).AssertRedirect("/auth/login")
-	client.ActingAs(&admin).Get(preview).AssertOK().AssertHeader("Cache-Control", "no-store")
+	editor := client.NewBrowser().ActingAs(&admin)
+	editor.Get(preview).AssertStatus(404)
+	editor.Get(base + "/edit").AssertOK()
+	editor.Get(preview).AssertOK().AssertHeader("Cache-Control", "no-store")
+	editor.Travel(10 * time.Minute)
+	editor.Get(preview).AssertStatus(404)
+	editor.Get(base + "/edit").AssertOK()
+	editor.Get(preview).AssertOK()
 	client.ActingAs(&admin).Get(base + "/preview?revision=wrong").AssertStatus(404)
 	client.ActingAs(&admin).Get(base + "/preview").AssertStatus(404)
 	client.ActingAs(&admin).Post(base+"/publish", url.Values{"schemaRevision": {pt.CandidateID}, "expectedDraft": {doc.DraftID}}).AssertInvalid()
