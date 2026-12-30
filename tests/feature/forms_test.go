@@ -109,6 +109,25 @@ func TestContactReviewExportAndRetention(t *testing.T) {
 	path := inbox + "/inquiries/" + row.ID
 	export := path + "/export.json"
 	confirm := url.Values{"confirm": {"delete"}}
+	const password = "fixture staff password"
+	admin.Post("/dashboard/users", url.Values{
+		"name": {"Writer"}, "email": {"writer@example.com"}, "password": {password},
+	}).AssertRedirect("/dashboard/users")
+	signInStaff := func() *laraveltest.Client {
+		t.Helper()
+		staff := visitor.NewBrowser()
+		staff.Post("/auth/login", url.Values{
+			"email": {"writer@example.com"}, "password": {password},
+		}).AssertRedirect("/dashboard")
+		return staff
+	}
+	staff := signInStaff()
+	staff.Get(inbox).AssertForbidden()
+	staff.PostJSON(inbox+"/revisions", map[string]string{"emailLabel": "Email", "messageLabel": "Other"}).AssertForbidden()
+	staff.Post(path+"/status", url.Values{"status": {"spam"}}).AssertForbidden()
+	staff.Post(export, nil).AssertForbidden()
+	admin.AssertDatabaseCount("contact_form_revisions", 2)
+	admin.AssertDatabaseHas("contact_inquiries", db.Values{"id": row.ID, "status": "new"})
 	visitor.Post(export, nil).AssertRedirect("/auth/login")
 	visitor.Post(path+"/status", url.Values{"status": {"spam"}}).AssertRedirect("/auth/login")
 	admin.Post(inbox+"/inquiries/unknown/export.json", nil).AssertNotFound()
@@ -139,6 +158,7 @@ func TestContactReviewExportAndRetention(t *testing.T) {
 	admin.Travel(29 * 24 * time.Hour)
 	admin.Get(inbox).AssertProp("inquiries.0.canExpire", true)
 	admin.Post(path+"/expiry", nil).AssertInvalid("confirm")
+	signInStaff().Post(path+"/expiry", confirm).AssertForbidden()
 	visitor.Post(path+"/expiry", confirm).AssertRedirect("/auth/login")
 	admin.AssertDatabaseCount("contact_inquiries", 1)
 	admin.Post(path+"/expiry", confirm).AssertRedirect(inbox)
