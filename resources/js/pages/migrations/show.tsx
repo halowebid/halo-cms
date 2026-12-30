@@ -128,50 +128,97 @@ export function MigrationExecutionBar({
   siteId: string
   report?: WordPressMigrationReport
 }) {
+  const paused = report?.mode === "paused"
+  const preview = report?.mode === "dry_run"
+
   return (
     <Box render={<section {...stylex.props(styles.card)} />}>
       <Stack>
         <Heading render={<h2>Preview and execute</h2>} />
         <Text size="small" tone="muted">
-          Preview the saved mapping before each import. Review the report below.
-          Only valid records will be imported as drafts.
+          {paused
+            ? `Paused after ${report.totalRecords} records. Cancelling keeps saved drafts. Run a new preview before starting again.`
+            : "Review the preview before importing drafts. Batches pause after 25 records. Import linked records and translations in one run."}
         </Text>
         <Box render={<div {...stylex.props(styles.wrappingRow)} />}>
-          <Form
-            action={`/dashboard/migrations/wordpress/${siteId}/preview`}
-            method="post"
-          >
-            {({ processing }) => (
-              <Button type="submit" variant="outline" disabled={processing}>
-                Run dry-run preview
-              </Button>
-            )}
-          </Form>
-          {report?.mode === "dry_run" && report.planId && (
+          {!paused && (
             <Form
-              action={`/dashboard/migrations/wordpress/${siteId}/run`}
+              action={`/dashboard/migrations/wordpress/${siteId}/preview`}
               method="post"
             >
-              {({ processing, errors }) => (
-                <Stack>
-                  <input type="hidden" name="planId" value={report.planId} />
-                  <Button type="submit" disabled={processing}>
-                    {report.errorCount > 0
-                      ? "Approve and import valid records only"
-                      : "Approve and import drafts"}
-                  </Button>
-                  {(errors.form || errors.planId) && (
-                    <Text role="alert" tone="destructive">
-                      {errors.form || errors.planId}
-                    </Text>
-                  )}
-                </Stack>
+              {({ processing }) => (
+                <Button type="submit" variant="outline" disabled={processing}>
+                  Run dry-run preview
+                </Button>
               )}
             </Form>
+          )}
+          {(preview || paused) && report.planId && (
+            <>
+              <MigrationAction
+                siteId={siteId}
+                planId={report.planId}
+                operation={paused ? "cancel" : ""}
+                label={
+                  paused
+                    ? "Cancel remaining batches"
+                    : report.errorCount > 0
+                      ? "Approve and import valid records only"
+                      : "Approve and import drafts"
+                }
+              />
+              {(paused || report.totalRecords > 25) && (
+                <MigrationAction
+                  siteId={siteId}
+                  planId={report.planId}
+                  operation="batch"
+                  label={
+                    paused ? "Import next batch" : "Approve and import first batch"
+                  }
+                />
+              )}
+            </>
           )}
         </Box>
       </Stack>
     </Box>
+  )
+}
+
+export function MigrationAction({
+  siteId,
+  planId,
+  operation,
+  label,
+}: {
+  siteId: string
+  planId: string
+  operation: "" | "batch" | "cancel"
+  label: string
+}) {
+  return (
+    <Form action={`/dashboard/migrations/wordpress/${siteId}/run`} method="post">
+      {({ processing, errors }) => (
+        <Stack>
+          <input type="hidden" name="planId" value={planId} />
+          {operation && (
+            <input type="hidden" name="operation" value={operation} />
+          )}
+          <Button
+            type="submit"
+            disabled={processing}
+            variant={operation ? "outline" : "default"}
+          >
+            {label}
+          </Button>
+          {(errors.form || errors.planId || errors.operation) && (
+            <Text role="alert" tone="destructive">
+              {errors.form || errors.planId || errors.operation}
+            </Text>
+          )}
+        </Stack>
+      )}
+    </Form>
   )
 }
 
