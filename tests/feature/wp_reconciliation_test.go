@@ -122,6 +122,12 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).
 		AssertSee(`"key":"publication"`).AssertSee(`"publishedDocumentCount":0`)
 	publishImports(2)
+	classicMenu := url.Values{"key": {"classic"}, "name": {"Classic"}, "location": {"header"}, "classic": {`[{"type":"post_type","objectId":"101","title":"First"}]`}}
+	auth.Post(path+"/navigation", classicMenu).AssertRedirect("/dashboard/menus")
+	auth.Post(path+"/navigation", url.Values{"key": {"block"}, "name": {"Block"}, "location": {"footer"}, "blocks": {`<!-- wp:navigation-link {"label":"Second","kind":"post-type","id":102} /-->`}}).AssertRedirect("/dashboard/menus")
+	auth.Post(path+"/navigation", url.Values{"key": {"missing"}, "name": {"Missing"}, "location": {"header"}, "blocks": {`<!-- wp:navigation-link {"label":"Missing","kind":"post-type","id":999} /-->`}}).AssertInvalid()
+	client.AssertDatabaseCount("site_menus", 2)
+	client.AssertDatabaseCount("menu_publications", 0)
 	rec1, err := wpactions.ReconcileSite(client.Context(), siteID)
 	if err != nil {
 		t.Fatalf("reconcile v1: %v", err)

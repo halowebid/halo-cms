@@ -10,12 +10,16 @@ import type {
   WPSiteDetail,
 } from "@/types/content"
 
+import { FormErrors } from "@/components/content-page"
 import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Heading } from "@/components/ui/heading"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
+import { Textarea } from "@/components/ui/textarea"
 import { Workspace } from "@/layouts/workspace"
 import { tokens } from "@/styles/tokens.stylex"
 
@@ -55,6 +59,7 @@ export function WordPressMigrationShow({
           siteId={site.id}
         />
         <MigrationExecutionBar siteId={site.id} report={lastReport} />
+        <NavigationImport siteId={site.id} />
         {reconciliation && <ReconciliationPanel report={reconciliation} />}
         {lastReport && <MigrationReportPanel report={lastReport} />}
         {runs.length > 0 && <MigrationRunsPanel runs={runs} />}
@@ -345,3 +350,43 @@ const styles = stylex.create({
     padding: `calc(${tokens["--spacing"]} * 3)`,
   },
 })
+
+export function NavigationImport({ siteId }: { siteId: string }) {
+  return (
+    <Form
+      action={`/dashboard/migrations/wordpress/${siteId}/navigation`}
+      method="post"
+    >
+      {({ errors, processing }) => (
+        <Stack>
+          <Heading render={<h2>Import a menu draft</h2>} />
+          <Text>
+            Paste one format. Use published document IDs from this WordPress
+            site. Review the draft before publication.
+          </Text>
+          <FormErrors errors={errors} />
+          <Label htmlFor="nav-key">New menu key</Label>
+          <Input name="key" id="nav-key" required />
+          <Label htmlFor="nav-name">Menu name</Label>
+          <Input name="name" id="nav-name" required />
+          <Label htmlFor="nav-location">Location (header or footer)</Label>
+          <Input
+            name="location"
+            id="nav-location"
+            required
+            defaultValue="header"
+          />
+          <Label htmlFor="nav-classic">
+            Classic menu JSON (array of title, type, objectId or URL)
+          </Label>
+          <Textarea id="nav-classic" name="classic" />
+          <Label htmlFor="nav-blocks">Navigation block markup</Label>
+          <Textarea id="nav-blocks" name="blocks" />
+          <Button type="submit" disabled={processing}>
+            Import draft
+          </Button>
+        </Stack>
+      )}
+    </Form>
+  )
+}

@@ -101,6 +101,7 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Post("/dashboard/migrations/wordpress/{site}/preview", wpmigrations.Preview).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/migrations/wordpress/{site}/run", wpmigrations.Run).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/migrations/wordpress/{site}/sync", wpmigrations.Sync).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/migrations/wordpress/{site}/navigation", wpmigrations.ImportNavigation).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/migrations/wordpress/{site}/redirects", wpmigrations.GenerateRedirects).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/migrations/wordpress/{site}/reconciliation.json", wpmigrations.ReconciliationJSON).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/integrations", integrations.Index).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))

@@ -39,10 +39,11 @@ type redirectRow struct {
 }
 
 type SaveMenuInput struct {
-	Key      string
-	Name     string
-	Location string
-	Items    []models.MenuItem
+	CreateOnly bool
+	Key        string
+	Name       string
+	Location   string
+	Items      []models.MenuItem
 }
 
 type CreateRedirectInput struct {
@@ -232,6 +233,9 @@ func SaveMenu(ctx context.Context, in SaveMenuInput) (models.SiteMenu, error) {
 		WhereEq("key", key).
 		First[menuRow](ctx)
 	if err == nil {
+		if in.CreateOnly {
+			return models.SiteMenu{}, models.ErrInvalid
+		}
 		if _, err := db.Table("site_menus").
 			WhereEq("id", existing.ID).
 			Update(ctx, db.Values{
