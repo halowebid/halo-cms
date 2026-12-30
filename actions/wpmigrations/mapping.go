@@ -568,10 +568,7 @@ func repeaterValues(source map[string]any, fields []models.Field, prefix, path s
 	hasMappedChild := false
 	for _, field := range fields {
 		raw, exists := source[prefix+field.Key]
-		if !exists {
-			continue
-		}
-		hasMappedChild = true
+		hasMappedChild = hasMappedChild || exists
 		if acf != nil {
 			if issue := acf.keyIssue(prefix+field.Key, field); issue != "" {
 				issues = append(issues, issue)
@@ -581,7 +578,12 @@ func repeaterValues(source map[string]any, fields []models.Field, prefix, path s
 		if field.Kind == "repeater" && acf != nil {
 			rows, failures := acf.rows(prefix+field.Key, field.Fields)
 			issues = append(issues, failures...)
-			values[field.ID], _ = json.Marshal(rows)
+			if exists {
+				values[field.ID], _ = json.Marshal(rows)
+			}
+			continue
+		}
+		if !exists {
 			continue
 		}
 		encoded, _, fatal := applyScalarTransform(defaultTransformForField(field.Kind), field, raw, nil)
@@ -593,26 +595,30 @@ func repeaterValues(source map[string]any, fields []models.Field, prefix, path s
 			values[field.ID] = encoded
 		}
 	}
-	if acf != nil && !hasMappedChild {
+	if acf != nil && !hasMappedChild && len(issues) == 0 {
 		issues = append(issues, strings.TrimSuffix(prefix, "_")+": missing ACF repeater row.")
 	}
 	return values, issues
 }
 
 func (acf *acfRepeaterSource) rows(prefix string, subfields []models.Field) ([]mappedRepeaterRow, []string) {
-	countRaw, ok := acf.meta[prefix]
-	if !ok {
-		return []mappedRepeaterRow{}, nil
-	}
-	count, err := strconv.Atoi(strings.TrimSpace(fmt.Sprint(countRaw)))
-	if err != nil || count < 0 || count > 200 {
-		return []mappedRepeaterRow{}, []string{prefix + ": invalid ACF repeater row count."}
+	countRaw, declared := acf.meta[prefix]
+	var count int
+	if declared {
+		var err error
+		count, err = strconv.Atoi(strings.TrimSpace(fmt.Sprint(countRaw)))
+		if err != nil || count < 0 || count > 200 {
+			return []mappedRepeaterRow{}, []string{prefix + ": invalid ACF repeater row count."}
+		}
 	}
 	if acf.lastIndex == nil {
 		acf.indexRows()
 	}
 	for _, field := range subfields {
 		if index, found := acf.lastIndex[acfChildPath{parent: prefix, child: field.Key}]; found && index >= count {
+			if !declared {
+				return nil, []string{prefix + ": missing ACF repeater row count."}
+			}
 			return nil, []string{fmt.Sprintf("%s_%d: ACF row exceeds declared count.", prefix, index)}
 		}
 	}
