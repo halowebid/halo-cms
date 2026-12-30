@@ -323,6 +323,7 @@ func transformPost(
 	out.Diagnostics = append(out.Diagnostics, mediaIssues...)
 	out.FatalError = len(mediaIssues) > 0
 
+	acf := acfRepeaterSource{postID: post.ID, meta: post.Meta, remaining: 2000}
 	for _, fr := range rule.Fields {
 		field, ok := fieldByID[fr.DestinationFieldID]
 		if !ok || fr.SourcePath == "" {
@@ -331,7 +332,7 @@ func transformPost(
 		switch fr.Transform {
 		case "acf_repeater":
 			prefix := strings.TrimPrefix(fr.SourcePath, "meta.")
-			rows, diags := reconstructACFRepeater(post.ID, post.Meta, prefix, field.Fields)
+			rows, diags := acf.rows(prefix, field.Fields)
 			if len(diags) > 0 {
 				out.Diagnostics = append(out.Diagnostics, diags...)
 				out.FatalError = true
@@ -512,12 +513,24 @@ func stableRowID(parts ...string) string {
 	return hex.EncodeToString(sum[:])[:21]
 }
 
-func repeaterValues(source map[string]any, fields []models.Field, prefix, path string) (map[string]json.RawMessage, []string) {
+type acfRepeaterSource struct {
+	postID    string
+	meta      map[string]any
+	remaining int
+}
+
+func repeaterValues(source map[string]any, fields []models.Field, prefix, path string, acf *acfRepeaterSource) (map[string]json.RawMessage, []string) {
 	values := map[string]json.RawMessage{}
 	var issues []string
 	for _, field := range fields {
 		raw, exists := source[prefix+field.Key]
 		if !exists {
+			continue
+		}
+		if field.Kind == "repeater" && acf != nil {
+			rows, failures := acf.rows(prefix+field.Key, field.Fields)
+			issues = append(issues, failures...)
+			values[field.ID], _ = json.Marshal(rows)
 			continue
 		}
 		encoded, _, fatal := applyScalarTransform(defaultTransformForField(field.Kind), field, raw, nil)
@@ -532,21 +545,25 @@ func repeaterValues(source map[string]any, fields []models.Field, prefix, path s
 	return values, issues
 }
 
-func reconstructACFRepeater(postID string, meta map[string]any, prefix string, subfields []models.Field) ([]mappedRepeaterRow, []string) {
-	countRaw, ok := meta[prefix]
+func (acf *acfRepeaterSource) rows(prefix string, subfields []models.Field) ([]mappedRepeaterRow, []string) {
+	countRaw, ok := acf.meta[prefix]
 	if !ok {
 		return []mappedRepeaterRow{}, nil
 	}
 	count, err := strconv.Atoi(strings.TrimSpace(fmt.Sprint(countRaw)))
-	if err != nil || count < 0 || count > 500 {
+	if err != nil || count < 0 || count > 200 {
 		return []mappedRepeaterRow{}, []string{prefix + ": invalid ACF repeater row count."}
 	}
+	if count > acf.remaining {
+		return nil, []string{prefix + ": too many ACF repeater rows in this post."}
+	}
+	acf.remaining -= count
 	var issues []string
 	rows := make([]mappedRepeaterRow, 0, count)
 	for i := 0; i < count; i++ {
-		rowID := stableRowID("acf", postID, prefix, strconv.Itoa(i))
+		rowID := stableRowID("acf", acf.postID, prefix, strconv.Itoa(i))
 		rowPrefix := fmt.Sprintf("%s_%d_", prefix, i)
-		vals, failures := repeaterValues(meta, subfields, rowPrefix, rowPrefix)
+		vals, failures := repeaterValues(acf.meta, subfields, rowPrefix, rowPrefix, acf)
 		issues = append(issues, failures...)
 		rows = append(rows, mappedRepeaterRow{ID: rowID, Values: vals})
 	}
@@ -589,7 +606,7 @@ func joinCustomTableRows(tableName string, tableRows []map[string]any, joinCol, 
 			}
 			starts[rowID] = start
 		}
-		vals, failures := repeaterValues(tr, subfields, "", fmt.Sprintf("%s[%s].", tableName, rowKey))
+		vals, failures := repeaterValues(tr, subfields, "", fmt.Sprintf("%s[%s].", tableName, rowKey), nil)
 		issues = append(issues, failures...)
 		rows = append(rows, mappedRepeaterRow{ID: rowID, Values: vals})
 	}

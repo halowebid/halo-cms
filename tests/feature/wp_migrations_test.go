@@ -598,7 +598,10 @@ func TestWordPressRepeaterErrorsBlockOnlyAffectedProperties(t *testing.T) {
 		"label": {"Property"}, "plural": {"Properties"}, "key": {"properties"}, "kind": {"collection"},
 		"fieldsJson": {`[
 			{"key":"title","kind":"text","label":"Title","required":true},
-			{"key":"rooms","kind":"repeater","label":"Rooms","fields":[{"key":"available","kind":"boolean","label":"Available"}]},
+			{"key":"rooms","kind":"repeater","label":"Rooms","fields":[
+				{"key":"available","kind":"boolean","label":"Available"},
+				{"key":"beds","kind":"repeater","label":"Beds","fields":[{"key":"size","kind":"integer","label":"Size"}]}
+			]},
 			{"key":"fees","kind":"repeater","label":"Fees","fields":[{"key":"cost","kind":"decimal","label":"Cost"}]}
 		]`},
 	}).AssertValid()
@@ -611,9 +614,11 @@ func TestWordPressRepeaterErrorsBlockOnlyAffectedProperties(t *testing.T) {
 		{"id":421,"type":"property","title":"Bad count","status":"publish","meta":{"rooms":"bad"}},
 		{"id":422,"type":"property","title":"Bad room","status":"publish","meta":{"rooms":"1","rooms_0_available":"maybe"}},
 		{"id":423,"type":"property","title":"Bad fee","status":"publish","meta":{"rooms":"0"}},
-		{"id":424,"type":"property","title":"Good room","status":"publish","meta":{"rooms":"1","rooms_0_available":false}},
+		{"id":424,"type":"property","title":"Good room","status":"publish","meta":{"rooms":"2","rooms_0_available":false,"rooms_0_beds":"2","rooms_0_beds_0_size":"0","rooms_0_beds_1_size":"90","rooms_1_beds":0}},
 		{"id":425,"type":"property","title":"Fractional count","status":"publish","meta":{"rooms":1.5}},
-		{"id":426,"type":"property","title":"Empty rooms","status":"publish","meta":{"rooms":0}}],
+		{"id":426,"type":"property","title":"Empty rooms","status":"publish","meta":{"rooms":0}},
+		{"id":427,"type":"property","title":"Bad nested count","status":"publish","meta":{"rooms":1,"rooms_0_beds":201}},
+		{"id":428,"type":"property","title":"Bad nested size","status":"publish","meta":{"rooms":1,"rooms_0_beds":1,"rooms_0_beds_0_size":"large"}}],
 		"custom_tables":{"fees":[{"property_id":423,"id":9,"cost":"bad"},{"property_id":424,"id":10,"cost":"0"}]}}]}`
 	const base = "/dashboard/migrations/wordpress"
 	auth.Post(base, url.Values{"name": {"Repeater validation"}, "sourceText": {snapshot}}).AssertValid()
@@ -629,12 +634,37 @@ func TestWordPressRepeaterErrorsBlockOnlyAffectedProperties(t *testing.T) {
 			auth.Post(path+"/run", approval).AssertRedirect(path)
 		}
 		auth.Get(path).AssertProp("detail.lastReport.mode", mode).
-			AssertProp("detail.lastReport.errorCount", 4).AssertProp("detail.lastReport.createdCount", 2).
+			AssertProp("detail.lastReport.errorCount", 6).AssertProp("detail.lastReport.createdCount", 2).
 			AssertProp("detail.lastReport.records.0.diagnostics.0", "rooms: invalid ACF repeater row count.").
 			AssertProp("detail.lastReport.records.1.diagnostics.0", "rooms_0_available: invalid boolean value.").
 			AssertProp("detail.lastReport.records.2.diagnostics.0", "fees[9].cost: invalid decimal value.").
-			AssertProp("detail.lastReport.records.4.diagnostics.0", "rooms: invalid ACF repeater row count.")
+			AssertProp("detail.lastReport.records.4.diagnostics.0", "rooms: invalid ACF repeater row count.").
+			AssertProp("detail.lastReport.records.6.diagnostics.0", "rooms_0_beds: invalid ACF repeater row count.").
+			AssertProp("detail.lastReport.records.7.diagnostics.0", "rooms_0_beds_0_size: invalid integer value.")
 	}
 	client.AssertDatabaseCount("documents", 2)
 	client.AssertDatabaseCount("wp_migration_records", 2)
+	var documentID string
+	content := "/dashboard/content/" + pt.ID
+	auth.Get(content).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entries", func(entries []models.Entry) bool {
+			for _, entry := range entries {
+				if entry.Title == "Good room" {
+					documentID = entry.ID
+				}
+			}
+			return documentID != ""
+		}).Etc()
+	})
+	rooms := pt.Fields[1]
+	beds := rooms.Fields[1]
+	bedRows := "entry.values." + rooms.ID + ".0.values." + beds.ID
+	auth.Get(content+"/"+documentID+"/edit").AssertOK().
+		AssertProp("entry.values."+rooms.ID+".0.values."+rooms.Fields[0].ID, false).
+		AssertProp(bedRows+".0.values."+beds.Fields[0].ID, 0).
+		AssertProp(bedRows+".1.values."+beds.Fields[0].ID, 90).
+		AssertProp("entry.values."+rooms.ID+".1.values."+beds.ID, []string{})
+	auth.Post(path+"/run", previewApproval(t, auth, path)).AssertRedirect(path)
+	auth.Get(path).AssertProp("detail.lastReport.skippedCount", 2)
+	client.AssertDatabaseCount("content_revisions", 2)
 }
