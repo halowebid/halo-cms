@@ -17,6 +17,15 @@ func API(route *routing.Router, _ *config.Config) {
 	route.Get("/v1/content/{type}", contentapi.Collection).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
 	route.Get("/v1/content/{type}/{slug}", contentapi.Entry).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
 	route.Get("/v1/menus", contentapi.Menus).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
+	route.Get("/openapi.json", contentapi.OpenAPI).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
+	route.Post("/graphql", contentapi.GraphQL).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
+	route.Get("/v2/{type}", contentapi.DeliveryList).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
+	route.Post("/v2/{type}", contentapi.DeliveryStore).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
+	route.Put("/v2/{type}", contentapi.DeliveryUpdate).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
+	route.Delete("/v2/{type}", contentapi.DeliveryDestroy).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
+	route.Get("/v2/{type}/{documentId}", contentapi.DeliveryShow).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
+	route.Put("/v2/{type}/{documentId}", contentapi.DeliveryUpdate).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
+	route.Delete("/v2/{type}/{documentId}", contentapi.DeliveryDestroy).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
 	route.Fallback(notFound)
 }
 
