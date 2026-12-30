@@ -151,6 +151,16 @@ func fromRow(ctx context.Context, row typeRow, active bool) (models.PostType, er
 	return value, nil
 }
 
+func ValidateDefinition(label, plural, key, kind string, fields []models.Field) error {
+	return validate(models.PostType{
+		Label:  label,
+		Plural: plural,
+		Key:    key,
+		Kind:   kind,
+		Fields: fields,
+	})
+}
+
 func validate(value models.PostType) error {
 	if strings.TrimSpace(value.Label) == "" || strings.TrimSpace(value.Plural) == "" || len(value.Label) > 255 || len(value.Plural) > 255 {
 		return invalid("Labels are required and must be at most 255 bytes.")

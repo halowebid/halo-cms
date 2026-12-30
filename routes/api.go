@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/halowebid/halo-cms/handlers/contentapi"
+	"github.com/halowebid/halo-cms/handlers/mcp"
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/middleware"
@@ -19,6 +20,7 @@ func API(route *routing.Router, _ *config.Config) {
 	route.Get("/v1/menus", contentapi.Menus).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
 	route.Get("/openapi.json", contentapi.OpenAPI).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
 	route.Post("/graphql", contentapi.GraphQL).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
+	route.Post("/mcp", mcp.Handle).Middleware(middleware.ThrottlePerMinute(120).WithBucket("mcp-api"))
 	route.Get("/v2/{type}", contentapi.DeliveryList).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
 	route.Post("/v2/{type}", contentapi.DeliveryStore).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
 	route.Put("/v2/{type}", contentapi.DeliveryUpdate).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
