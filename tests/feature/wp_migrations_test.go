@@ -163,6 +163,7 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 	auth.Post(path+"/run", url.Values{"planId": {"stale"}}).AssertInvalid("form")
 	client.AssertDatabaseCount("documents", 0)
 	approval := url.Values{"planId": {previewDetail.LastReport.PlanID}}
+	auth.Post(path+"/run", url.Values{"planId": {previewDetail.LastReport.PlanID}, "operation": {"batch"}}).AssertInvalid("form")
 	// Fail the final report write after the import has resolved relationships.
 	func() {
 		if _, err := db.Exec(client.Context(), "ALTER TABLE wp_migration_runs RENAME TO unavailable_runs"); err != nil {
@@ -333,6 +334,56 @@ func migrationArticleType(t *testing.T) (*laraveltest.Client, models.PostType) {
 	}).AssertValid()
 
 	return client.ActingAs(&admin), pt
+}
+
+func TestWordPressBatchRecovery(t *testing.T) {
+	auth, _ := migrationArticleType(t)
+	var posts []string
+	for id := 1; id <= 51; id++ {
+		posts = append(posts, fmt.Sprintf(`{"id":%[1]d,"type":"post","title":"Article %[1]d","slug":"article-%[1]d","status":"publish","content":"<p>Body</p>"}`, id))
+	}
+	source := `{"installation":"batch","sites":[{"blog_id":1,"posts":[` + strings.Join(posts, ",") + `]}]}`
+	const base = "/dashboard/migrations/wordpress"
+	auth.Post(base, url.Values{"name": {"Batch"}, "sourceText": {source}}).AssertValid()
+	sites, err := wpmigrations.ListSites(auth.Context())
+	if err != nil || len(sites) != 1 {
+		t.Fatalf("missing site: %v", err)
+	}
+	path := base + "/" + sites[0].ID
+	checkpoint := func(count, processed int, mode string) url.Values {
+		t.Helper()
+		for _, table := range []string{"documents", "content_revisions", "wp_migration_records", "document_variants"} {
+			auth.AssertDatabaseCount(table, count)
+		}
+		var id string
+		auth.Get(path).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Where("detail.lastReport", func(report wpmigrations.MigrationReport) bool {
+				id = report.PlanID
+				return id != "" && report.Mode == mode && report.TotalRecords == processed && len(report.Records) == processed
+			}).Etc()
+		})
+		return url.Values{"planId": {id}, "operation": {"batch"}}
+	}
+	first := previewApproval(t, auth, path)
+	first.Set("operation", "unknown")
+	auth.Post(path+"/run", first).AssertInvalid("operation")
+	first.Set("operation", "batch")
+	auth.Post(path+"/run", first).AssertValid().AssertRedirect(path)
+	auth.Post(path+"/run", first).AssertInvalid("form")
+	second := checkpoint(25, 25, "paused")
+	auth.Post(path+"/run", url.Values{"planId": {second.Get("planId")}}).AssertInvalid("form")
+	auth.Post(path+"/run", second).AssertValid().AssertRedirect(path)
+	third := checkpoint(50, 50, "paused")
+	third.Set("operation", "cancel")
+	auth.Post(path+"/run", third).AssertValid().AssertRedirect(path)
+	auth.Post(path+"/run", checkpoint(50, 50, "cancelled")).AssertInvalid("form")
+	fresh := previewApproval(t, auth, path)
+	fresh.Set("operation", "batch")
+	auth.Post(path+"/run", fresh).AssertValid().AssertRedirect(path)
+	auth.Post(path+"/run", checkpoint(50, 25, "paused")).AssertValid().AssertRedirect(path)
+	auth.Post(path+"/run", checkpoint(50, 50, "paused")).AssertValid().AssertRedirect(path)
+	checkpoint(51, 51, "execute")
+	auth.Get(path).AssertProp("detail.lastReport.createdCount", 1).AssertProp("detail.lastReport.skippedCount", 50)
 }
 
 func TestWordPressStagedImageRecovery(t *testing.T) {

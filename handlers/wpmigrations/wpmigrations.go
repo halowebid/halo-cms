@@ -133,11 +133,12 @@ func Preview(r *web.Request) *web.Response {
 }
 
 type approvalInput struct {
-	PlanID string `json:"planId"`
+	PlanID    string `json:"planId"`
+	Operation string `json:"operation"`
 }
 
 func (f *approvalInput) Rules() validation.Rules {
-	return validation.For(f, rule.Field(&f.PlanID, rule.Required, rule.Max(64)))
+	return validation.For(f, rule.Field(&f.PlanID, rule.Required, rule.Max(64)), rule.Field(&f.Operation, rule.In("batch", "cancel")))
 }
 
 func Run(r *web.Request) *web.Response {
@@ -150,7 +151,7 @@ func Run(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if _, err := wpactions.ExecuteMigration(r, scope, siteID, form.PlanID); err != nil {
+	if _, err := wpactions.ExecuteMigration(r, scope, wpactions.ImportRequest{SiteID: siteID, PlanID: form.PlanID, Operation: form.Operation}); err != nil {
 		return failure(err)
 	}
 	return web.Redirect("/dashboard/migrations/wordpress/" + siteID).WithStatus(http.StatusSeeOther)

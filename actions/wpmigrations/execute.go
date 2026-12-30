@@ -323,7 +323,14 @@ func loadPlan(ctx context.Context, siteID string) (migrationPlan, error) {
 	if err != nil {
 		return migrationPlan{}, err
 	}
-	report := PreviewMapping(snap, mapping, targets, existing, images)
+	plan := migrationPlan{site: row, snapshot: snap, mapping: mapping, targets: targets, existing: existing, images: images}
+	err = plan.refreshPreview()
+	return plan, err
+}
+
+func (plan *migrationPlan) refreshPreview() error {
+	row, mapping, targets := plan.site, plan.mapping, plan.targets
+	report := PreviewMapping(plan.snapshot, mapping, targets, plan.existing, plan.images)
 	schemas := make(map[string]string)
 	for _, rule := range mapping.Types {
 		schemas[rule.TargetTypeID] = targets[rule.TargetTypeID].ActiveID
@@ -333,12 +340,13 @@ func loadPlan(ctx context.Context, siteID string) (migrationPlan, error) {
 		Schemas, Images                    map[string]string
 		Records                            map[string]migratedRecordRow
 		Totals                             [5]int
-	}{"wordpress-v11", siteID, row.SnapshotJSON, row.MappingJSON, schemas, images, existing, [5]int{report.TotalRecords, report.CreatedCount, report.UpdatedCount, report.SkippedCount, report.ErrorCount}})
+	}{"wordpress-v11", row.ID, row.SnapshotJSON, row.MappingJSON, schemas, plan.images, plan.existing, [5]int{report.TotalRecords, report.CreatedCount, report.UpdatedCount, report.SkippedCount, report.ErrorCount}})
 	if err != nil {
-		return migrationPlan{}, err
+		return err
 	}
 	report.Fingerprint = fmt.Sprintf("%x", sha256.Sum256(inputs))
-	return migrationPlan{row, snap, mapping, targets, existing, images, report}, nil
+	plan.preview = report
+	return nil
 }
 
 func RunDryPreview(ctx context.Context, siteID, actor string) (MigrationReport, error) {
@@ -366,13 +374,20 @@ type pendingRelationPatch struct {
 	RecordIndex  int
 }
 
-func ExecuteMigration(ctx context.Context, scope models.AccessScope, siteID, planID string) (MigrationReport, error) {
+type ImportRequest struct {
+	SiteID    string
+	PlanID    string
+	Operation string
+}
+
+func ExecuteMigration(ctx context.Context, scope models.AccessScope, request ImportRequest) (MigrationReport, error) {
 	return db.TransactionValue(ctx, func(ctx context.Context) (MigrationReport, error) {
-		return importApprovedPlan(ctx, scope, siteID, planID)
+		return importApprovedPlan(ctx, scope, request)
 	})
 }
 
-func importApprovedPlan(ctx context.Context, scope models.AccessScope, siteID, planID string) (MigrationReport, error) {
+func importApprovedPlan(ctx context.Context, scope models.AccessScope, request ImportRequest) (MigrationReport, error) {
+	siteID, planID := request.SiteID, request.PlanID
 	plan, err := loadPlan(ctx, siteID)
 	if err != nil {
 		return MigrationReport{}, err
@@ -385,7 +400,35 @@ func importApprovedPlan(ctx context.Context, scope models.AccessScope, siteID, p
 	if reviewed.Mode == "execute" {
 		return MigrationReport{}, invalid("This plan has already run. Review the saved report before starting another import.")
 	}
-	if reviewed.Mode != "dry_run" || reviewed.Fingerprint != plan.preview.Fingerprint {
+	switch request.Operation {
+	case "batch":
+		if reviewed.Mode != "dry_run" && reviewed.Mode != "paused" {
+			return MigrationReport{}, stale
+		}
+		for _, rule := range plan.mapping.Types {
+			for _, field := range rule.Fields {
+				if field.Transform == "relation_lookup" {
+					return MigrationReport{}, invalid("Import linked records in a single run.")
+				}
+			}
+		}
+		for _, post := range plan.snapshot.Posts {
+			if post.TranslationOf != "" {
+				return MigrationReport{}, invalid("Import translations in a single run.")
+			}
+		}
+	case "cancel":
+		if reviewed.Mode != "paused" {
+			return MigrationReport{}, stale
+		}
+	case "":
+		if reviewed.Mode != "dry_run" {
+			return MigrationReport{}, stale
+		}
+	default:
+		return MigrationReport{}, stale
+	}
+	if request.Operation != "cancel" && reviewed.Fingerprint != plan.preview.Fingerprint {
 		return MigrationReport{}, stale
 	}
 	if plan.preview.TotalRecords == plan.preview.ExcludedCount {
@@ -398,6 +441,10 @@ func importApprovedPlan(ctx context.Context, scope models.AccessScope, siteID, p
 	}
 	if claimed != 1 {
 		return MigrationReport{}, stale
+	}
+	if request.Operation == "cancel" {
+		reviewed.Mode = "cancelled"
+		return reviewed, saveRunReport(ctx, siteID, reviewed.Mode, scope.Actor, reviewed)
 	}
 	snap, mapping, targets, existing := plan.snapshot, plan.mapping, plan.targets, plan.existing
 	// Track sourcePostID -> Halo CMS documentID across Pass 1 and existing records.
@@ -412,8 +459,15 @@ func importApprovedPlan(ctx context.Context, scope models.AccessScope, siteID, p
 		Mode: "execute", PlanID: planID, Fingerprint: reviewed.Fingerprint, Joins: plan.preview.Joins,
 		Records: []PreviewRecord{},
 	}
+	if reviewed.Mode == "paused" {
+		report = reviewed
+		report.Mode = "execute"
+	}
+	start := report.TotalRecords
+	position := 0
 	pendingRels := []pendingRelationPatch{}
 
+importRules:
 	for _, rule := range mapping.Types {
 		if rule.TargetTypeID == "" {
 			continue
@@ -437,6 +491,14 @@ func importApprovedPlan(ctx context.Context, scope models.AccessScope, siteID, p
 		ordered := append(primaryPosts, translationPosts...)
 
 		for _, post := range ordered {
+			position++
+			if position <= start {
+				continue
+			}
+			if request.Operation == "batch" && report.TotalRecords-start == 25 {
+				report.Mode = "paused"
+				break importRules
+			}
 			if len(rule.IncludeStatuses) > 0 && !slices.Contains(rule.IncludeStatuses, post.Status) {
 				report.TotalRecords++
 				report.SkippedCount++
@@ -668,7 +730,7 @@ func importApprovedPlan(ctx context.Context, scope models.AccessScope, siteID, p
 	if err != nil {
 		return MigrationReport{}, err
 	}
-	for _, result := range report.Records {
+	for _, result := range report.Records[start:] {
 		if result.Action != "create" && result.Action != "update" {
 			continue
 		}
@@ -680,7 +742,22 @@ func importApprovedPlan(ctx context.Context, scope models.AccessScope, siteID, p
 			return MigrationReport{}, err
 		}
 	}
-	if err := saveRunReport(ctx, siteID, "execute", scope.Actor, report); err != nil {
+	if report.Mode == "paused" {
+		// Bind the next approval to the committed drafts, not the pre-import snapshot.
+		plan.existing, err = loadExistingRecords(ctx, siteID)
+		if err != nil {
+			return MigrationReport{}, err
+		}
+		if err := plan.refreshPreview(); err != nil {
+			return MigrationReport{}, err
+		}
+		report.Fingerprint = plan.preview.Fingerprint
+		report.PlanID, err = nanoid.New()
+		if err != nil {
+			return MigrationReport{}, err
+		}
+	}
+	if err := saveRunReport(ctx, siteID, report.Mode, scope.Actor, report); err != nil {
 		return MigrationReport{}, err
 	}
 	return report, nil
@@ -719,7 +796,9 @@ func saveRunReport(ctx context.Context, siteID, mode, actor string, report Migra
 		return err
 	}
 	status := "completed"
-	if report.TotalRecords == report.ExcludedCount {
+	if mode == "paused" || mode == "cancelled" {
+		status = mode
+	} else if report.TotalRecords == report.ExcludedCount {
 		status = "failed"
 	} else if report.ErrorCount > 0 {
 		if report.CreatedCount > 0 || report.UpdatedCount > 0 || report.SkippedCount > report.ExcludedCount {
