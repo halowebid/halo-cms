@@ -586,3 +586,55 @@ func TestWordPressCustomJoinBlocksAmbiguousChildren(t *testing.T) {
 	client.AssertDatabaseCount("documents", 2)
 	client.AssertDatabaseCount("wp_migration_records", 2)
 }
+
+func TestWordPressRepeaterErrorsBlockOnlyAffectedProperties(t *testing.T) {
+	client := migrationInstallation(t)
+	admin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := client.ActingAs(&admin)
+	auth.Post(postTypesPath, url.Values{
+		"label": {"Property"}, "plural": {"Properties"}, "key": {"properties"}, "kind": {"collection"},
+		"fieldsJson": {`[
+			{"key":"title","kind":"text","label":"Title","required":true},
+			{"key":"rooms","kind":"repeater","label":"Rooms","fields":[{"key":"available","kind":"boolean","label":"Available"}]},
+			{"key":"fees","kind":"repeater","label":"Fees","fields":[{"key":"cost","kind":"decimal","label":"Cost"}]}
+		]`},
+	}).AssertValid()
+	var pt models.PostType
+	auth.Get(postTypesPath).AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { pt = value; return value.ID != "" }).Etc()
+	})
+	auth.Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{"candidateId": {pt.CandidateID}, "activeId": {""}}).AssertValid()
+	const snapshot = `{"installation":"fixture","sites":[{"blog_id":7,"posts":[
+		{"id":421,"type":"property","title":"Bad count","status":"publish","meta":{"rooms":"bad"}},
+		{"id":422,"type":"property","title":"Bad room","status":"publish","meta":{"rooms":"1","rooms_0_available":"maybe"}},
+		{"id":423,"type":"property","title":"Bad fee","status":"publish","meta":{"rooms":"0"}},
+		{"id":424,"type":"property","title":"Good room","status":"publish","meta":{"rooms":"1","rooms_0_available":false}},
+		{"id":425,"type":"property","title":"Fractional count","status":"publish","meta":{"rooms":1.5}},
+		{"id":426,"type":"property","title":"Empty rooms","status":"publish","meta":{"rooms":0}}],
+		"custom_tables":{"fees":[{"property_id":423,"id":9,"cost":"bad"},{"property_id":424,"id":10,"cost":"0"}]}}]}`
+	const base = "/dashboard/migrations/wordpress"
+	auth.Post(base, url.Values{"name": {"Repeater validation"}, "sourceText": {snapshot}}).AssertValid()
+	var siteID string
+	auth.Get(base).AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("sites.0.id", func(id string) bool { siteID = id; return id != "" }).Etc()
+	})
+	path := base + "/" + siteID
+	approval := previewApproval(t, auth, path)
+	for _, mode := range []string{"dry_run", "execute"} {
+		if mode == "execute" {
+			client.AssertDatabaseCount("documents", 0)
+			auth.Post(path+"/run", approval).AssertRedirect(path)
+		}
+		auth.Get(path).AssertProp("detail.lastReport.mode", mode).
+			AssertProp("detail.lastReport.errorCount", 4).AssertProp("detail.lastReport.createdCount", 2).
+			AssertProp("detail.lastReport.records.0.diagnostics.0", "rooms: invalid ACF repeater row count.").
+			AssertProp("detail.lastReport.records.1.diagnostics.0", "rooms_0_available: invalid boolean value.").
+			AssertProp("detail.lastReport.records.2.diagnostics.0", "fees[9].cost: invalid decimal value.").
+			AssertProp("detail.lastReport.records.4.diagnostics.0", "rooms: invalid ACF repeater row count.")
+	}
+	client.AssertDatabaseCount("documents", 2)
+	client.AssertDatabaseCount("wp_migration_records", 2)
+}

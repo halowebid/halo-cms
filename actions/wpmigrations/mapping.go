@@ -332,7 +332,10 @@ func transformPost(
 		case "acf_repeater":
 			prefix := strings.TrimPrefix(fr.SourcePath, "meta.")
 			rows, diags := reconstructACFRepeater(post.ID, post.Meta, prefix, field.Fields)
-			out.Diagnostics = append(out.Diagnostics, diags...)
+			if len(diags) > 0 {
+				out.Diagnostics = append(out.Diagnostics, diags...)
+				out.FatalError = true
+			}
 			encoded, _ := json.Marshal(rows)
 			out.Values[field.ID] = encoded
 		case "custom_table_join":
@@ -509,30 +512,45 @@ func stableRowID(parts ...string) string {
 	return hex.EncodeToString(sum[:])[:21]
 }
 
+func repeaterValues(source map[string]any, fields []models.Field, prefix, path string) (map[string]json.RawMessage, []string) {
+	values := map[string]json.RawMessage{}
+	var issues []string
+	for _, field := range fields {
+		raw, exists := source[prefix+field.Key]
+		if !exists {
+			continue
+		}
+		encoded, _, fatal := applyScalarTransform(defaultTransformForField(field.Kind), field, raw, nil)
+		if fatal {
+			issues = append(issues, fmt.Sprintf("%s%s: invalid %s value.", path, field.Key, field.Kind))
+			continue
+		}
+		if len(encoded) > 0 {
+			values[field.ID] = encoded
+		}
+	}
+	return values, issues
+}
+
 func reconstructACFRepeater(postID string, meta map[string]any, prefix string, subfields []models.Field) ([]mappedRepeaterRow, []string) {
 	countRaw, ok := meta[prefix]
 	if !ok {
 		return []mappedRepeaterRow{}, nil
 	}
-	count, err := strconv.Atoi(strings.TrimSpace(stringifyID(countRaw)))
+	count, err := strconv.Atoi(strings.TrimSpace(fmt.Sprint(countRaw)))
 	if err != nil || count < 0 || count > 500 {
-		return []mappedRepeaterRow{}, []string{fmt.Sprintf("%s: invalid ACF repeater row count %q", prefix, stringifyID(countRaw))}
+		return []mappedRepeaterRow{}, []string{prefix + ": invalid ACF repeater row count."}
 	}
+	var issues []string
 	rows := make([]mappedRepeaterRow, 0, count)
 	for i := 0; i < count; i++ {
 		rowID := stableRowID("acf", postID, prefix, strconv.Itoa(i))
-		vals := map[string]json.RawMessage{}
 		rowPrefix := fmt.Sprintf("%s_%d_", prefix, i)
-		for _, sf := range subfields {
-			if rawVal, exists := meta[rowPrefix+sf.Key]; exists {
-				if encoded, _, fatal := applyScalarTransform(defaultTransformForField(sf.Kind), sf, rawVal, nil); !fatal && len(encoded) > 0 {
-					vals[sf.ID] = encoded
-				}
-			}
-		}
+		vals, failures := repeaterValues(meta, subfields, rowPrefix, rowPrefix)
+		issues = append(issues, failures...)
 		rows = append(rows, mappedRepeaterRow{ID: rowID, Values: vals})
 	}
-	return rows, nil
+	return rows, issues
 }
 
 func customTableRowKey(row map[string]any) string {
@@ -571,14 +589,8 @@ func joinCustomTableRows(tableName string, tableRows []map[string]any, joinCol, 
 			}
 			starts[rowID] = start
 		}
-		vals := map[string]json.RawMessage{}
-		for _, sf := range subfields {
-			if rawVal, exists := tr[sf.Key]; exists {
-				if encoded, _, fatal := applyScalarTransform(defaultTransformForField(sf.Kind), sf, rawVal, nil); !fatal && len(encoded) > 0 {
-					vals[sf.ID] = encoded
-				}
-			}
-		}
+		vals, failures := repeaterValues(tr, subfields, "", fmt.Sprintf("%s[%s].", tableName, rowKey))
+		issues = append(issues, failures...)
 		rows = append(rows, mappedRepeaterRow{ID: rowID, Values: vals})
 	}
 	if viewings {
