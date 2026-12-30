@@ -148,10 +148,51 @@ async function smoke() {
         sessionStorage.setItem("smoke-visits", String(visits + 1))
       })
       const page = await context.newPage()
+      const hydrationErrors: string[] = []
+
+      const hydrationPattern =
+        /hydrat|server.rendered|react error #(418|423|425)/i
+
+      page.on("console", (message) => {
+        if (
+          ["warning", "error"].includes(message.type()) &&
+          hydrationPattern.test(message.text())
+        ) {
+          hydrationErrors.push(message.text())
+        }
+      })
+      page.on("pageerror", (error) => {
+        if (hydrationPattern.test(error.message)) {
+          hydrationErrors.push(error.message)
+        }
+      })
       const address = server.address()
       assert.ok(address instanceof Object)
       const { port } = address
       const origin = `http://127.0.0.1:${port}`
+
+      const staticContext = await browser.newContext({
+        javaScriptEnabled: false,
+      })
+
+      try {
+        const staticPage = await staticContext.newPage()
+        assert.equal((await staticPage.goto(origin))?.status(), 200)
+        assert.equal(
+          await staticPage
+            .getByRole("heading", { name: "halo-cms", exact: true })
+            .isVisible(),
+          true,
+        )
+        assert.equal(
+          await staticPage
+            .getByText("Let's get started.", { exact: true })
+            .isVisible(),
+          true,
+        )
+      } finally {
+        await staticContext.close()
+      }
 
       const updateDialog = page.getByRole("dialog", {
         name: "Update available",
@@ -215,6 +256,18 @@ async function smoke() {
       await expectWorkerVersion(page, 1)
       assert.equal(await updateDialog.count(), 0)
 
+      const oldCache = `workbox-precache-v1-${origin}/`
+      const unrelatedCache = "smoke-unrelated-cache"
+      await page.evaluate(
+        async ({ oldCache, unrelatedCache }) => {
+          const cache = await caches.open(oldCache)
+          await cache.put("/smoke-obsolete", new Response("obsolete"))
+          await caches.open(unrelatedCache)
+        },
+        { oldCache, unrelatedCache },
+      )
+      assert.ok(await page.evaluate((name) => caches.has(name), oldCache))
+
       const beforeDismiss = await page.evaluate(() =>
         Number(sessionStorage.getItem("smoke-visits")),
       )
@@ -254,10 +307,15 @@ async function smoke() {
         visits + 1,
       )
       assert.equal(await updateDialog.count(), 0)
-
+      assert.equal(
+        await page.evaluate((name) => caches.has(name), oldCache),
+        false,
+      )
+      assert.ok(await page.evaluate((name) => caches.has(name), unrelatedCache))
       await context.setOffline(true)
       await page.goto(origin)
       await page.getByRole("heading", { name: /offline/i }).waitFor()
+      assert.deepEqual(hydrationErrors, [], "Hydration warnings or errors")
       console.info(
         "Guest menu, update dismissal, single reload, and offline fallback passed",
       )
