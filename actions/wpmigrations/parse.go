@@ -69,19 +69,20 @@ type InventoryTable struct {
 }
 
 type MigrationInventory struct {
-	SourceKind      string              `json:"sourceKind"`
-	Installation    string              `json:"installation"`
-	Prefix          string              `json:"prefix"`
-	Timezone        string              `json:"timezone"`
-	TotalPosts      int                 `json:"totalPosts"`
-	AttachmentCount int                 `json:"attachmentCount"`
-	Languages       []string            `json:"languages"`
-	Plugins         []string            `json:"plugins"`
-	ACFFieldKeys    []string            `json:"acfFieldKeys"`
-	PostTypes       []InventoryPostType `json:"postTypes"`
-	Taxonomies      map[string]int      `json:"taxonomies"`
-	CustomTables    []InventoryTable    `json:"customTables"`
-	Warnings        []string            `json:"warnings"`
+	Delta           *SnapshotDeltaReport `json:"delta,omitempty"`
+	SourceKind      string               `json:"sourceKind"`
+	Installation    string               `json:"installation"`
+	Prefix          string               `json:"prefix"`
+	Timezone        string               `json:"timezone"`
+	TotalPosts      int                  `json:"totalPosts"`
+	AttachmentCount int                  `json:"attachmentCount"`
+	Languages       []string             `json:"languages"`
+	Plugins         []string             `json:"plugins"`
+	ACFFieldKeys    []string             `json:"acfFieldKeys"`
+	PostTypes       []InventoryPostType  `json:"postTypes"`
+	Taxonomies      map[string]int       `json:"taxonomies"`
+	CustomTables    []InventoryTable     `json:"customTables"`
+	Warnings        []string             `json:"warnings"`
 }
 
 var wpBlockCommentRe = regexp.MustCompile(`<!--\s*wp:([a-z0-9-]+(?:/[a-z0-9-]+)?)`)
