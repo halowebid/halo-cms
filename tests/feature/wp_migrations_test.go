@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -310,8 +311,13 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 
 func migrationArticleType(t *testing.T) (*laraveltest.Client, models.PostType) {
 	t.Helper()
-	const password = "sufficiently long password"
 	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}))
+	return installMigrationArticleType(t, client)
+}
+
+func installMigrationArticleType(t *testing.T, client *laraveltest.Client) (*laraveltest.Client, models.PostType) {
+	t.Helper()
+	const password = "sufficiently long password"
 	client.Post("/setup", url.Values{
 		"setup_token": {setupToken}, "mode": {"on"}, "name": {"CMS Admin"}, "email": {"admin@example.com"},
 		"password": {password}, "password_confirmation": {password},
@@ -338,10 +344,10 @@ func migrationArticleType(t *testing.T) (*laraveltest.Client, models.PostType) {
 	return client.ActingAs(&admin), pt
 }
 
-func TestWordPressBatchRecovery(t *testing.T) {
-	auth, _ := migrationArticleType(t)
+func batchSite(t *testing.T, auth *laraveltest.Client, count int) string {
+	t.Helper()
 	var posts []string
-	for id := 1; id <= 51; id++ {
+	for id := 1; id <= count; id++ {
 		posts = append(posts, fmt.Sprintf(`{"id":%[1]d,"type":"post","title":"Article %[1]d","slug":"article-%[1]d","status":"publish","content":"<p>Body</p>"}`, id))
 	}
 	source := `{"installation":"batch","sites":[{"blog_id":1,"posts":[` + strings.Join(posts, ",") + `]}]}`
@@ -351,7 +357,67 @@ func TestWordPressBatchRecovery(t *testing.T) {
 	if err != nil || len(sites) != 1 {
 		t.Fatalf("missing site: %v", err)
 	}
-	path := base + "/" + sites[0].ID
+	return sites[0].ID
+}
+
+func TestWordPressBatchProcessRestart(t *testing.T) {
+	t.Setenv("INERTIA_SSR", "false")
+	const committed = 73
+	if database := os.Getenv("HALO_BATCH_RESTART_DB"); database != "" {
+		client := openSetupDatabase(t, setupToken, database)
+		_, err := wpmigrations.ExecuteMigration(client.Context(), models.FullAccess("admin@example.com"), wpmigrations.ImportRequest{
+			SiteID: os.Getenv("HALO_BATCH_SITE"), PlanID: os.Getenv("HALO_BATCH_APPROVAL"), Operation: "batch",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Exit after commit, before the HTTP handler can acknowledge the request.
+		os.Exit(committed)
+	}
+
+	database := filepath.Join(t.TempDir(), "batch.sqlite")
+	client := openSetupDatabase(t, setupToken, database)
+	client.WithHeader("Origin", setupOrigin).Post("/setup/database", url.Values{"setup_token": {setupToken}}).AssertRedirect("/setup")
+	auth, _ := installMigrationArticleType(t, client)
+	siteID := batchSite(t, auth, 26)
+	path := "/dashboard/migrations/wordpress/" + siteID
+	first := previewApproval(t, auth, path)
+	first.Set("operation", "batch")
+	worker := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestWordPressBatchProcessRestart$")
+	worker.Env = append(os.Environ(), "HALO_BATCH_RESTART_DB="+database, "HALO_BATCH_SITE="+siteID, "HALO_BATCH_APPROVAL="+first.Get("planId"))
+	output, err := worker.CombinedOutput()
+	if worker.ProcessState == nil || worker.ProcessState.ExitCode() != committed {
+		t.Fatalf("worker did not exit after commit: %v: %s", err, output)
+	}
+
+	reopened := openSetupDatabase(t, setupToken, database)
+	admin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").First(reopened.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	operator := reopened.ActingAs(&admin)
+	operator.Post(path+"/run", first).AssertInvalid("form")
+	operator.AssertDatabaseCount("content_revisions", 25)
+	operator.AssertDatabaseHas("wp_migration_runs", db.Values{"site_id": siteID, "status": "paused", "checkpoint": 25})
+	var next string
+	operator.Get(path).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("detail.lastReport", func(report wpmigrations.MigrationReport) bool {
+			next = report.PlanID
+			return report.Mode == "paused" && report.TotalRecords == 25 && next != "" && next != first.Get("planId")
+		}).Etc()
+	})
+	operator.Post(path+"/run", url.Values{"planId": {next}, "operation": {"batch"}}).AssertValid().AssertRedirect(path)
+	operator.Get(path).AssertProp("detail.lastReport.mode", "execute").AssertProp("detail.lastReport.createdCount", 26)
+	operator.AssertDatabaseCount("wp_migration_runs", 3)
+	operator.AssertDatabaseHas("wp_migration_runs", db.Values{"site_id": siteID, "mode": "execute", "status": "completed", "checkpoint": 26})
+	for _, table := range []string{"documents", "content_revisions", "wp_migration_records", "document_variants"} {
+		operator.AssertDatabaseCount(table, 26)
+	}
+}
+
+func TestWordPressBatchRecovery(t *testing.T) {
+	auth, _ := migrationArticleType(t)
+	path := "/dashboard/migrations/wordpress/" + batchSite(t, auth, 51)
 	checkpoint := func(count, processed int, mode string) url.Values {
 		t.Helper()
 		for _, table := range []string{"documents", "content_revisions", "wp_migration_records", "document_variants"} {
