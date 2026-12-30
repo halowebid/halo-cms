@@ -49,5 +49,8 @@ var All = []db.Migration{
 	{Name: "2026_12_21_000000_add_contact_field_rules", Run: addContactFieldRules},
 	{Name: "2026_12_22_000000_add_contact_attachment_policy", Run: addContactAttachmentPolicy},
 	{Name: "2026_12_22_000001_add_private_contact_attachments", Run: addPrivateContactAttachments},
+	{Name: "2026_12_23_000000_create_vocabularies", Run: CreateVocabularies},
+	{Name: "2026_12_23_000001_create_taxonomy_terms", Run: CreateTaxonomyTerms},
+	{Name: "2026_12_23_000002_create_term_assignments", Run: CreateTermAssignments},
 	{Name: "2026_12_25_000000_add_shared_publication", Run: AddSharedPublication},
 }

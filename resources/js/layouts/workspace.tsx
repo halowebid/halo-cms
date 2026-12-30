@@ -12,6 +12,7 @@ import {
   LayoutDashboardIcon,
   LayersIcon,
   MenuIcon,
+  TagsIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PlusIcon,
@@ -171,12 +172,14 @@ export function WorkspaceNavigation({
     url,
     props: {
       menuManageCMS,
+      menuAuthEnabled,
       menuDesignTypes,
       menuManageContent,
       contentNavigation,
     },
   } = usePage<{
     menuManageCMS: boolean
+    menuAuthEnabled: boolean
     menuDesignTypes?: boolean
     menuManageContent?: boolean
     contentNavigation?: { id: string; plural: string }[]
@@ -244,6 +247,15 @@ export function WorkspaceNavigation({
                     active={path.startsWith("/dashboard/media")}
                     onNavigate={onNavigate}
                   />
+                  {(menuManageCMS || !menuAuthEnabled) && (
+                    <WorkspaceLink
+                      href="/dashboard/taxonomies"
+                      title="Taxonomies"
+                      icon={TagsIcon}
+                      active={path.startsWith("/dashboard/taxonomies")}
+                      onNavigate={onNavigate}
+                    />
+                  )}
                   <WorkspaceLink
                     href="/dashboard/menus"
                     title="Menus"
