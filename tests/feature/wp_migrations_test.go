@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image/color"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"github.com/halowebid/halo-cms/actions/wpmigrations"
 	"github.com/halowebid/halo-cms/models"
 	"github.com/halowebid/halo-cms/tests"
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/storage"
@@ -161,6 +163,24 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 	auth.Post(path+"/run", url.Values{"planId": {"stale"}}).AssertInvalid("form")
 	client.AssertDatabaseCount("documents", 0)
 	approval := url.Values{"planId": {previewDetail.LastReport.PlanID}}
+	// Fail the final report write after the import has resolved relationships.
+	func() {
+		if _, err := db.Exec(client.Context(), "ALTER TABLE wp_migration_runs RENAME TO unavailable_runs"); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if _, err := db.Exec(client.Context(), "ALTER TABLE unavailable_runs RENAME TO wp_migration_runs"); err != nil {
+				t.Fatal(err)
+			}
+		}()
+		auth.Post(path+"/run", approval).AssertStatus(http.StatusInternalServerError).AssertDontSee("wp_migration_runs")
+	}()
+	for _, table := range []string{"documents", "document_variants", "wp_migration_records", "content_revisions", "revision_references"} {
+		client.AssertDatabaseCount(table, 0)
+	}
+	client.AssertDatabaseCount("wp_migration_runs", 2)
+	auth.Get(path).AssertProp("detail.lastReport.planId", approval.Get("planId")).AssertProp("detail.lastReport.mode", "dry_run")
+
 	// Retry with the original request, as if the response never reached the operator.
 	auth.Post(path+"/run", approval).AssertRedirect(path)
 	auth.Post(path+"/run", approval).AssertInvalid("form").AssertInvalidMessage("form", "invalid content: This plan has already run. Review the saved report before starting another import.")
