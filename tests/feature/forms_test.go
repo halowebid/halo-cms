@@ -3,6 +3,7 @@ package feature_test
 import (
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/halowebid/halo-cms/models"
 	"github.com/halowebid/halo-cms/tests"
@@ -11,7 +12,8 @@ import (
 	"go.laravel.com/model"
 )
 
-func TestPrivateContactInquiries(t *testing.T) {
+func contactClients(t *testing.T) (*laraveltest.Client, *laraveltest.Client) {
+	t.Helper()
 	visitor := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}))
 	visitor.Post("/setup", url.Values{
 		"setup_token":           {setupToken},
@@ -24,6 +26,15 @@ func TestPrivateContactInquiries(t *testing.T) {
 		"site_language":         {"en"},
 		"site_timezone":         {"UTC"},
 	}).AssertRedirect("/setup/complete")
+	admin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").First(visitor.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return visitor, visitor.ActingAs(&admin)
+}
+
+func TestPrivateContactInquiries(t *testing.T) {
+	visitor, auth := contactClients(t)
 	const publish = "/dashboard/forms/contact/revisions"
 	const form = "/forms/contact"
 	const submit = form + "/inquiries"
@@ -33,11 +44,6 @@ func TestPrivateContactInquiries(t *testing.T) {
 	visitor.Get(inbox).AssertRedirect("/auth/login")
 	visitor.Get(form).AssertNotFound()
 	visitor.PostJSON(publish, labels).AssertRedirect("/auth/login")
-	admin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").First(visitor.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	auth := visitor.ActingAs(&admin)
 	auth.Get(inbox).AssertInertia("forms/contact").AssertProp("revision.version", 0).AssertPropMissing("inquiries.0")
 	auth.PostJSON(publish, map[string]string{"emailLabel": "Email"}).AssertStatus(422)
 	auth.PostJSON(publish, labels).AssertCreated()
@@ -85,4 +91,59 @@ func TestPrivateContactInquiries(t *testing.T) {
 	auth.WithHeader("X-Inertia", "true").PostJSON(publish, map[string]string{"emailLabel": "Email", "messageLabel": "Notes"}).AssertRedirect(inbox)
 	visitor.Get("/contact").AssertOK().AssertInertia("public/contact").AssertProp("revision.version", 3).
 		AssertProp("revision.messageLabel", "Notes").AssertPropMissing("inquiries").AssertPropMissing("revision.email")
+}
+
+func TestContactReviewExportAndRetention(t *testing.T) {
+	visitor, admin := contactClients(t)
+	const inbox = "/dashboard/forms/contact"
+	admin.PostJSON(inbox+"/revisions", map[string]string{"emailLabel": "Email", "messageLabel": "Original question"}).AssertCreated()
+	visitor.PostJSON("/forms/contact/inquiries", map[string]string{"version": "1", "key": "1234567890abcdef1234567890abcdef", "email": "reader@example.com", "message": "=private"}).AssertNoContent()
+	admin.PostJSON(inbox+"/revisions", map[string]string{"emailLabel": "Reply to", "messageLabel": "Message"}).AssertCreated()
+	type inquiryID struct {
+		ID string `db:"id"`
+	}
+	row, err := db.Table("contact_inquiries").Select("id").First[inquiryID](admin.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := inbox + "/inquiries/" + row.ID
+	export := path + "/export.json"
+	confirm := url.Values{"confirm": {"delete"}}
+	visitor.Post(export, nil).AssertRedirect("/auth/login")
+	visitor.Post(path+"/status", url.Values{"status": {"spam"}}).AssertRedirect("/auth/login")
+	admin.Post(inbox+"/inquiries/unknown/export.json", nil).AssertNotFound()
+	admin.AssertDatabaseCount("contact_inquiry_exports", 0)
+	admin.Get(export).AssertStatus(405)
+	admin.Post(export, nil).AssertOK().AssertHeader("Cache-Control", "no-store").AssertHeader("Content-Disposition", `attachment; filename="contact-inquiry.json"`).AssertJSONPath("messageLabel", "Original question").AssertJSONPath("message", "=private").AssertJSONMissingPath("submission_key")
+	admin.AssertDatabaseCount("contact_inquiry_exports", 1)
+	admin.AssertDatabaseHas("contact_inquiry_exports", db.Values{"inquiry_id": row.ID})
+	admin.Post(path+"/status", url.Values{"status": {"deleted"}}).AssertInvalid("status")
+	admin.AssertDatabaseCount("contact_inquiry_exports", 1)
+	change := func(status string) {
+		t.Helper()
+		admin.Post(path+"/status", url.Values{"status": {status}}).AssertRedirect(inbox)
+		admin.Get(inbox).AssertProp("inquiries.0.status", status)
+	}
+	change("resolved")
+	admin.Travel(31 * 24 * time.Hour)
+	admin.Post(path+"/expiry", confirm).AssertStatus(409)
+	change("spam")
+	change("in_trash")
+	admin.Travel(29 * 24 * time.Hour)
+	admin.Get(inbox).AssertProp("inquiries.0.canExpire", false)
+	admin.Post(path+"/expiry", confirm).AssertStatus(409)
+	change("new")
+	change("in_trash")
+	admin.Travel(24 * time.Hour)
+	admin.Post(path+"/expiry", confirm).AssertStatus(409)
+	admin.Travel(29 * 24 * time.Hour)
+	admin.Get(inbox).AssertProp("inquiries.0.canExpire", true)
+	admin.Post(path+"/expiry", nil).AssertInvalid("confirm")
+	visitor.Post(path+"/expiry", confirm).AssertRedirect("/auth/login")
+	admin.AssertDatabaseCount("contact_inquiries", 1)
+	admin.Post(path+"/expiry", confirm).AssertRedirect(inbox)
+	admin.AssertDatabaseCount("contact_inquiries", 0)
+	admin.AssertDatabaseCount("contact_inquiry_exports", 1)
+	admin.Post(export, nil).AssertNotFound()
+	admin.AssertDatabaseCount("contact_inquiry_exports", 1)
 }

@@ -44,4 +44,5 @@ var All = []db.Migration{
 	{Name: "2026_12_17_000000_add_wp_migration_last_draft_id", Run: addWPMigrationLastDraftID},
 	{Name: "2026_12_18_000000_create_contact_form_revisions", Run: createContactFormRevisions},
 	{Name: "2026_12_18_000001_create_contact_inquiries", Run: createContactInquiries},
+	{Name: "2026_12_19_000000_create_contact_inquiry_exports", Run: createContactInquiryExports},
 }

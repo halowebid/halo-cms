@@ -3,6 +3,7 @@ package forms
 import (
 	"context"
 	"errors"
+	"time"
 
 	nanoid "github.com/matoous/go-nanoid/v2"
 	"go.laravel.com/date"
@@ -99,22 +100,83 @@ func Submit(ctx context.Context, input Inquiry) error {
 }
 
 type ReceivedInquiry struct {
-	ID           string `db:"id" json:"id"`
-	Email        string `db:"email" json:"email"`
-	Message      string `db:"message" json:"message"`
-	EmailLabel   string `db:"email_label" json:"emailLabel"`
-	MessageLabel string `db:"message_label" json:"messageLabel"`
-	Version      int    `db:"form_version" json:"version"`
+	Status       string    `db:"status" json:"status"`
+	UpdatedAt    time.Time `db:"updated_at" json:"-"`
+	CanExpire    bool      `db:"-" json:"canExpire"`
+	ID           string    `db:"id" json:"id"`
+	Email        string    `db:"email" json:"email"`
+	Message      string    `db:"message" json:"message"`
+	EmailLabel   string    `db:"email_label" json:"emailLabel"`
+	MessageLabel string    `db:"message_label" json:"messageLabel"`
+	Version      int       `db:"form_version" json:"version"`
+}
+
+func receivedInquiries() *db.Query {
+	return db.Table("contact_inquiries").
+		Join("contact_form_revisions", "contact_form_revisions.version", "=", "contact_inquiries.form_version").
+		Select("contact_inquiries.id", "email", "message", "form_version", "email_label", "message_label", "status", "contact_inquiries.updated_at")
+}
+
+// Only status transitions change updated_at after submission.
+func trashCutoff(ctx context.Context) time.Time {
+	return date.Now(ctx).UTC().Add(-30 * 24 * time.Hour)
 }
 
 func Inbox(ctx context.Context, page int) ([]ReceivedInquiry, bool, error) {
 	const size = 20
-	rows, err := db.Table("contact_inquiries").Join("contact_form_revisions", "contact_form_revisions.version", "=", "contact_inquiries.form_version").
-		Select("contact_inquiries.id", "email", "message", "form_version", "email_label", "message_label").
+	rows, err := receivedInquiries().
 		OrderByDesc("contact_inquiries.created_at").OrderByDesc("form_version").OrderByDesc("contact_inquiries.id").
 		Offset((page - 1) * size).Limit(size + 1).Get[ReceivedInquiry](ctx)
 	if err != nil {
 		return nil, false, err
 	}
+	cutoff := trashCutoff(ctx)
+	for i := range rows {
+		rows[i].CanExpire = rows[i].Status == "in_trash" && !rows[i].UpdatedAt.After(cutoff)
+	}
 	return rows[:min(size, len(rows))], len(rows) > size, nil
+}
+
+type Review struct {
+	ID     string
+	Status string
+}
+
+func SetStatus(ctx context.Context, review Review) error {
+	count, err := db.Table("contact_inquiries").WhereEq("id", review.ID).WhereNe("status", review.Status).
+		Update(ctx, db.Values{"status": review.Status, "updated_at": date.Now(ctx).UTC()})
+	if err == nil && count == 0 {
+		return ErrConflict
+	}
+	return err
+}
+
+func Expire(ctx context.Context, id string) error {
+	count, err := db.Table("contact_inquiries").WhereEq("id", id).WhereEq("status", "in_trash").
+		WhereLe("updated_at", trashCutoff(ctx)).Delete(ctx)
+	if err == nil && count == 0 {
+		return ErrConflict
+	}
+	return err
+}
+
+type ExportRequest struct {
+	ID    string
+	Actor string
+}
+
+func Export(ctx context.Context, request ExportRequest) (ReceivedInquiry, error) {
+	row, err := receivedInquiries().WhereEq("contact_inquiries.id", request.ID).First[ReceivedInquiry](ctx)
+	if err != nil {
+		return ReceivedInquiry{}, err
+	}
+	id, err := nanoid.New()
+	if err != nil {
+		return ReceivedInquiry{}, err
+	}
+	now := date.Now(ctx).UTC()
+	err = db.Table("contact_inquiry_exports").Insert(ctx, db.Values{
+		"id": id, "inquiry_id": row.ID, "actor": request.Actor, "created_at": now, "updated_at": now,
+	})
+	return row, err
 }

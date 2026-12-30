@@ -1,3 +1,5 @@
+import type { FormEvent } from "react"
+
 import { Form, Link } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 
@@ -10,14 +12,19 @@ import {
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Heading } from "@/components/ui/heading"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { Workspace } from "@/layouts/workspace"
+import { xsrfToken } from "@/lib/autosave"
 
 interface ReceivedInquiry extends ContactRevision {
   id: string
   email: string
   message: string
+  status: keyof typeof statuses
+  canExpire: boolean
 }
 
 export function ContactInbox({
@@ -79,13 +86,16 @@ export function ContactInbox({
               render={<article {...stylex.props(styles.inquiry)} />}
             >
               <Stack>
-                <Text tone="muted">Form version {item.version}</Text>
+                <Text tone="muted">
+                  Form version {item.version} · {statuses[item.status]}
+                </Text>
                 <Text>
                   {item.emailLabel}: {item.email}
                 </Text>
                 <Text>
                   {item.messageLabel}: {item.message}
                 </Text>
+                <InquiryActions item={item} />
               </Stack>
             </Box>
           ))
@@ -107,8 +117,110 @@ export function ContactInbox({
   )
 }
 
+function prepareExport(event: FormEvent<HTMLFormElement>) {
+  const token = event.currentTarget.elements.namedItem("_token")
+
+  if (token instanceof HTMLInputElement) token.value = xsrfToken()
+}
+
+const reviewOptions = { preserveScroll: true }
+
+const statuses = {
+  new: "New",
+  assigned: "Assigned",
+  resolved: "Resolved",
+  spam: "Spam",
+  in_trash: "Trash",
+}
+
+export function InquiryActions({ item }: { item: ReceivedInquiry }) {
+  const path = `/dashboard/forms/contact/inquiries/${item.id}`
+  const confirmId = `confirm-${item.id}`
+
+  return (
+    <Stack>
+      <form
+        method="post"
+        action={`${path}/export.json`}
+        onSubmit={prepareExport}
+      >
+        <input type="hidden" name="_token" />
+        <Button type="submit" variant="outline">
+          Export inquiry as JSON
+        </Button>
+      </form>
+      <Box render={<div {...stylex.props(styles.actions)} />}>
+        {Object.entries(statuses).map(
+          ([status, label]) =>
+            status !== item.status &&
+            (item.status !== "in_trash" || status === "new") && (
+              <Form
+                key={status}
+                method="post"
+                action={`${path}/status`}
+                options={reviewOptions}
+              >
+                {({ processing }) => (
+                  <>
+                    <input type="hidden" name="status" value={status} />
+                    <Button
+                      variant="outline"
+                      type="submit"
+                      disabled={processing}
+                    >
+                      {item.status === "in_trash"
+                        ? "Restore"
+                        : `Move to ${label}`}
+                    </Button>
+                  </>
+                )}
+              </Form>
+            ),
+        )}
+      </Box>
+      {item.status === "in_trash" && !item.canExpire && (
+        <Text tone="muted">
+          Permanent deletion becomes available after 30 days in trash.
+        </Text>
+      )}
+      {item.canExpire && (
+        <Form method="post" action={`${path}/expiry`}>
+          {({ processing, errors }) => (
+            <Stack>
+              <Label htmlFor={confirmId}>
+                Type delete to permanently remove this inquiry. This cannot be
+                undone.
+              </Label>
+              <Input
+                id={confirmId}
+                name="confirm"
+                required
+                pattern="delete"
+                autoComplete="off"
+                aria-invalid={Boolean(errors.confirm)}
+                aria-describedby={
+                  errors.confirm ? `${confirmId}-error` : undefined
+                }
+              />
+              {errors.confirm && (
+                <Text role="alert" id={`${confirmId}-error`}>
+                  {errors.confirm}
+                </Text>
+              )}
+              <Button type="submit" variant="destructive" disabled={processing}>
+                Delete permanently
+              </Button>
+            </Stack>
+          )}
+        </Form>
+      )}
+    </Stack>
+  )
+}
+
 export { ContactInbox as default }
 
 const styles = stylex.create({
+  actions: { display: "flex", flexWrap: "wrap", gap: 8 },
   inquiry: { overflowWrap: "anywhere", whiteSpace: "pre-wrap" },
 })

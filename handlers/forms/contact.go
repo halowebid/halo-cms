@@ -8,7 +8,9 @@ import (
 
 	"github.com/halowebid/halo-cms/actions/forms"
 	"github.com/halowebid/halo-cms/actions/site"
+	"github.com/halowebid/halo-cms/handlers/accounts"
 	"go.laravel.com/config"
+	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -138,4 +140,52 @@ func Inbox(r *web.Request) *web.Response {
 	}
 	inertia.EncryptHistory(r)
 	return inertia.Render("forms/contact", inertia.Props{"revision": revision, "inquiries": rows, "page": page, "hasMore": more})
+}
+
+type reviewInput struct {
+	Status string `json:"status"`
+}
+
+func (f *reviewInput) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Status, rule.Required, rule.In("new", "assigned", "resolved", "spam", "in_trash")))
+}
+
+func UpdateStatus(r *web.Request) *web.Response {
+	input, err := r.Validate[reviewInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := forms.SetStatus(r, forms.Review{ID: r.PathValue("inquiry"), Status: input.Status}); err != nil {
+		return failure(err)
+	}
+	return web.Redirect("/dashboard/forms/contact").WithStatus(http.StatusSeeOther)
+}
+
+type expiryInput struct {
+	Confirm string `json:"confirm"`
+}
+
+func (f *expiryInput) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Confirm, rule.Required, rule.In("delete")))
+}
+
+func Expire(r *web.Request) *web.Response {
+	if _, err := r.Validate[expiryInput](); err != nil {
+		return web.Fail(err)
+	}
+	if err := forms.Expire(r, r.PathValue("inquiry")); err != nil {
+		return failure(err)
+	}
+	return web.Redirect("/dashboard/forms/contact").WithStatus(http.StatusSeeOther)
+}
+
+func Export(r *web.Request) *web.Response {
+	row, err := forms.Export(r, forms.ExportRequest{ID: r.PathValue("inquiry"), Actor: accounts.Actor(r)})
+	if db.IsNotFound(err) {
+		return web.Abort(http.StatusNotFound)
+	}
+	if err != nil {
+		return failure(err)
+	}
+	return web.JSON(row).WithHeader("Content-Disposition", `attachment; filename="contact-inquiry.json"`)
 }
