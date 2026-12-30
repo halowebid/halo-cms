@@ -96,6 +96,9 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	}
 	auth.Post(path+"/run", approved).AssertRedirect(path)
 
+	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).
+		AssertSee(`"key":"legacy_redirects"`).AssertSee(`"legacyRedirectsCreated":0`)
+	auth.Post(path+"/redirects", url.Values{}).AssertRedirect(path)
 	rec1, err := wpactions.ReconcileSite(client.Context(), siteID)
 	if err != nil {
 		t.Fatalf("reconcile v1: %v", err)
@@ -162,6 +165,12 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 		AssertOK().
 		AssertSee(`"readyForCutover":true`)
 
+	rule := redirects[0]
+	auth.Patch("/dashboard/redirects/"+rule.ID, url.Values{"enabled": {"false"}}).AssertValid()
+	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).AssertSee(`"legacyRedirectsCreated":2`)
+	auth.Patch("/dashboard/redirects/"+rule.ID, url.Values{"enabled": {"true"}}).AssertValid()
+	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":true`)
+
 	// An incomplete export must not remove a previously imported document.
 	partial := strings.Replace(v2, `"id": 103`, `"id": 104`, 1)
 	partial = strings.Replace(partial, `"type": "post", "status": "publish", "slug": "third-post"`, `"type": "attachment", "status": "inherit", "slug": "third-post"`, 1)
@@ -190,4 +199,9 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 
 	auth.Post(path+"/sync", url.Values{"sourceText": {v2}}).AssertRedirect(path)
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":true`)
+
+	auth.Delete("/dashboard/redirects/" + rule.ID).AssertValid()
+	auth.Post("/dashboard/redirects", url.Values{"sourcePath": {rule.SourcePath}, "targetUrl": {"/unrelated"}, "statusCode": {"301"}}).AssertValid()
+	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).AssertSee(`"legacyRedirectsCreated":2`)
+
 }

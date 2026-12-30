@@ -56,7 +56,7 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 	if err != nil {
 		return ReconciliationReport{}, err
 	}
-	row, snap, records, preview := plan.site, plan.snapshot, plan.existing, plan.preview
+	row, records, preview := plan.site, plan.existing, plan.preview
 	docIDs := map[string]bool{}
 	for _, r := range records {
 		if r.DocumentID != "" {
@@ -98,17 +98,20 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 		}
 	}
 
-	redirects, _ := siteactions.ListRedirects(ctx)
-	redirectSet := map[string]bool{}
-	for _, redir := range redirects {
-		if redir.Enabled {
-			redirectSet[redir.SourcePath] = true
+	redirects, err := siteactions.ListRedirects(ctx)
+	if err != nil {
+		return ReconciliationReport{}, err
+	}
+	active := map[string]string{}
+	for _, redirect := range redirects {
+		if redirect.Enabled && redirect.StatusCode == http.StatusMovedPermanently {
+			active[redirect.SourcePath] = redirect.TargetURL
 		}
 	}
+	expected := plan.legacyRedirects()
 	legacyMatched := 0
-	for _, post := range snap.Posts {
-		legacy := legacyPathFor(snap.PermalinkStructure, post)
-		if legacy != "" && redirectSet[legacy] {
+	for _, redirect := range expected {
+		if active[redirect.SourcePath] == redirect.TargetURL {
 			legacyMatched++
 		}
 	}
@@ -119,6 +122,12 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 		coverage = noMatchingRecords
 	}
 	checks := []CutoverCheck{
+		{
+			Key:    "legacy_redirects",
+			Label:  "Legacy URLs have the expected permanent redirects",
+			Passed: legacyMatched == len(expected),
+			Detail: fmt.Sprintf("%d of %d expected redirects are active and point to the mapped path.", legacyMatched, len(expected)),
+		},
 		{
 			Key:    "source_coverage",
 			Label:  "All mapped source records imported",
@@ -237,47 +246,54 @@ func SyncSnapshot(ctx context.Context, siteID string, rawSource []byte) (Migrati
 	return inv, nil
 }
 
+func (plan migrationPlan) legacyRedirects() []siteactions.CreateRedirectInput {
+	var redirects []siteactions.CreateRedirectInput
+	for _, rule := range plan.mapping.Types {
+		target := plan.targets[rule.TargetTypeID]
+		if target.Key == "" || (len(rule.IncludeStatuses) > 0 && !slices.Contains(rule.IncludeStatuses, "publish")) {
+			continue
+		}
+		for _, post := range plan.snapshot.Posts {
+			if post.Type != rule.SourcePostType || post.Status != "publish" {
+				continue
+			}
+			source := legacyPathFor(plan.snapshot.PermalinkStructure, post)
+			destination := "/content/" + target.Key + "/" + strings.Trim(post.Slug, "/")
+			if source == "" || source == destination {
+				continue
+			}
+			redirects = append(redirects, siteactions.CreateRedirectInput{
+				SourcePath: source, TargetURL: destination, StatusCode: http.StatusMovedPermanently,
+				Notes: fmt.Sprintf("WordPress migration (%s #%s)", plan.site.Name, post.ID),
+			})
+		}
+	}
+	return redirects
+}
+
 func GenerateLegacyRedirects(ctx context.Context, siteID string) (int, error) {
-	row, err := loadSiteRow(ctx, siteID)
+	plan, err := loadPlan(ctx, siteID)
 	if err != nil {
 		return 0, err
 	}
-	var snap NormalizedSnapshot
-	_ = json.Unmarshal([]byte(row.SnapshotJSON), &snap)
-	var mapping MigrationMapping
-	_ = json.Unmarshal([]byte(row.MappingJSON), &mapping)
-
-	targets, err := loadActiveTypesByID(ctx)
+	redirects, err := siteactions.ListRedirects(ctx)
 	if err != nil {
 		return 0, err
 	}
-	targetKeyBySource := map[string]string{}
-	for _, rule := range mapping.Types {
-		if target, ok := targets[rule.TargetTypeID]; ok && target.Key != "" {
-			targetKeyBySource[rule.SourcePostType] = target.Key
-		}
+	existing := make(map[string]bool, len(redirects))
+	for _, redirect := range redirects {
+		existing[redirect.SourcePath] = true
 	}
-
 	created := 0
-	for _, post := range snap.Posts {
-		targetTypeKey, ok := targetKeyBySource[post.Type]
-		if !ok || strings.TrimSpace(post.Slug) == "" {
+	for _, redirect := range plan.legacyRedirects() {
+		if existing[redirect.SourcePath] {
 			continue
 		}
-		sourcePath := legacyPathFor(snap.PermalinkStructure, post)
-		targetPath := "/content/" + targetTypeKey + "/" + strings.Trim(post.Slug, "/")
-		if sourcePath == "" || sourcePath == targetPath {
-			continue
+		if _, err := siteactions.CreateRedirect(ctx, redirect); err != nil {
+			return created, err
 		}
-		_, err := siteactions.CreateRedirect(ctx, siteactions.CreateRedirectInput{
-			SourcePath: sourcePath,
-			TargetURL:  targetPath,
-			StatusCode: http.StatusMovedPermanently,
-			Notes:      fmt.Sprintf("WordPress migration (%s #%s)", row.Name, post.ID),
-		})
-		if err == nil {
-			created++
-		}
+		existing[redirect.SourcePath] = true
+		created++
 	}
 	return created, nil
 }
