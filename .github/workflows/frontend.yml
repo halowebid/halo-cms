@@ -34,6 +34,9 @@ jobs:
       - name: Check React source
         run: vp run react:check
 
+      - name: Test Git hooks
+        run: pnpm exec bash scripts/git-hooks.test.sh
+
       - name: Test entrypoint
         run: bash tests/docker-entrypoint.sh
 

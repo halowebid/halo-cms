@@ -13,8 +13,6 @@ jobs:
         run: |
           files=$(git ls-files -z '*.go' | xargs -0 -r gofmt -l)
           if [[ -n $files ]]; then printf '%s\n' "$files"; exit 1; fi
-      - name: Test Git hooks
-        run: bash scripts/git-hooks.test.sh
       - name: Vet
         run: go vet -mod=readonly ./...
       - name: Build
