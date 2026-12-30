@@ -103,7 +103,7 @@ func TestContactNotificationsDisabled(t *testing.T) {
 
 func createContactFixture(t *testing.T, client *laraveltest.Client) {
 	t.Helper()
-	if _, err := forms.Publish(client.Context(), forms.Revision{EmailLabel: "Email", MessageLabel: "Message"}); err != nil {
+	if _, err := forms.Publish(client.Context(), forms.Publication{EmailLabel: "Email", MessageLabel: "Message"}); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -16,10 +16,14 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
+import { Textarea } from "@/components/ui/textarea"
 import { Workspace } from "@/layouts/workspace"
 import { xsrfToken } from "@/lib/autosave"
 
-interface ReceivedInquiry extends ContactRevision {
+interface ReceivedInquiry extends Pick<
+  ContactRevision,
+  "version" | "emailLabel" | "messageLabel"
+> {
   id: string
   email: string
   message: string
@@ -72,6 +76,37 @@ export function ContactInbox({
                 required
                 error={errors.messageLabel}
               />
+              {revision.emailWhenMessage && (
+                <Text>
+                  Show the email field only when the answer is “
+                  {revision.emailWhenMessage}”.
+                </Text>
+              )}
+              <Label htmlFor="wordpressPreview">
+                Reviewed WordPress form preview (optional)
+              </Label>
+              <Text id="preview-help" tone="muted">
+                Paste one object from form_previews to replace the field rules.
+                Leave blank to keep them. Review delivery settings separately.
+                No recipients are imported.
+              </Text>
+              <Textarea
+                id="wordpressPreview"
+                name="wordpressPreview"
+                rows={4}
+                maxLength={8192}
+                aria-invalid={Boolean(errors.wordpressPreview)}
+                aria-describedby={
+                  errors.wordpressPreview
+                    ? "preview-help preview-error"
+                    : "preview-help"
+                }
+              />
+              {errors.wordpressPreview && (
+                <Text role="alert" id="preview-error">
+                  {errors.wordpressPreview}
+                </Text>
+              )}
               <Button type="submit" disabled={processing}>
                 Publish contact form
               </Button>

@@ -3,6 +3,7 @@ package forms
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	nanoid "github.com/matoous/go-nanoid/v2"
@@ -13,14 +14,17 @@ import (
 var ErrConflict = errors.New("contact form version or submission conflict")
 
 type Revision struct {
-	Version      int    `db:"version" json:"version"`
-	EmailLabel   string `db:"email_label" json:"emailLabel"`
-	MessageLabel string `db:"message_label" json:"messageLabel"`
+	EmailOptional    bool   `db:"email_optional" json:"emailOptional"`
+	MessageOptional  bool   `db:"message_optional" json:"messageOptional"`
+	EmailWhenMessage string `db:"email_when_message" json:"emailWhenMessage"`
+	Version          int    `db:"version" json:"version"`
+	EmailLabel       string `db:"email_label" json:"emailLabel"`
+	MessageLabel     string `db:"message_label" json:"messageLabel"`
 }
 
 func Current(ctx context.Context) (Revision, error) {
 	row, err := db.Table("contact_form_revisions").
-		Select("version", "email_label", "message_label").
+		Select("version", "email_label", "message_label", "email_optional", "message_optional", "email_when_message").
 		OrderByDesc("version").First[Revision](ctx)
 	if db.IsNotFound(err) {
 		return Revision{}, nil
@@ -28,7 +32,13 @@ func Current(ctx context.Context) (Revision, error) {
 	return row, err
 }
 
-func Publish(ctx context.Context, labels Revision) (Revision, error) {
+type Publication struct {
+	EmailLabel       string `json:"emailLabel"`
+	MessageLabel     string `json:"messageLabel"`
+	WordPressPreview string `json:"wordpressPreview"`
+}
+
+func Publish(ctx context.Context, input Publication) (Revision, error) {
 	current, err := Current(ctx)
 	if err != nil {
 		return Revision{}, err
@@ -37,15 +47,27 @@ func Publish(ctx context.Context, labels Revision) (Revision, error) {
 	if err != nil {
 		return Revision{}, err
 	}
-	labels.Version = current.Version + 1
+	labels := Revision{Version: current.Version + 1, EmailLabel: input.EmailLabel, MessageLabel: input.MessageLabel}
+	if input.WordPressPreview != "" {
+		if err := labels.applyPreview(input.WordPressPreview); err != nil {
+			return Revision{}, err
+		}
+	} else {
+		labels.EmailOptional = current.EmailOptional
+		labels.MessageOptional = current.MessageOptional
+		labels.EmailWhenMessage = current.EmailWhenMessage
+	}
 	now := date.Now(ctx).UTC()
 	err = db.Table("contact_form_revisions").Insert(ctx, db.Values{
-		"id":            id,
-		"version":       labels.Version,
-		"email_label":   labels.EmailLabel,
-		"message_label": labels.MessageLabel,
-		"created_at":    now,
-		"updated_at":    now,
+		"id":                 id,
+		"version":            labels.Version,
+		"email_optional":     labels.EmailOptional,
+		"message_optional":   labels.MessageOptional,
+		"email_when_message": labels.EmailWhenMessage,
+		"email_label":        labels.EmailLabel,
+		"message_label":      labels.MessageLabel,
+		"created_at":         now,
+		"updated_at":         now,
 	})
 	if err != nil && db.IsUniqueViolation(err) {
 		return Revision{}, ErrConflict
@@ -53,11 +75,14 @@ func Publish(ctx context.Context, labels Revision) (Revision, error) {
 	return labels, err
 }
 
+var ErrInvalidAnswers = errors.New("invalid contact answers")
+
 type Inquiry struct {
-	Version int    `json:"version"`
-	Key     string `json:"key"`
-	Email   string `json:"email" db:"email"`
-	Message string `json:"message" db:"message"`
+	EmailProvided bool   `json:"-" db:"-"`
+	Version       int    `json:"version"`
+	Key           string `json:"key"`
+	Email         string `json:"email" db:"email"`
+	Message       string `json:"message" db:"message"`
 }
 
 func Submit(ctx context.Context, input Inquiry) error {
@@ -67,6 +92,16 @@ func Submit(ctx context.Context, input Inquiry) error {
 	}
 	if current.Version == 0 || input.Version != current.Version {
 		return ErrConflict
+	}
+	visible := current.EmailWhenMessage == "" || input.Message == current.EmailWhenMessage
+	if !current.MessageOptional && strings.TrimSpace(input.Message) == "" {
+		return ErrInvalidAnswers
+	}
+	if !visible && (input.EmailProvided || input.Email != "") {
+		return ErrInvalidAnswers
+	}
+	if visible && !current.EmailOptional && input.Email == "" {
+		return ErrInvalidAnswers
 	}
 	id, err := nanoid.New()
 	if err != nil {

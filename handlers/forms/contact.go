@@ -17,10 +17,11 @@ import (
 	"go.laravel.com/web"
 )
 
-type labels forms.Revision
+type labels forms.Publication
 
 func (f *labels) Rules() validation.Rules {
 	return validation.For(f,
+		rule.Field(&f.WordPressPreview, rule.Max(8192)),
 		rule.Field(&f.EmailLabel, rule.Required, rule.Max(100)),
 		rule.Field(&f.MessageLabel, rule.Required, rule.Max(100)),
 	)
@@ -42,7 +43,10 @@ func Publish(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	revision, err := forms.Publish(r, forms.Revision(f))
+	revision, err := forms.Publish(r, forms.Publication(f))
+	if errors.Is(err, forms.ErrUnsupportedForm) {
+		return web.Invalid("wordpressPreview", err.Error())
+	}
 	if err != nil {
 		return failure(err)
 	}
@@ -58,8 +62,8 @@ func (f *inquiry) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Version, rule.Required, rule.Min(1)),
 		rule.Field(&f.Key, rule.Required, rule.Regex(`^[a-f0-9]{32}$`)),
-		rule.Field(&f.Email, rule.Required, rule.Email, rule.Max(254)),
-		rule.Field(&f.Message, rule.Required, rule.Max(4000)),
+		rule.Field(&f.Email, rule.When(f.Email != "", rule.Email), rule.Max(254)),
+		rule.Field(&f.Message, rule.Max(4000)),
 	)
 }
 
@@ -78,10 +82,14 @@ func submit(r *web.Request) *web.Response {
 		}
 	}
 	f, err := r.Validate[inquiry]()
-	if err != nil || strings.TrimSpace(f.Message) == "" {
+	if err != nil {
 		return web.Abort(http.StatusUnprocessableEntity)
 	}
+	_, f.EmailProvided = fields["email"]
 	if err := forms.Submit(r, forms.Inquiry(f)); err != nil {
+		if errors.Is(err, forms.ErrInvalidAnswers) {
+			return web.Abort(http.StatusUnprocessableEntity)
+		}
 		return failure(err)
 	}
 	return web.NoContent()

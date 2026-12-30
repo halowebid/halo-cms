@@ -468,6 +468,9 @@ export interface EditorialComment {
 }
 
 export interface ContactRevision {
+  emailOptional: boolean
+  messageOptional: boolean
+  emailWhenMessage: string
   version: number
   emailLabel: string
   messageLabel: string

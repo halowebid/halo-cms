@@ -1,5 +1,5 @@
 import { customAlphabet } from "nanoid"
-import { useRef, useState, type FormEvent } from "react"
+import { useRef, useState, type ChangeEvent, type FormEvent } from "react"
 
 import type { ContactRevision, SiteMenu } from "@/types/content"
 
@@ -45,6 +45,16 @@ export function ContactPage({
 }
 
 export function ContactForm({ revision }: { revision: ContactRevision }) {
+  const [answer, setAnswer] = useState("")
+
+  const showEmail =
+    !revision.emailWhenMessage || answer === revision.emailWhenMessage
+
+  const changeAnswer = useEventCallback(
+    (event: ChangeEvent<HTMLInputElement>) =>
+      setAnswer(event.currentTarget.value),
+  )
+
   const key = useRef("")
   const [status, setStatus] = useState("")
   const [sending, setSending] = useState(false)
@@ -68,6 +78,7 @@ export function ContactForm({ revision }: { revision: ContactRevision }) {
 
     if (result === 204) {
       form.reset()
+      setAnswer("")
       key.current = ""
       setStatus("Your message was received.")
     } else if (result === 409) {
@@ -75,7 +86,7 @@ export function ContactForm({ revision }: { revision: ContactRevision }) {
         "This form or message changed. Copy your message and reload before sending again.",
       )
     } else if (result === 422) {
-      setStatus("Check your email and enter a message.")
+      setStatus("Check the required fields and try again.")
     } else {
       setStatus("Receipt not confirmed. Retry without changing your message.")
     }
@@ -87,25 +98,55 @@ export function ContactForm({ revision }: { revision: ContactRevision }) {
   return (
     <form method="post" action="/forms/contact/inquiries" onSubmit={submit}>
       <Stack>
-        <Label htmlFor="email">{revision.emailLabel}</Label>
-        <Input
-          id="email"
-          type="email"
-          name="email"
-          autoComplete="email"
-          maxLength={254}
-          required
-          readOnly={sending}
-        />
-        <Label htmlFor="message">{revision.messageLabel}</Label>
-        <Textarea
-          id="message"
-          name="message"
-          rows={6}
-          maxLength={4000}
-          required
-          readOnly={sending}
-        />
+        {revision.emailWhenMessage && (
+          <>
+            <Label htmlFor="answer">{revision.messageLabel}</Label>
+            <Input
+              id="answer"
+              name="message"
+              value={answer}
+              onChange={changeAnswer}
+              required
+              maxLength={4000}
+              readOnly={sending}
+            />
+          </>
+        )}
+        {showEmail && (
+          <>
+            {" "}
+            <Label htmlFor="email">
+              {revision.emailLabel}
+              {revision.emailOptional ? " (optional)" : ""}
+            </Label>
+            <Input
+              id="email"
+              type="email"
+              name="email"
+              autoComplete="email"
+              maxLength={254}
+              required={!revision.emailOptional}
+              readOnly={sending}
+            />
+          </>
+        )}
+        {!revision.emailWhenMessage && (
+          <>
+            {" "}
+            <Label htmlFor="message">
+              {revision.messageLabel}
+              {revision.messageOptional ? " (optional)" : ""}
+            </Label>
+            <Textarea
+              id="message"
+              name="message"
+              rows={6}
+              maxLength={4000}
+              required={!revision.messageOptional}
+              readOnly={sending}
+            />
+          </>
+        )}
         <Button type="submit" disabled={sending}>
           Send message
         </Button>
@@ -128,7 +169,7 @@ async function sendInquiry(values: FormData, version: number, key: string) {
       body: JSON.stringify({
         version,
         key,
-        email: values.get("email"),
+        email: values.get("email") ?? undefined,
         message: values.get("message"),
       }),
     })
