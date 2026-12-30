@@ -211,8 +211,17 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	testCutoverReviewers(t, client, auth, path, original)
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(original)
 	changedSettings := strings.Replace(v2, `"timezone": "UTC"`, `"timezone": "Asia/Tokyo"`, 1)
+	changedSettings = strings.Replace(changedSettings, `"id": 101`, `"id": 101,"terms":{"category":["garden"]},"meta":{"caption":"new"}`, 1)
 	auth.Post(path+"/sync", url.Values{"sourceText": {changedSettings}}).AssertValid().AssertRedirect(path)
 	auth.Get(path + "/reconciliation.json").AssertSee(`"reviewApproved":false`)
+	changedDetail, err := wpactions.GetSiteDetail(client.Context(), siteID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delta := changedDetail.Inventory.Delta
+	if delta == nil || len(delta.TermsChanged) != 1 || delta.TermsChanged[0].ID != "101" || len(delta.MetadataChanged) != 1 || delta.MetadataChanged[0].ID != "101" || len(delta.SettingsChanged) != 1 || delta.SettingsChanged[0] != "timezone" {
+		t.Fatalf("unexpected saved final delta: %+v", delta)
+	}
 	if reviewID() == original {
 		t.Fatal("settings change reused reconciliation review")
 	}

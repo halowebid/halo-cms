@@ -132,20 +132,21 @@ type rawSnapshotFile struct {
 			} `json:"members"`
 		} `json:"translation_groups"`
 		Posts []struct {
-			ID            any            `json:"id"`
-			Type          string         `json:"type"`
-			Status        string         `json:"status"`
-			Locale        *string        `json:"locale"`
-			Slug          string         `json:"slug"`
-			Title         string         `json:"title"`
-			Content       string         `json:"content"`
-			Excerpt       string         `json:"excerpt"`
-			Author        string         `json:"author"`
-			PublishedAt   string         `json:"published_at"`
-			AttachmentURL string         `json:"attachment_url"`
-			TranslationOf any            `json:"translation_of"`
-			Blocks        []string       `json:"blocks"`
-			Meta          map[string]any `json:"meta"`
+			ID            any                 `json:"id"`
+			Type          string              `json:"type"`
+			Status        string              `json:"status"`
+			Locale        *string             `json:"locale"`
+			Slug          string              `json:"slug"`
+			Title         string              `json:"title"`
+			Content       string              `json:"content"`
+			Excerpt       string              `json:"excerpt"`
+			Author        string              `json:"author"`
+			PublishedAt   string              `json:"published_at"`
+			AttachmentURL string              `json:"attachment_url"`
+			TranslationOf any                 `json:"translation_of"`
+			Blocks        []string            `json:"blocks"`
+			Meta          map[string]any      `json:"meta"`
+			Terms         map[string][]string `json:"terms"`
 		} `json:"posts"`
 	} `json:"sites"`
 }
@@ -234,6 +235,7 @@ func parseJSONSnapshot(data []byte) (NormalizedSnapshot, error) {
 			TranslationOf: stringifyID(p.TranslationOf),
 			Blocks:        blocks,
 			Meta:          decodeMetaMap(p.Meta),
+			Terms:         p.Terms,
 		})
 	}
 	if _, err := InventoryMedia(snap, snap.MediaManifest); err != nil {
