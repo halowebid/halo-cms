@@ -363,6 +363,18 @@ func batchSite(t *testing.T, auth *laraveltest.Client, posts []string) string {
 	return sites[0].ID
 }
 
+func pausedBatch(t *testing.T, auth *laraveltest.Client, path string) url.Values {
+	t.Helper()
+	var id string
+	auth.Get(path).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("detail.lastReport", func(report wpmigrations.MigrationReport) bool {
+			id = report.PlanID
+			return report.Mode == "paused" && report.ErrorCount == 0 && id != ""
+		}).Etc()
+	})
+	return url.Values{"planId": {id}, "operation": {"batch"}}
+}
+
 func TestWordPressBatchCircularRelations(t *testing.T) {
 	t.Run("resume", func(t *testing.T) { importCircularRelations(t, false) })
 	t.Run("cancel and preview", func(t *testing.T) { importCircularRelations(t, true) })
@@ -380,23 +392,12 @@ func importCircularRelations(t *testing.T, cancelRemaining bool) {
 		posts[i] = strings.TrimSuffix(posts[i], "}") + fmt.Sprintf(`,"meta":{"related":[%d]}}`, 26-i)
 	}
 	path := "/dashboard/migrations/wordpress/" + batchSite(t, auth, posts)
-	paused := func() url.Values {
-		t.Helper()
-		var id string
-		auth.Get(path).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
-			props.Where("detail.lastReport", func(report wpmigrations.MigrationReport) bool {
-				id = report.PlanID
-				return report.Mode == "paused" && report.ErrorCount == 0 && id != ""
-			}).Etc()
-		})
-		return url.Values{"planId": {id}, "operation": {"batch"}}
-	}
 	first := previewApproval(t, auth, path)
 	first.Set("operation", "batch")
 	auth.Post(path+"/run", first).AssertValid().AssertRedirect(path)
 	auth.AssertDatabaseCount("documents", 25)
 	auth.AssertDatabaseCount("revision_references", 0)
-	second := paused()
+	second := pausedBatch(t, auth, path)
 	interruptReportWrite(t, auth, path, second)
 	auth.AssertDatabaseCount("content_revisions", 25)
 	auth.AssertDatabaseCount("revision_references", 0)
@@ -405,7 +406,7 @@ func importCircularRelations(t *testing.T, cancelRemaining bool) {
 	auth.AssertDatabaseCount("revision_references", 25)
 	auth.Get(path).AssertProp("detail.lastReport.records.25.pendingRelations", true)
 	if cancelRemaining {
-		cancel := paused()
+		cancel := pausedBatch(t, auth, path)
 		cancel.Set("operation", "cancel")
 		auth.Post(path+"/run", cancel).AssertValid().AssertRedirect(path)
 		fresh := previewApproval(t, auth, path)
@@ -413,7 +414,7 @@ func importCircularRelations(t *testing.T, cancelRemaining bool) {
 		fresh.Set("operation", "batch")
 		auth.Post(path+"/run", fresh).AssertValid().AssertRedirect(path)
 	}
-	auth.Post(path+"/run", paused()).AssertValid().AssertRedirect(path)
+	auth.Post(path+"/run", pausedBatch(t, auth, path)).AssertValid().AssertRedirect(path)
 	auth.Get(path).AssertProp("detail.lastReport.mode", "execute").AssertProp("detail.lastReport.errorCount", 0)
 	type imported struct {
 		DocumentID string `db:"document_id"`
@@ -598,8 +599,8 @@ func TestWordPressBatchRecovery(t *testing.T) {
 	auth.Get(path).AssertProp("detail.lastReport.createdCount", 1).AssertProp("detail.lastReport.skippedCount", 50)
 }
 
-func TestWordPressStagedImageRecovery(t *testing.T) {
-	auth, pt := migrationArticleType(t)
+func stagedGardenImage(t *testing.T, auth *laraveltest.Client) (models.MediaAsset, []byte, string) {
+	t.Helper()
 	png := tinyPNG(t, 4, 3, color.RGBA{R: 27, G: 45, B: 150, A: 255})
 	auth.Upload("/dashboard/media/assets", url.Values{"name": {"Garden"}, "altText": {"Garden gate"}}, webtest.File{Field: "file", Name: "garden.png", Content: png}).AssertValid().AssertOK()
 	var asset models.MediaAsset
@@ -610,6 +611,61 @@ func TestWordPressStagedImageRecovery(t *testing.T) {
  {"id":421,"type":"post","title":"Garden","slug":"garden","status":"publish","content":"<!-- wp:image --><figure><img src='https://fixture.invalid/garden.png' alt='Garden gate'></figure><!-- /wp:image -->"},
  {"id":94,"type":"attachment","attachment_url":"https://fixture.invalid/garden.png"}]}],
  "media_manifest":{"attachments":[{"id":94,"present":true,"assetId":"%s","sha256":"%x"}]}}`, asset.ID, sha256.Sum256(png))
+	return asset, png, source
+}
+
+func TestWordPressBatchMediaRecovery(t *testing.T) {
+	auth, _ := migrationArticleType(t)
+	asset, png, source := stagedGardenImage(t, auth)
+	posts := batchArticles(25)
+	posts[0] = strings.Replace(posts[0], "<p>Body</p>", "<!-- wp:image --><figure><img src='https://fixture.invalid/garden.png' alt='Garden gate'></figure><!-- /wp:image -->", 1)
+	source = strings.Replace(source, `"posts":[`, `"posts":[`+strings.Join(posts, ",")+",", 1)
+	const base = "/dashboard/migrations/wordpress"
+	auth.Post(base, url.Values{"name": {"Batch images"}, "sourceText": {source}}).AssertValid()
+	sites, err := wpmigrations.ListSites(auth.Context())
+	if err != nil || len(sites) != 1 {
+		t.Fatalf("missing site: %v", err)
+	}
+	path := base + "/" + sites[0].ID
+	first := previewApproval(t, auth, path)
+	first.Set("operation", "batch")
+	auth.Post(path+"/run", first).AssertValid().AssertRedirect(path)
+	second := pausedBatch(t, auth, path)
+	stored, err := mediaactions.GetAsset(auth.Context(), asset.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk := storage.From(auth.Context())
+	if err := disk.Delete(auth.Context(), stored.StoragePath); err != nil {
+		t.Fatal(err)
+	}
+	auth.Post(path+"/run", second).AssertInvalid("form")
+	if err := disk.Put(auth.Context(), stored.StoragePath, tinyPNG(t, 4, 3, color.RGBA{A: 255})); err != nil {
+		t.Fatal(err)
+	}
+	auth.Post(path+"/run", second).AssertInvalid("form")
+	auth.AssertDatabaseCount("content_revisions", 25)
+	auth.AssertDatabaseCount("revision_media_references", 1)
+	if err := disk.Put(auth.Context(), stored.StoragePath, png); err != nil {
+		t.Fatal(err)
+	}
+	interruptReportWrite(t, auth, path, second)
+	auth.AssertDatabaseCount("revision_media_references", 1)
+	auth.Post(path+"/run", second).AssertValid().AssertRedirect(path)
+	auth.Post(path+"/run", second).AssertInvalid("form")
+	auth.Post(path+"/run", previewApproval(t, auth, path)).AssertValid().AssertRedirect(path)
+	auth.Get(path).AssertProp("detail.lastReport.skippedCount", 26)
+	auth.AssertDatabaseCount("media_assets", 1)
+	auth.AssertDatabaseCount("content_revisions", 26)
+	auth.AssertDatabaseCount("revision_media_references", 2)
+	if err := mediaactions.VerifyForPublication(auth.Context(), asset.ID, stored.SHA256); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWordPressStagedImageRecovery(t *testing.T) {
+	auth, pt := migrationArticleType(t)
+	asset, png, source := stagedGardenImage(t, auth)
 	base := "/dashboard/migrations/wordpress"
 	auth.Post(base, url.Values{"name": {"Garden images"}, "sourceText": {source}}).AssertValid().AssertOK()
 	sites, err := wpmigrations.ListSites(auth.Context())
