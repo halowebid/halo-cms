@@ -227,6 +227,34 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	auth.Post(path+"/sync", url.Values{"sourceText": {v2}}).AssertRedirect(path)
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":true`)
 
+	// The second site reuses WordPress IDs but has independent URLs and approval.
+	second := strings.NewReplacer("wp-prod", "wp-secondary", "first-post", "secondary-first", "second-post", "secondary-second").Replace(v1)
+	auth.Post("/dashboard/migrations/wordpress", url.Values{
+		"name": {"Secondary Site"}, "sourceText": {second},
+	}).AssertValid()
+	sites, err = wpactions.ListSites(client.Context())
+	if err != nil || len(sites) != 2 {
+		t.Fatalf("expected two independent sites: %v", err)
+	}
+	for _, site := range sites {
+		if site.ID == siteID {
+			continue
+		}
+		secondary := "/dashboard/migrations/wordpress/" + site.ID
+		approval := previewApproval(t, auth, secondary)
+		auth.Post(secondary+"/run", approved).AssertInvalid("form")
+		client.AssertDatabaseCount("documents", 3)
+		auth.Post(secondary+"/run", approval).AssertRedirect(secondary)
+		client.AssertDatabaseCount("documents", 5)
+		client.AssertDatabaseCount("wp_migration_records", 5)
+		auth.Get(secondary + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).
+			AssertSee(`"existingDocumentCount":2`).AssertSee(`"publishedDocumentCount":0`)
+	}
+	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":true`).
+		AssertSee(`"existingDocumentCount":3`).AssertSee(`"publishedDocumentCount":3`)
+	client.Get("/content/post/first-post").AssertOK().AssertProp("document.title", "First Post v2 Updated")
+	client.Get("/content/post/secondary-first").AssertStatus(http.StatusNotFound)
+
 	auth.Delete("/dashboard/redirects/" + rule.ID).AssertValid()
 	auth.Post("/dashboard/redirects", url.Values{"sourcePath": {rule.SourcePath}, "targetUrl": {"/unrelated"}, "statusCode": {"301"}}).AssertValid()
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).AssertSee(`"legacyRedirectsCreated":2`)
