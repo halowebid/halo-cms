@@ -11,6 +11,7 @@ import (
 	"github.com/halowebid/halo-cms/actions/entries"
 	"github.com/halowebid/halo-cms/actions/integrations"
 	"github.com/halowebid/halo-cms/actions/posttypes"
+	relactions "github.com/halowebid/halo-cms/actions/releases"
 	"github.com/halowebid/halo-cms/handlers/accounts"
 	"github.com/halowebid/halo-cms/models"
 	"github.com/halowebid/halo-cms/rules"
@@ -106,8 +107,12 @@ func Index(r *web.Request) *web.Response {
 			if err != nil {
 				return failure(err)
 			}
+			edProps, err := loadEditorialProps(r, scope, id, entry.ID, entry.Locale)
+			if err != nil {
+				return failure(err)
+			}
 			allowPreview(r, entry.DraftID)
-			return inertia.Render("entries/edit", inertia.Props{
+			props := inertia.Props{
 				"postType":          visibleType,
 				"entry":             entry,
 				"relationOptions":   relOptions,
@@ -115,7 +120,11 @@ func Index(r *web.Request) *web.Response {
 				"inverseReferences": inverse,
 				"inverseRelations":  inverseRelations,
 				"revisions":         revisions,
-			})
+			}
+			for k, v := range edProps {
+				props[k] = v
+			}
+			return inertia.Render("entries/edit", props)
 		}
 		return inertia.Render("entries/create", inertia.Props{"postType": visibleType, "relationOptions": relOptions, "mediaAssets": mediaAssets})
 	}
@@ -208,16 +217,12 @@ func Edit(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	review, err := editorial.GetReview(r, entry.ID, entry.Locale)
-	if err != nil {
-		return failure(err)
-	}
-	comments, err := editorial.ListComments(r, entry.ID, entry.Locale)
+	edProps, err := loadEditorialProps(r, scope, typeID, entry.ID, entry.Locale)
 	if err != nil {
 		return failure(err)
 	}
 	allowPreview(r, entry.DraftID)
-	return inertia.Render("entries/edit", inertia.Props{
+	props := inertia.Props{
 		"postType":          visibleType,
 		"entry":             entry,
 		"relationOptions":   relOptions,
@@ -225,9 +230,60 @@ func Edit(r *web.Request) *web.Response {
 		"inverseReferences": inverse,
 		"inverseRelations":  inverseRelations,
 		"revisions":         revisions,
+	}
+	for k, v := range edProps {
+		props[k] = v
+	}
+	return inertia.Render("entries/edit", props)
+}
+
+type pendingReleaseSummary struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Mode string `json:"mode"`
+}
+
+func loadEditorialProps(r *web.Request, scope models.AccessScope, typeID, docID, locale string) (inertia.Props, error) {
+	review, err := editorial.GetReviewForType(r, typeID, docID, locale)
+	if err != nil {
+		return nil, err
+	}
+	comments, err := editorial.ListComments(r, docID, locale)
+	if err != nil {
+		return nil, err
+	}
+	wf, hasWorkflow, err := editorial.GetWorkflowForType(r, typeID)
+	if err != nil {
+		return nil, err
+	}
+	stages := editorial.DefaultStages()
+	var workflowProp any
+	if hasWorkflow {
+		stages = wf.Stages
+		workflowProp = wf
+	}
+	staff, err := editorial.ListAssignableStaff(r)
+	if err != nil {
+		return nil, err
+	}
+	allReleases, err := relactions.List(r, scope)
+	if err != nil {
+		return nil, err
+	}
+	pending := make([]pendingReleaseSummary, 0, len(allReleases))
+	for _, rel := range allReleases {
+		if rel.Status == models.ReleaseStatusPending {
+			pending = append(pending, pendingReleaseSummary{ID: rel.ID, Name: rel.Name, Mode: rel.Mode})
+		}
+	}
+	return inertia.Props{
 		"editorialReview":   review,
 		"editorialComments": comments,
-	})
+		"editorialWorkflow": workflowProp,
+		"editorialStages":   stages,
+		"assignableStaff":   staff,
+		"pendingReleases":   pending,
+	}, nil
 }
 
 type inverseInput struct {
@@ -374,11 +430,13 @@ func Publish(r *web.Request) *web.Response {
 	}); err != nil {
 		return failure(err)
 	}
-	integrations.DispatchEvent(r, "content.published", map[string]any{
+	payload := map[string]any{
 		"typeId":     typeID,
 		"documentId": docID,
 		"locale":     form.Locale,
-	}, nil)
+	}
+	integrations.DispatchEvent(r, "content.published", payload, nil)
+	integrations.DispatchEvent(r, "entry.publish", payload, nil)
 	path := "/dashboard/content/" + typeID + "/" + docID + "/edit"
 	if form.Locale != "" {
 		path += "?locale=" + form.Locale
@@ -410,11 +468,13 @@ func Unpublish(r *web.Request) *web.Response {
 	}); err != nil {
 		return failure(err)
 	}
-	integrations.DispatchEvent(r, "content.unpublished", map[string]any{
+	payload := map[string]any{
 		"typeId":     typeID,
 		"documentId": docID,
 		"locale":     form.Locale,
-	}, nil)
+	}
+	integrations.DispatchEvent(r, "content.unpublished", payload, nil)
+	integrations.DispatchEvent(r, "entry.unpublish", payload, nil)
 	path := "/dashboard/content/" + typeID + "/" + docID + "/edit"
 	if form.Locale != "" {
 		path += "?locale=" + form.Locale
@@ -485,6 +545,28 @@ func Preview(r *web.Request) *web.Response {
 	return inertia.Render("entries/preview", inertia.Props{
 		"document": doc,
 	}).WithHeader("Cache-Control", "private, no-store").WithHeader("X-Robots-Tag", "noindex, nofollow")
+}
+
+func LivePreview(r *web.Request) *web.Response {
+	query, err := r.Query[previewQuery]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	grant, ok := r.Session().Value[previewGrant]("draftPreview")
+	if !ok || query.Revision == "" || grant.Revision != query.Revision || grant.Expires <= date.Now(r).Unix() {
+		return web.Abort(http.StatusNotFound)
+	}
+	doc, err := entries.BuildDraftPreview(r, scope, r.PathValue("type"), r.PathValue("document"), query.Locale, query.Revision)
+	if err != nil {
+		return failure(err)
+	}
+	return web.JSON(map[string]any{"document": doc}).
+		WithHeader("Cache-Control", "private, no-store").
+		WithHeader("X-Robots-Tag", "noindex, nofollow")
 }
 
 func Autosave(r *web.Request) *web.Response {

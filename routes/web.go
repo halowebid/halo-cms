@@ -14,6 +14,7 @@ import (
 	"github.com/halowebid/halo-cms/handlers/posttypeexports"
 	"github.com/halowebid/halo-cms/handlers/posttypes"
 	"github.com/halowebid/halo-cms/handlers/readiness"
+	"github.com/halowebid/halo-cms/handlers/releases"
 	"github.com/halowebid/halo-cms/handlers/roles"
 	"github.com/halowebid/halo-cms/handlers/schemaimports"
 	"github.com/halowebid/halo-cms/handlers/serviceworker"
@@ -21,6 +22,7 @@ import (
 	"github.com/halowebid/halo-cms/handlers/siteindex"
 	"github.com/halowebid/halo-cms/handlers/taxonomies"
 	"github.com/halowebid/halo-cms/handlers/welcome"
+	"github.com/halowebid/halo-cms/handlers/workflows"
 	"github.com/halowebid/halo-cms/handlers/wpmigrations"
 	"go.laravel.com/config"
 	"go.laravel.com/inertia"
@@ -57,12 +59,26 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Post("/dashboard/content/{type}/{document}/publish", entries.Publish).Middleware(web.MiddlewareFunc(accounts.RequirePublishContent))
 	route.Post("/dashboard/content/{type}/{document}/unpublish", entries.Unpublish).Middleware(web.MiddlewareFunc(accounts.RequirePublishContent))
 	route.Post("/dashboard/content/{type}/{document}/discard", entries.Discard).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Get("/dashboard/content/{type}/{document}/preview/live", entries.LivePreview).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Get("/dashboard/content/{type}/{document}/preview", entries.Preview).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/inverse-relations", entries.UpdateInverse).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/review", editorial.UpdateReview).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/content/{type}/{document}/assignee", editorial.AssignReviewer).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/comments", editorial.StoreComment).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Patch("/dashboard/content/{type}/{document}/comments/{comment}", editorial.ResolveComment).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Get("/dashboard/content/{type}/{document}/revisions/compare", editorial.CompareRevisions).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Get("/dashboard/releases", releases.Index).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/releases", releases.Store).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Patch("/dashboard/releases/{release}", releases.Update).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Delete("/dashboard/releases/{release}", releases.Destroy).Middleware(web.MiddlewareFunc(accounts.RequirePublishContent))
+	route.Post("/dashboard/releases/{release}/items", releases.StoreItems).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Patch("/dashboard/releases/{release}/items/{item}", releases.UpdateItem).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Delete("/dashboard/releases/{release}/items/{item}", releases.DestroyItem).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/releases/{release}/execute", releases.Execute).Middleware(web.MiddlewareFunc(accounts.RequirePublishContent))
+	route.Get("/dashboard/workflows", workflows.Index).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/workflows", workflows.Store).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Patch("/dashboard/workflows/{workflow}", workflows.Update).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Delete("/dashboard/workflows/{workflow}", workflows.Destroy).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/backups/export.json", editorial.ExportBackup).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/backups/preview", editorial.PreviewBackup).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/taxonomies", taxonomies.Index).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
