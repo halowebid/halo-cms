@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -114,12 +115,32 @@ func Publish(ctx context.Context, scope models.AccessScope, typeID, docID string
 		if input.ExpectedPublished != v.PublishedID {
 			return conflict("The published revision has changed.")
 		}
-		if !isDefault {
-			return invalid("Localized publication requires a pinned shared revision.")
-		}
 		values, err := loadRevisionValues(ctx, v.ID, v.DraftID)
 		if err != nil {
 			return err
+		}
+		sharedPublishedID := ""
+		if !isDefault {
+			def, err := findVariant(ctx, docID, defaultLocaleFor(pt))
+			if err != nil {
+				return err
+			}
+			if def.PublishedID == "" {
+				return invalid("Publish the default locale before publishing a translation.")
+			}
+			published, err := loadRevisionValues(ctx, def.ID, def.PublishedID)
+			if err != nil {
+				return err
+			}
+			draft, err := loadRevisionValues(ctx, def.ID, def.DraftID)
+			if err != nil {
+				return err
+			}
+			if !reflect.DeepEqual(mergeSharedAndLocalized(pt.Fields, draft, nil), mergeSharedAndLocalized(pt.Fields, published, nil)) {
+				return conflict("Publish shared changes in the default locale first.")
+			}
+			sharedPublishedID = def.PublishedID
+			values = mergeSharedAndLocalized(pt.Fields, published, values)
 		}
 		fieldErrors := models.FieldErrors{}
 		if err := validateScope(pt.Fields, values, "", fieldErrors, true); err != nil {
@@ -150,8 +171,9 @@ func Publish(ctx context.Context, scope models.AccessScope, typeID, docID string
 			WhereEq("published_id", v.PublishedID).
 			WhereEq("version", v.Version).
 			Update(ctx, db.Values{
-				"published_id": v.DraftID,
-				"version":      v.Version + 1,
+				"published_id":        v.DraftID,
+				"shared_published_id": sharedPublishedID,
+				"version":             v.Version + 1,
 			})
 		if err != nil {
 			return err
@@ -281,9 +303,10 @@ func Unpublish(ctx context.Context, scope models.AccessScope, typeID, docID, mod
 			WhereEq("published_id", v.PublishedID).
 			WhereEq("version", v.Version).
 			Update(ctx, db.Values{
-				"draft_id":     nextDraftID,
-				"published_id": "",
-				"version":      v.Version + 1,
+				"draft_id":            nextDraftID,
+				"published_id":        "",
+				"shared_published_id": "",
+				"version":             v.Version + 1,
 			})
 		if err != nil {
 			return err
@@ -542,11 +565,15 @@ func ListPublishedByType(ctx context.Context, typeKey, requestedLocale string) (
 			continue
 		}
 		if !isDefault {
-			if defV, err := findVariant(ctx, doc.ID, defLocale); err == nil && defV.PublishedID != "" {
-				if defVals, err := loadRevisionValues(ctx, defV.ID, defV.PublishedID); err == nil {
-					vals = mergeSharedAndLocalized(pt.Fields, defVals, vals)
-				}
+			defV, err := findVariant(ctx, doc.ID, defLocale)
+			if err != nil || v.SharedPublishedID == "" {
+				continue
 			}
+			defVals, err := loadRevisionValues(ctx, defV.ID, v.SharedPublishedID)
+			if err != nil {
+				continue
+			}
+			vals = mergeSharedAndLocalized(pt.Fields, defVals, vals)
 		}
 		t := titleFor(pt.Fields, vals)
 		if t == "" {
@@ -592,11 +619,15 @@ func GetPublishedBySlug(ctx context.Context, typeKey, slugOrID, requestedLocale 
 			continue
 		}
 		if !isDefault {
-			if defV, err := findVariant(ctx, doc.ID, defLocale); err == nil && defV.PublishedID != "" {
-				if defVals, err := loadRevisionValues(ctx, defV.ID, defV.PublishedID); err == nil {
-					vals = mergeSharedAndLocalized(pt.Fields, defVals, vals)
-				}
+			defV, err := findVariant(ctx, doc.ID, defLocale)
+			if err != nil || v.SharedPublishedID == "" {
+				continue
 			}
+			defVals, err := loadRevisionValues(ctx, defV.ID, v.SharedPublishedID)
+			if err != nil {
+				continue
+			}
+			vals = mergeSharedAndLocalized(pt.Fields, defVals, vals)
 		}
 		slug := slugFor(pt.Fields, vals, doc.ID)
 		if slug == slugOrID || doc.ID == slugOrID {

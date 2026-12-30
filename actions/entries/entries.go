@@ -34,11 +34,12 @@ type document struct {
 }
 
 type variant struct {
-	ID          string `db:"id"`
-	Locale      string `db:"locale"`
-	DraftID     string `db:"draft_id"`
-	PublishedID string `db:"published_id"`
-	Version     int    `db:"version"`
+	ID                string `db:"id"`
+	Locale            string `db:"locale"`
+	DraftID           string `db:"draft_id"`
+	PublishedID       string `db:"published_id"`
+	SharedPublishedID string `db:"shared_published_id"`
+	Version           int    `db:"version"`
 }
 
 func publicationState(draftID, publishedID string) string {
