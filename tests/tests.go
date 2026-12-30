@@ -6,11 +6,16 @@ import (
 
 	"github.com/halowebid/halo-cms/bootstrap"
 	"github.com/halowebid/halo-cms/models"
+	laravel "go.laravel.com"
 	"go.laravel.com/laraveltest"
 )
 
 func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
-	client := Uninstalled(t, with...)
+	return InstalledWithOptions(t, bootstrap.Options(), with...)
+}
+
+func InstalledWithOptions(t testing.TB, options laravel.Options, with ...laraveltest.Option) *laraveltest.Client {
+	client := uninstalled(t, options, with...)
 	if err := (models.Installation{AuthMode: models.AuthOff}).Save(client.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -18,6 +23,10 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 }
 
 func Uninstalled(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
+	return uninstalled(t, bootstrap.Options(), with...)
+}
+
+func uninstalled(t testing.TB, options laravel.Options, with ...laraveltest.Option) *laraveltest.Client {
 	databaseURL := os.Getenv("HALO_TEST_DATABASE_URL")
 	if databaseURL == "" {
 		databaseURL = "sqlite::memory:"
@@ -38,6 +47,7 @@ func Uninstalled(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 			"CACHE_STORE":                "memory",
 			"FEATURE_STORE":              "memory",
 			"INERTIA_SSR":                "false",
+			"CONTACT_NOTIFICATION_TO":    "",
 			"MAIL_MAILER":                "log",
 			"OTEL_SDK_DISABLED":          "true",
 			"QUEUE_CONNECTION":           "sync",
@@ -49,5 +59,5 @@ func Uninstalled(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 		laraveltest.RefreshDatabase,
 	}, with...)
 
-	return laraveltest.New(t, bootstrap.Options(), with...)
+	return laraveltest.New(t, options, with...)
 }

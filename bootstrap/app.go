@@ -6,6 +6,7 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/halowebid/halo-cms/actions/forms"
 	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/commands"
 	"github.com/halowebid/halo-cms/database/migrations"
@@ -34,6 +35,11 @@ func Options() laravel.Options {
 		Configure: accounts.Configure,
 		Services:  laravel.BuildServices(accounts.New),
 		Register: func(app *laravel.Registrar) error {
+			notifications, err := forms.ConfigureNotifications(app.Env())
+			if err != nil {
+				return err
+			}
+			app.Services(notifications)
 			app.Services(analytics.New(app.Env(), nil))
 			return accounts.Validate(app.Env())
 		},

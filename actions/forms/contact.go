@@ -74,13 +74,14 @@ func Submit(ctx context.Context, input Inquiry) error {
 	}
 	now := date.Now(ctx).UTC()
 	count, err := db.Table("contact_inquiries").InsertOrIgnore(ctx, db.Values{
-		"id":             id,
-		"form_version":   input.Version,
-		"submission_key": input.Key,
-		"email":          input.Email,
-		"message":        input.Message,
-		"created_at":     now,
-		"updated_at":     now,
+		"id":                  id,
+		"form_version":        input.Version,
+		"submission_key":      input.Key,
+		"notification_status": notificationStatus(ctx),
+		"email":               input.Email,
+		"message":             input.Message,
+		"created_at":          now,
+		"updated_at":          now,
 	})
 	if err != nil || count == 1 {
 		return err
