@@ -63,6 +63,9 @@ export function DashboardContent({
     return (
       <Stack>
         <SiteSettingsForm appURL={appURL} site={site} status={siteStatus} />
+        <Link href="/dashboard/forms/contact">
+          Contact form and private inquiries
+        </Link>
         <BackupSettings />
       </Stack>
     )

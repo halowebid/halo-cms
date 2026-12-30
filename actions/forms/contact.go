@@ -97,3 +97,24 @@ func Submit(ctx context.Context, input Inquiry) error {
 	}
 	return nil
 }
+
+type ReceivedInquiry struct {
+	ID           string `db:"id" json:"id"`
+	Email        string `db:"email" json:"email"`
+	Message      string `db:"message" json:"message"`
+	EmailLabel   string `db:"email_label" json:"emailLabel"`
+	MessageLabel string `db:"message_label" json:"messageLabel"`
+	Version      int    `db:"form_version" json:"version"`
+}
+
+func Inbox(ctx context.Context, page int) ([]ReceivedInquiry, bool, error) {
+	const size = 20
+	rows, err := db.Table("contact_inquiries").Join("contact_form_revisions", "contact_form_revisions.version", "=", "contact_inquiries.form_version").
+		Select("contact_inquiries.id", "email", "message", "form_version", "email_label", "message_label").
+		OrderByDesc("contact_inquiries.created_at").OrderByDesc("form_version").OrderByDesc("contact_inquiries.id").
+		Offset((page - 1) * size).Limit(size + 1).Get[ReceivedInquiry](ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	return rows[:min(size, len(rows))], len(rows) > size, nil
+}

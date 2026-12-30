@@ -114,6 +114,8 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Get("/auth/login", accounts.Login).Middleware(middleware.ThrottlePerMinute(12).WithBucket("oidc-login"))
 	route.Get("/auth/callback", accounts.Callback).Middleware(middleware.ThrottlePerMinute(12).WithBucket("oidc-callback"))
 	route.Post("/auth/logout", accounts.Logout)
+	route.Get("/contact", forms.Contact).Middleware(middleware.ThrottlePerMinute(60).WithBucket("contact-page"))
+	route.Get("/dashboard/forms/contact", forms.Inbox).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/forms/contact/revisions", forms.Publish).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/forms/contact", forms.Show).Middleware(middleware.ThrottlePerMinute(60).WithBucket("contact-form"))
 	route.Post("/forms/contact/inquiries", forms.Store).Middleware(middleware.ThrottlePerMinute(12).WithBucket("contact-inquiries"))

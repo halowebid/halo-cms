@@ -466,3 +466,9 @@ export interface EditorialComment {
   resolved: boolean
   createdAt: string
 }
+
+export interface ContactRevision {
+  version: number
+  emailLabel: string
+  messageLabel: string
+}

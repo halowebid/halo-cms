@@ -28,6 +28,9 @@ func TestPrivateContactInquiries(t *testing.T) {
 	const form = "/forms/contact"
 	const submit = form + "/inquiries"
 	labels := map[string]string{"emailLabel": "Reply address", "messageLabel": "Question"}
+	const inbox = "/dashboard/forms/contact"
+	visitor.Get("/contact").AssertNotFound()
+	visitor.Get(inbox).AssertRedirect("/auth/login")
 	visitor.Get(form).AssertNotFound()
 	visitor.PostJSON(publish, labels).AssertRedirect("/auth/login")
 	admin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").First(visitor.Context())
@@ -35,6 +38,7 @@ func TestPrivateContactInquiries(t *testing.T) {
 		t.Fatal(err)
 	}
 	auth := visitor.ActingAs(&admin)
+	auth.Get(inbox).AssertInertia("forms/contact").AssertProp("revision.version", 0).AssertPropMissing("inquiries.0")
 	auth.PostJSON(publish, map[string]string{"emailLabel": "Email"}).AssertStatus(422)
 	auth.PostJSON(publish, labels).AssertCreated()
 	visitor.Get(form).AssertOK().AssertJSONPath("version", 1).AssertJSONPath("messageLabel", "Question").AssertJSONMissingPath("inquiries")
@@ -72,4 +76,13 @@ func TestPrivateContactInquiries(t *testing.T) {
 	visitor.PostJSON(submit, body).AssertNoContent()
 	visitor.AssertDatabaseCount("contact_inquiries", 2)
 	visitor.AssertDatabaseCount("documents", 0)
+	auth.Get(inbox).AssertOK().AssertHeader("Cache-Control", "no-store").AssertInertia("forms/contact").
+		AssertProp("revision.version", 2).AssertProp("inquiries.0.message", "Changed question").
+		AssertProp("inquiries.0.messageLabel", "Your message").AssertProp("inquiries.1.messageLabel", "Question").
+		AssertProp("inquiries.1.email", "reader@example.com").AssertPropMissing("inquiries.0.key")
+	auth.Get(inbox + "?page=2").AssertPropMissing("inquiries.0")
+	visitor.Get(inbox).AssertRedirect("/auth/login")
+	auth.WithHeader("X-Inertia", "true").PostJSON(publish, map[string]string{"emailLabel": "Email", "messageLabel": "Notes"}).AssertRedirect(inbox)
+	visitor.Get("/contact").AssertOK().AssertInertia("public/contact").AssertProp("revision.version", 3).
+		AssertProp("revision.messageLabel", "Notes").AssertPropMissing("inquiries").AssertPropMissing("revision.email")
 }

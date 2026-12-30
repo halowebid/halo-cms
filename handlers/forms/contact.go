@@ -7,6 +7,9 @@ import (
 	"strings"
 
 	"github.com/halowebid/halo-cms/actions/forms"
+	"github.com/halowebid/halo-cms/actions/site"
+	"go.laravel.com/config"
+	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -40,6 +43,9 @@ func Publish(r *web.Request) *web.Response {
 	revision, err := forms.Publish(r, forms.Revision(f))
 	if err != nil {
 		return failure(err)
+	}
+	if r.Header.Get("X-Inertia") != "" || !r.IsJSON() {
+		return web.Redirect("/dashboard/forms/contact").WithStatus(http.StatusSeeOther)
 	}
 	return web.Created(revision)
 }
@@ -84,4 +90,52 @@ func failure(err error) *web.Response {
 		return web.Abort(http.StatusConflict)
 	}
 	return web.Abort(http.StatusInternalServerError)
+}
+
+func Contact(r *web.Request) *web.Response {
+	revision, err := forms.Current(r)
+	if err != nil {
+		return failure(err)
+	}
+	if revision.Version == 0 {
+		return web.Abort(http.StatusNotFound)
+	}
+	header, err := site.GetMenuByLocation(r, "header")
+	if err != nil {
+		return failure(err)
+	}
+	footer, err := site.GetMenuByLocation(r, "footer")
+	if err != nil {
+		return failure(err)
+	}
+	return inertia.Render("public/contact", inertia.Props{
+		"revision": revision, "headerMenu": header, "footerMenu": footer,
+		"canonicalUrl": strings.TrimRight(config.From(r).App.URL, "/") + "/contact",
+	}).WithHeader("Cache-Control", "no-store")
+}
+
+type inboxQuery struct {
+	Page int `json:"page"`
+}
+
+func (q *inboxQuery) Rules() validation.Rules {
+	return validation.For(q, rule.Field(&q.Page, rule.Min(1), rule.Max(1000000)))
+}
+
+func Inbox(r *web.Request) *web.Response {
+	query, err := r.Query[inboxQuery]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	page := max(1, query.Page)
+	revision, err := forms.Current(r)
+	if err != nil {
+		return failure(err)
+	}
+	rows, more, err := forms.Inbox(r, page)
+	if err != nil {
+		return failure(err)
+	}
+	inertia.EncryptHistory(r)
+	return inertia.Render("forms/contact", inertia.Props{"revision": revision, "inquiries": rows, "page": page, "hasMore": more})
 }
