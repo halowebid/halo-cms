@@ -177,7 +177,6 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 	auth.Post(path+"/run", url.Values{"planId": {"stale"}}).AssertInvalid("form")
 	client.AssertDatabaseCount("documents", 0)
 	approval := url.Values{"planId": {previewDetail.LastReport.PlanID}}
-	auth.Post(path+"/run", url.Values{"planId": {previewDetail.LastReport.PlanID}, "operation": {"batch"}}).AssertInvalid("form")
 	interruptReportWrite(t, auth, path, approval)
 	for _, table := range []string{"documents", "document_variants", "wp_migration_records", "content_revisions", "revision_references"} {
 		client.AssertDatabaseCount(table, 0)
@@ -315,7 +314,7 @@ func migrationArticleType(t *testing.T) (*laraveltest.Client, models.PostType) {
 	return installMigrationArticleType(t, client)
 }
 
-func installMigrationArticleType(t *testing.T, client *laraveltest.Client) (*laraveltest.Client, models.PostType) {
+func installMigrationArticleType(t *testing.T, client *laraveltest.Client, extra ...models.Field) (*laraveltest.Client, models.PostType) {
 	t.Helper()
 	const password = "sufficiently long password"
 	client.Post("/setup", url.Values{
@@ -325,11 +324,11 @@ func installMigrationArticleType(t *testing.T, client *laraveltest.Client) (*lar
 	}).AssertRedirect("/setup/complete")
 	admin, _ := model.Query[models.User]().WhereEq("email", "admin@example.com").First(client.Context())
 
-	fieldsJSON, _ := json.Marshal([]models.Field{
+	fieldsJSON, _ := json.Marshal(append([]models.Field{
 		{Key: "title", Label: "Title", Kind: "text", Required: true},
 		{Key: "slug", Label: "Slug", Kind: "slug", Required: true},
 		{Key: "body", Label: "Body", Kind: "richtext", Required: true, Constraints: &models.Constraints{EditorPreset: "article"}},
-	})
+	}, extra...))
 	client.ActingAs(&admin).Post(postTypesPath, url.Values{
 		"label": {"Article"}, "plural": {"Articles"}, "key": {"articles"}, "kind": {"collection"}, "fieldsJson": {string(fieldsJSON)},
 	}).AssertValid()
@@ -362,6 +361,80 @@ func batchSite(t *testing.T, auth *laraveltest.Client, posts []string) string {
 		t.Fatalf("missing site: %v", err)
 	}
 	return sites[0].ID
+}
+
+func TestWordPressBatchCircularRelations(t *testing.T) {
+	t.Run("resume", func(t *testing.T) { importCircularRelations(t, false) })
+	t.Run("cancel and preview", func(t *testing.T) { importCircularRelations(t, true) })
+}
+
+func importCircularRelations(t *testing.T, cancelRemaining bool) {
+	t.Helper()
+	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}))
+	auth, _ := installMigrationArticleType(t, client, models.Field{
+		Key: "related", Label: "Related", Kind: "relation",
+		Constraints: &models.Constraints{TargetTypeKey: "articles", Cardinality: "many"},
+	})
+	posts := batchArticles(26)
+	for i := range posts {
+		posts[i] = strings.TrimSuffix(posts[i], "}") + fmt.Sprintf(`,"meta":{"related":[%d]}}`, 26-i)
+	}
+	path := "/dashboard/migrations/wordpress/" + batchSite(t, auth, posts)
+	paused := func() url.Values {
+		t.Helper()
+		var id string
+		auth.Get(path).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Where("detail.lastReport", func(report wpmigrations.MigrationReport) bool {
+				id = report.PlanID
+				return report.Mode == "paused" && report.ErrorCount == 0 && id != ""
+			}).Etc()
+		})
+		return url.Values{"planId": {id}, "operation": {"batch"}}
+	}
+	first := previewApproval(t, auth, path)
+	first.Set("operation", "batch")
+	auth.Post(path+"/run", first).AssertValid().AssertRedirect(path)
+	auth.AssertDatabaseCount("documents", 25)
+	auth.AssertDatabaseCount("revision_references", 0)
+	second := paused()
+	interruptReportWrite(t, auth, path, second)
+	auth.AssertDatabaseCount("content_revisions", 25)
+	auth.AssertDatabaseCount("revision_references", 0)
+	auth.Post(path+"/run", second).AssertValid().AssertRedirect(path)
+	auth.Post(path+"/run", second).AssertInvalid("form")
+	auth.AssertDatabaseCount("revision_references", 25)
+	auth.Get(path).AssertProp("detail.lastReport.records.25.pendingRelations", true)
+	if cancelRemaining {
+		cancel := paused()
+		cancel.Set("operation", "cancel")
+		auth.Post(path+"/run", cancel).AssertValid().AssertRedirect(path)
+		fresh := previewApproval(t, auth, path)
+		auth.Get(path).AssertProp("detail.lastReport.updatedCount", 1).AssertProp("detail.lastReport.skippedCount", 25)
+		fresh.Set("operation", "batch")
+		auth.Post(path+"/run", fresh).AssertValid().AssertRedirect(path)
+	}
+	auth.Post(path+"/run", paused()).AssertValid().AssertRedirect(path)
+	auth.Get(path).AssertProp("detail.lastReport.mode", "execute").AssertProp("detail.lastReport.errorCount", 0)
+	type imported struct {
+		DocumentID string `db:"document_id"`
+		DraftID    string `db:"last_draft_id"`
+	}
+	var pair []imported
+	for _, id := range []string{"1", "26"} {
+		row, err := db.Table("wp_migration_records").WhereEq("source_id", id).Select("document_id", "last_draft_id").First[imported](auth.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		pair = append(pair, row)
+	}
+	for i, source := range pair {
+		auth.AssertDatabaseHas("revision_references", db.Values{"source_document_id": source.DocumentID, "target_document_id": pair[1-i].DocumentID, "revision_id": source.DraftID})
+	}
+	auth.Post(path+"/run", previewApproval(t, auth, path)).AssertValid().AssertRedirect(path)
+	auth.Get(path).AssertProp("detail.lastReport.skippedCount", 26)
+	auth.AssertDatabaseCount("documents", 26)
+	auth.AssertDatabaseCount("content_revisions", 52)
+	auth.AssertDatabaseCount("revision_references", 26)
 }
 
 func TestWordPressBatchRejectsUnmappedTranslation(t *testing.T) {

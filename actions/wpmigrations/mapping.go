@@ -43,6 +43,7 @@ type PreviewRecord struct {
 	TargetTypeKey    string   `json:"targetTypeKey"`
 	Action           string   `json:"action"` // create | update | skip | error | conflict
 	Excluded         bool     `json:"excluded,omitempty"`
+	PendingRelations bool     `json:"pendingRelations,omitempty"`
 	MappedFieldCount int      `json:"mappedFieldCount"`
 	Diagnostics      []string `json:"diagnostics"`
 }

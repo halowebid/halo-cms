@@ -138,7 +138,7 @@ export function MigrationExecutionBar({
         <Text size="small" tone="muted">
           {paused
             ? `Paused after ${report.totalRecords} records. Cancelling keeps saved drafts. Run a new preview before starting again.`
-            : "Review the preview before importing drafts. Batches pause after 25 records. Import records with relationship mappings in one run."}
+            : "Review the preview before importing drafts. Batches pause after 25 records. After importing drafts, the importer links related records in batches."}
         </Text>
         <Box render={<div {...stylex.props(styles.wrappingRow)} />}>
           {!paused && (
@@ -274,6 +274,9 @@ export function MigrationReportPanel({
                   >
                     {rec.action}
                   </Badge>
+                  {rec.pendingRelations && (
+                    <Badge variant="outline">Links pending</Badge>
+                  )}
                   <Text variant="label">{rec.title || `#${rec.sourceId}`}</Text>
                   <Text size="small" tone="muted">
                     {rec.sourceType} #{rec.sourceId}

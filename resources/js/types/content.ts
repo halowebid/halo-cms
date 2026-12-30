@@ -343,6 +343,7 @@ export interface PreviewRecord {
   title: string
   targetTypeKey: string
   action: "create" | "update" | "skip" | "error" | "conflict"
+  pendingRelations?: boolean
   mappedFieldCount: number
   diagnostics: string[]
 }

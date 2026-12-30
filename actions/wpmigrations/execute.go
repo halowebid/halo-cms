@@ -365,13 +365,20 @@ func RunDryPreview(ctx context.Context, siteID, actor string) (MigrationReport, 
 	return report, nil
 }
 
+const importBatchSize = 25
+
 type pendingRelationPatch struct {
 	Target       models.PostType
 	DocumentID   string
 	Locale       string
-	SourcePostID string
+	Hash         string
 	RelationRefs map[string][]string
 	RecordIndex  int
+}
+
+// A cancelled run must not treat an unlinked draft as a complete import.
+func pendingRelationHash(hash string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte("pending-relations:"+hash)))
 }
 
 type ImportRequest struct {
@@ -404,13 +411,6 @@ func importApprovedPlan(ctx context.Context, scope models.AccessScope, request I
 	case "batch":
 		if reviewed.Mode != "dry_run" && reviewed.Mode != "paused" {
 			return MigrationReport{}, stale
-		}
-		for _, rule := range plan.mapping.Types {
-			for _, field := range rule.Fields {
-				if field.Transform == "relation_lookup" {
-					return MigrationReport{}, invalid("Import linked records in a single run.")
-				}
-			}
 		}
 	case "cancel":
 		if reviewed.Mode != "paused" {
@@ -492,9 +492,21 @@ importRules:
 		for _, post := range ordered {
 			position++
 			if position <= start {
+				result := report.Records[position-1]
+				if result.PendingRelations && plan.preview.TotalRecords-start <= importBatchSize {
+					prev := existing[recordKey(post.Type, post.ID, result.Locale)]
+					transformed := transformPost(snap, post, rule, target, plan.images)
+					if prev.LastHash != pendingRelationHash(transformed.Hash) || prev.conflictsWith(transformed.Hash) {
+						return MigrationReport{}, stale
+					}
+					pendingRels = append(pendingRels, pendingRelationPatch{
+						Target: target, DocumentID: prev.DocumentID, Locale: result.Locale,
+						Hash: transformed.Hash, RelationRefs: transformed.RelationRefs, RecordIndex: position - 1,
+					})
+				}
 				continue
 			}
-			if request.Operation == "batch" && report.TotalRecords-start == 25 {
+			if request.Operation == "batch" && report.TotalRecords-start == importBatchSize {
 				report.Mode = "paused"
 				break importRules
 			}
@@ -575,7 +587,12 @@ importRules:
 			var writeErr error
 			action := "create"
 
-			if alreadyImported {
+			needsRelations := len(transformed.RelationRefs) > 0 && !isNonDefault
+			resumeRelations := needsRelations && alreadyImported && prev.LastHash == pendingRelationHash(transformed.Hash)
+			if resumeRelations {
+				action = "update"
+				docID = prev.DocumentID
+			} else if alreadyImported {
 				action = "update"
 				docID, writeErr = entries.Write(ctx, scope, target.ID, prev.DocumentID, "update", entries.Input{
 					SchemaRevision: target.ActiveID,
@@ -630,11 +647,15 @@ importRules:
 				continue
 			}
 
-			if err := upsertMigratedRecord(ctx, siteID, post.Type, post.ID, writeLocale, docID, transformed.Hash, alreadyImported, prev.ID); err != nil {
+			hash := transformed.Hash
+			if needsRelations {
+				hash = pendingRelationHash(hash)
+			}
+			if err := upsertMigratedRecord(ctx, siteID, post.Type, post.ID, writeLocale, docID, hash, alreadyImported, prev.ID); err != nil {
 				return MigrationReport{}, err
 			}
 			existing[recKey] = migratedRecordRow{
-				SourceType: post.Type, SourceID: post.ID, Locale: writeLocale, DocumentID: docID, LastHash: transformed.Hash,
+				SourceType: post.Type, SourceID: post.ID, Locale: writeLocale, DocumentID: docID, LastHash: hash,
 			}
 			if !isNonDefault {
 				docBySourceID[post.ID] = docID
@@ -656,12 +677,13 @@ importRules:
 				MappedFieldCount: len(valuesToWrite),
 				Diagnostics:      transformed.Diagnostics,
 			})
-			if len(transformed.RelationRefs) > 0 && !isNonDefault {
+			if needsRelations {
+				report.Records[recIdx].PendingRelations = true
 				pendingRels = append(pendingRels, pendingRelationPatch{
 					Target:       target,
 					DocumentID:   docID,
 					Locale:       writeLocale,
-					SourcePostID: post.ID,
+					Hash:         transformed.Hash,
 					RelationRefs: transformed.RelationRefs,
 					RecordIndex:  recIdx,
 				})
@@ -670,12 +692,18 @@ importRules:
 	}
 
 	// Pass 2: resolve WordPress post ID relations to allocated Halo CMS document IDs.
-	for _, patch := range pendingRels {
+	resolvedHashes := make(map[int]string)
+	for i, patch := range pendingRels {
+		if report.Mode == "paused" || (request.Operation == "batch" && i == importBatchSize) {
+			report.Mode = "paused"
+			break
+		}
 		fieldByID := make(map[string]models.Field, len(patch.Target.Fields))
 		for _, f := range patch.Target.Fields {
 			fieldByID[f.ID] = f
 		}
 		relChanges := map[string]json.RawMessage{}
+		missing := false
 		for fieldID, sourceIDs := range patch.RelationRefs {
 			field, ok := fieldByID[fieldID]
 			if !ok {
@@ -686,6 +714,7 @@ importRules:
 				if targetDocID := docBySourceID[sid]; targetDocID != "" {
 					resolved = append(resolved, targetDocID)
 				} else {
+					missing = true
 					report.Records[patch.RecordIndex].Diagnostics = append(
 						report.Records[patch.RecordIndex].Diagnostics,
 						"Unresolved related WordPress post ID "+sid+" on field "+field.Key+".",
@@ -703,13 +732,14 @@ importRules:
 				relChanges[fieldID] = raw
 			}
 		}
-		if len(relChanges) == 0 {
+		if missing || len(relChanges) == 0 {
+			report.Records[patch.RecordIndex].PendingRelations = false
+			report.ErrorCount++
 			continue
 		}
 		currentEntry, getErr := entries.Get(ctx, scope, patch.Target.ID, patch.DocumentID, patch.Locale)
 		if getErr != nil {
-			report.Records[patch.RecordIndex].Diagnostics = append(report.Records[patch.RecordIndex].Diagnostics, "Could not load entry for relation resolution: "+getErr.Error())
-			continue
+			return MigrationReport{}, getErr
 		}
 		changesBytes, _ := json.Marshal(relChanges)
 		opID, _ := nanoid.New()
@@ -721,8 +751,10 @@ importRules:
 			ChangesJSON:    string(changesBytes),
 			ClearJSON:      "[]",
 		}); err != nil {
-			report.Records[patch.RecordIndex].Diagnostics = append(report.Records[patch.RecordIndex].Diagnostics, "Relation resolution failed: "+err.Error())
+			return MigrationReport{}, err
 		}
+		report.Records[patch.RecordIndex].PendingRelations = false
+		resolvedHashes[patch.RecordIndex] = patch.Hash
 	}
 
 	// Relation resolution can advance a draft after its initial write.
@@ -730,7 +762,11 @@ importRules:
 	if err != nil {
 		return MigrationReport{}, err
 	}
-	for _, result := range report.Records[start:] {
+	for index, result := range report.Records {
+		hash, resolved := resolvedHashes[index]
+		if index < start && !resolved {
+			continue
+		}
 		if result.Action != "create" && result.Action != "update" {
 			continue
 		}
@@ -738,7 +774,11 @@ importRules:
 		if record.CurrentDraftID == "" {
 			return MigrationReport{}, fmt.Errorf("missing imported draft for %s", result.SourceID)
 		}
-		if _, err := db.Table("wp_migration_records").WhereEq("id", record.ID).Update(ctx, db.Values{"last_draft_id": record.CurrentDraftID}); err != nil {
+		values := db.Values{"last_draft_id": record.CurrentDraftID}
+		if resolved {
+			values["last_hash"] = hash
+		}
+		if _, err := db.Table("wp_migration_records").WhereEq("id", record.ID).Update(ctx, values); err != nil {
 			return MigrationReport{}, err
 		}
 	}
