@@ -15,6 +15,7 @@
     "resources/js/**/*.tsx",
     "tests/accessibility.ts",
     "tests/browser-smoke.ts",
+    "tests/browser-signout.ts",
     "vite.config.ts"
   ]
 }
