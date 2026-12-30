@@ -175,4 +175,21 @@ func TestPublicWebsiteMenusRedirectsAndSitemap(t *testing.T) {
 		"sourcePath": {"/external"}, "targetUrl": {"https://other.example/external"}, "statusCode": {"302"},
 	}).AssertRedirect("/dashboard/redirects")
 	client.WithoutRedirects().Get("/external").AssertStatus(http.StatusFound).AssertHeader("Location", "https://other.example/external")
+
+	for _, rule := range []struct{ source, target string }{
+		{"/old", "/middle/?tracking=1"},
+		{"/middle", "https://halo.example/new#article"},
+	} {
+		auth.Post("/dashboard/redirects", url.Values{
+			"sourcePath": {rule.source}, "targetUrl": {rule.target}, "statusCode": {"302"},
+		}).AssertRedirect("/dashboard/redirects")
+	}
+	auth.Post("/dashboard/redirects", url.Values{
+		"sourcePath": {"/new"}, "targetUrl": {"/old"}, "statusCode": {"301"},
+	}).AssertInvalid("targetUrl")
+	client.WithoutRedirects().Get("/new").AssertStatus(http.StatusNotFound)
+	auth.Post("/dashboard/redirects", url.Values{
+		"sourcePath": {"/content/articles/hello-public-world"}, "targetUrl": {"/2024/01/hello-world"}, "statusCode": {"301"},
+	}).AssertInvalid("targetUrl")
+	client.AssertDatabaseCount("site_redirects", 4)
 }

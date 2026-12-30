@@ -298,6 +298,29 @@ func redirectPath(raw, siteHost string) (string, bool) {
 	return path.Clean("/" + target.Path), true
 }
 
+func checkRedirectChain(ctx context.Context, source, destination, siteHost string) error {
+	seen := map[string]bool{source: true}
+	for destination != "" {
+		if seen[destination] {
+			return &models.ValidationError{
+				Message: "This redirect would create a loop.",
+				Fields:  map[string][]string{"targetUrl": {"Choose a target outside this redirect chain."}},
+			}
+		}
+		seen[destination] = true
+		// Include paused rules so that resuming one cannot close a loop.
+		row, err := db.Table("site_redirects").Select("target_url").WhereEq("source_path", destination).First[redirectRow](ctx)
+		if db.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		destination, _ = redirectPath(row.TargetURL, siteHost)
+	}
+	return nil
+}
+
 func CreateRedirect(ctx context.Context, in CreateRedirectInput) (models.SiteRedirect, error) {
 	source := NormalizePath(in.SourcePath)
 	target := strings.TrimSpace(in.TargetURL)
@@ -322,11 +345,8 @@ func CreateRedirect(ctx context.Context, in CreateRedirectInput) (models.SiteRed
 			Fields:  map[string][]string{"targetUrl": {"Enter a valid relative path or http/https URL."}},
 		}
 	}
-	if destination == source {
-		return models.SiteRedirect{}, &models.ValidationError{
-			Message: "Redirect source and target cannot be the same path.",
-			Fields:  map[string][]string{"targetUrl": {"Target path cannot match source path."}},
-		}
+	if err := checkRedirectChain(ctx, source, destination, site.Hostname()); err != nil {
+		return models.SiteRedirect{}, err
 	}
 	if status != http.StatusMovedPermanently && status != http.StatusFound && status != http.StatusTemporaryRedirect && status != http.StatusPermanentRedirect {
 		return models.SiteRedirect{}, &models.ValidationError{
