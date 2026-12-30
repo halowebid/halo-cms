@@ -433,11 +433,36 @@ export interface ReconciliationReport {
 export interface APIToken {
   id: string
   name: string
+  description?: string
+  audience?: string
   tokenPrefix: string
   scopes: string[]
+  grants?: Record<string, string[]>
+  expiresAt?: string
   lastUsedAt: string
   revoked: boolean
   creator: string
+}
+
+export interface DeliveryPolicy {
+  typeId: string
+  typeKey?: string
+  publicRead: boolean
+  allowedFields: string[]
+  privateFields: string[]
+  apiVersion: number
+  keyAliases: Record<string, string>
+  graphqlEnabled: boolean
+  updatedAt?: string
+}
+
+export interface DeliverySettings {
+  graphqlEnabled: boolean
+  openapiPublic: boolean
+  maxPageSize: number
+  maxDepth: number
+  maxQueryCost: number
+  updatedAt?: string
 }
 
 export interface Webhook {
