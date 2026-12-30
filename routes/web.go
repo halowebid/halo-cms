@@ -103,6 +103,8 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Post("/dashboard/migrations/wordpress/{site}/sync", wpmigrations.Sync).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/migrations/wordpress/{site}/navigation", wpmigrations.ImportNavigation).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/migrations/wordpress/{site}/redirects", wpmigrations.GenerateRedirects).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/migrations/wordpress/{site}/rehearsals/{round}", wpmigrations.StartRehearsal).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Get("/dashboard/migrations/wordpress/{site}/rehearsals/{round}", wpmigrations.ShowRehearsal).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/migrations/wordpress/{site}/review", wpmigrations.OpenReview).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/migrations/wordpress/{site}/review", wpmigrations.ShowReview).Middleware(web.MiddlewareFunc(accounts.Require))
 	route.Post("/dashboard/migrations/wordpress/{site}/review/approvals", wpmigrations.ApproveReview).Middleware(web.MiddlewareFunc(accounts.Require))

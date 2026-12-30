@@ -56,4 +56,5 @@ var All = []db.Migration{
 	{Name: "2026_12_26_000000_create_menu_publications", Run: createMenuPublications},
 	{Name: "2026_12_27_000000_create_cutover_reviews", Run: createCutoverReviews},
 	{Name: "2026_12_27_000001_add_cutover_round", Run: addCutoverRound},
+	{Name: "2026_12_28_000000_create_cutover_rehearsals", Run: createCutoverRehearsals},
 }
