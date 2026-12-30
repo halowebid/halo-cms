@@ -63,7 +63,7 @@ func Options() laravel.Options {
 				Share:          share,
 				ErrorPage:      "error",
 				EncryptHistory: true,
-			})
+			}, web.MiddlewareFunc(dashboardRendering))
 		},
 		Views:      resources.Views,
 		Drivers:    []db.Driver{postgres.Driver, mysql.Driver, sqlite.Driver},
@@ -74,6 +74,13 @@ func Options() laravel.Options {
 		Commands:   commands.All,
 		Schedule:   commands.Schedule,
 	}
+}
+
+func dashboardRendering(r *web.Request, next web.Next) *web.Response {
+	if r.URL.Path == "/dashboard" || strings.HasPrefix(r.URL.Path, "/dashboard/") {
+		inertia.WithoutSSR(r)
+	}
+	return next(r)
 }
 
 func share(r *web.Request) (inertia.Props, error) {
