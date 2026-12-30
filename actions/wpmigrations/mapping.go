@@ -42,6 +42,7 @@ type PreviewRecord struct {
 	Title            string   `json:"title"`
 	TargetTypeKey    string   `json:"targetTypeKey"`
 	Action           string   `json:"action"` // create | update | skip | error | conflict
+	Excluded         bool     `json:"excluded,omitempty"`
 	MappedFieldCount int      `json:"mappedFieldCount"`
 	Diagnostics      []string `json:"diagnostics"`
 }
@@ -675,6 +676,7 @@ func PreviewMapping(
 					Title:         post.Title,
 					TargetTypeKey: target.Key,
 					Action:        "skip",
+					Excluded:      true,
 					Diagnostics:   append([]string{"Excluded by status filter (" + post.Status + ")."}, mediaDiagnostics(snap, post)...),
 				})
 				continue

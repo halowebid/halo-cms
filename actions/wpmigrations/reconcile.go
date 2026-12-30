@@ -141,8 +141,13 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 	}
 
 	present := make(map[string]bool, len(preview.Records))
+	var excluded []string
 	for _, r := range preview.Records {
-		present[recordKey(r.SourceType, r.SourceID, r.Locale)] = true
+		key := recordKey(r.SourceType, r.SourceID, r.Locale)
+		present[key] = true
+		if _, imported := records[key]; r.Excluded && imported {
+			excluded = append(excluded, key)
+		}
 	}
 	var absent []string
 	for key := range records {
@@ -154,6 +159,12 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 	if len(absent) > 0 {
 		checks = append(checks, CutoverCheck{Key: "source_absent", Label: "Review previously imported records missing from this mapping", Passed: false,
 			Detail: fmt.Sprintf("%d absent. Check export coverage before withdrawal. No documents were removed. First missing keys: %s", len(absent), strings.Join(absent[:min(10, len(absent))], ", "))})
+	}
+
+	if len(excluded) > 0 {
+		slices.Sort(excluded)
+		checks = append(checks, CutoverCheck{Key: "source_excluded", Label: "Review previously imported records excluded by the status filter", Passed: false,
+			Detail: fmt.Sprintf("%d excluded. No documents were removed. First excluded keys: %s", len(excluded), strings.Join(excluded[:min(10, len(excluded))], ", "))})
 	}
 
 	ready := true

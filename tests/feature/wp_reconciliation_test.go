@@ -152,4 +152,25 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).AssertSee(`"key":"source_absent"`).AssertSee(`post:103`)
 	client.AssertDatabaseCount("documents", 3)
 	client.AssertDatabaseCount("wp_migration_records", 3)
+
+	excluded := strings.Replace(v2, `"id": 103, "type": "post", "status": "publish"`, `"id": 103, "type": "post", "status": "private"`, 1)
+	auth.Post(path+"/sync", url.Values{"sourceText": {excluded}}).AssertRedirect(path)
+	approved = previewApproval(t, auth, path)
+	for _, mode := range []string{"dry_run", "execute"} {
+		if mode == "execute" {
+			auth.Post(path+"/run", approved).AssertRedirect(path)
+		}
+		auth.Get(path).AssertOK().AssertProp("detail.lastReport.mode", mode).
+			AssertProp("detail.lastReport.skippedCount", 3).
+			AssertProp("detail.lastReport.records.2.sourceId", "103").
+			AssertProp("detail.lastReport.records.2.excluded", true)
+		auth.Get(path + "/reconciliation.json").AssertOK().
+			AssertSee(`"readyForCutover":false`).AssertSee(`"key":"source_excluded"`).AssertSee(`post:103`)
+	}
+	client.AssertDatabaseCount("documents", 3)
+	client.AssertDatabaseCount("wp_migration_records", 3)
+	client.AssertDatabaseCount("content_revisions", 4)
+
+	auth.Post(path+"/sync", url.Values{"sourceText": {v2}}).AssertRedirect(path)
+	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":true`)
 }

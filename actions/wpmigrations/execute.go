@@ -437,10 +437,11 @@ func importApprovedPlan(ctx context.Context, scope models.AccessScope, siteID, p
 				report.Records = append(report.Records, PreviewRecord{
 					SourceID:      post.ID,
 					SourceType:    post.Type,
-					Locale:        post.Locale,
+					Locale:        migrationLocale(target, post),
 					Title:         post.Title,
 					TargetTypeKey: target.Key,
 					Action:        "skip",
+					Excluded:      true,
 					Diagnostics:   append([]string{"Excluded by status filter (" + post.Status + ")."}, mediaDiagnostics(snap, post)...),
 				})
 				continue
