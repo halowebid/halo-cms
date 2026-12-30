@@ -208,9 +208,11 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 		return report.ReviewID
 	}
 	original := reviewID()
+	testCutoverReviewers(t, client, auth, path, original)
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(original)
 	changedSettings := strings.Replace(v2, `"timezone": "UTC"`, `"timezone": "Asia/Tokyo"`, 1)
 	auth.Post(path+"/sync", url.Values{"sourceText": {changedSettings}}).AssertValid().AssertRedirect(path)
+	auth.Get(path + "/reconciliation.json").AssertSee(`"reviewApproved":false`)
 	if reviewID() == original {
 		t.Fatal("settings change reused reconciliation review")
 	}
@@ -218,6 +220,9 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	if reviewID() != original {
 		t.Fatal("identical inputs changed review ID")
 	}
+	adminReport := auth.Get(path + "/reconciliation.json")
+	adminReport.AssertSee(`"reviewApproved":false`)
+	client.AssertDatabaseCount("wp_cutover_reviews", 1)
 	rule := redirects[0]
 	auth.Patch("/dashboard/redirects/"+rule.ID, url.Values{"enabled": {"false"}}).AssertValid()
 	if reviewID() == original {
@@ -292,4 +297,46 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	auth.Delete("/dashboard/redirects/" + rule.ID).AssertValid()
 	auth.Post("/dashboard/redirects", url.Values{"sourcePath": {rule.SourcePath}, "targetUrl": {"/unrelated"}, "statusCode": {"301"}}).AssertValid()
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).AssertSee(`"legacyRedirectsCreated":2`)
+}
+
+func testCutoverReviewers(t *testing.T, client, admin *laraveltest.Client, path, reviewID string) {
+	t.Helper()
+	const password = "fixture reviewer password"
+	review := path + "/review"
+	subjects := map[string]string{"reviewId": reviewID}
+	reviewers := map[string]*laraveltest.Client{}
+	for _, role := range []string{"editorial", "operations", "dataOwner"} {
+		email := strings.ToLower(role) + "@example.com"
+		admin.Post("/dashboard/users", url.Values{"name": {role}, "email": {email}, "password": {password}}).AssertRedirect("/dashboard/users")
+		user, err := model.Query[models.User]().WhereEq("email", email).First(client.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		subjects[role] = user.ID
+		reviewer := client.NewBrowser()
+		reviewer.Post("/auth/login", url.Values{"email": {email}, "password": {password}}).AssertRedirect("/dashboard")
+		reviewers[role] = reviewer
+	}
+	client.NewBrowser().Get(review).AssertRedirect("/auth/login")
+	editorial := subjects["editorial"]
+	subjects["editorial"] = subjects["operations"]
+	admin.PostJSON(review, subjects).AssertStatus(422)
+	subjects["editorial"] = editorial
+	reviewers["editorial"].PostJSON(review, subjects).AssertForbidden()
+	admin.PostJSON(review, subjects).AssertCreated()
+	admin.Get(review).AssertForbidden()
+	round, err := wpactions.CurrentReview(client.Context(), strings.TrimPrefix(path, "/dashboard/migrations/wordpress/"))
+	if err != nil || round.ID == "" {
+		t.Fatal("missing review round", err)
+	}
+	for _, role := range []string{"editorial", "operations", "dataOwner"} {
+		reviewer := reviewers[role]
+		reviewer.Get(review).AssertOK().AssertJSONPath("responsibility", role).AssertJSONPath("report.reviewId", reviewID)
+		reviewer.PostJSON(review+"/approvals", map[string]string{"reviewId": "stale", "roundId": round.ID}).AssertStatus(409)
+		admin.Get(path + "/reconciliation.json").AssertSee(`"reviewApproved":false`)
+		for range 2 {
+			reviewer.PostJSON(review+"/approvals", map[string]string{"reviewId": reviewID, "roundId": round.ID}).AssertStatus(204)
+		}
+	}
+	admin.Get(path + "/reconciliation.json").AssertSee(`"reviewApproved":true`)
 }

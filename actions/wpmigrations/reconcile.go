@@ -24,6 +24,7 @@ type CutoverCheck struct {
 }
 
 type ReconciliationReport struct {
+	ReviewApproved         bool           `json:"reviewApproved"`
 	ReviewID               string         `json:"reviewId,omitempty"`
 	SiteID                 string         `json:"siteId"`
 	SiteName               string         `json:"siteName"`
@@ -213,6 +214,11 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 		return ReconciliationReport{}, err
 	}
 	report.ReviewID = fmt.Sprintf("%x", sha256.Sum256(evidence))
+	review, err := CurrentReview(ctx, siteID)
+	if err != nil {
+		return ReconciliationReport{}, err
+	}
+	report.ReviewApproved = ready && review.ReviewID == report.ReviewID && review.EditorialAt != "" && review.OperationsAt != "" && review.DataOwnerAt != ""
 	return report, nil
 }
 
@@ -247,6 +253,7 @@ func SyncSnapshot(ctx context.Context, siteID string, rawSource []byte) (Migrati
 		"prefix":           snap.Prefix,
 		"timezone":         snap.Timezone,
 		"status":           "synced_pending",
+		"review_round_id":  "",
 		"inventory_json":   string(invRaw),
 		"snapshot_json":    string(snapRaw),
 		"last_report_json": "",
