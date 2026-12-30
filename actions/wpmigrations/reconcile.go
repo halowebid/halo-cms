@@ -239,12 +239,17 @@ func SyncSnapshot(ctx context.Context, siteID string, rawSource []byte) (Migrati
 		return MigrationInventory{}, invalid("The source does not match this WordPress site. Check the installation, blog ID, table prefix, and export format.")
 	}
 	inv := BuildInventory(snap)
-	delta := SnapshotDelta(previous, snap)
-	inv.Delta = &delta
 	snapRaw, err := json.Marshal(snap)
 	if err != nil {
 		return MigrationInventory{}, err
 	}
+	// Compare persisted representations so omitted empty fields do not create changes.
+	var next NormalizedSnapshot
+	if err := json.Unmarshal(snapRaw, &next); err != nil {
+		return MigrationInventory{}, err
+	}
+	delta := SnapshotDelta(previous, next)
+	inv.Delta = &delta
 	invRaw, err := json.Marshal(inv)
 	if err != nil {
 		return MigrationInventory{}, err
