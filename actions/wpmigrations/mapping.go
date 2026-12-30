@@ -524,8 +524,13 @@ type acfChildPath struct {
 	parent, child string
 }
 
+type acfRowIndexes struct {
+	last    int
+	invalid bool
+}
+
 type acfRepeaterSource struct {
-	lastIndex map[acfChildPath]int
+	indexes   map[acfChildPath]acfRowIndexes
 	postID    string
 	meta      map[string]any
 	remaining int
@@ -533,21 +538,26 @@ type acfRepeaterSource struct {
 
 // Index each numeric path segment once, including nested repeater indexes.
 func (acf *acfRepeaterSource) indexRows() {
-	acf.lastIndex = make(map[acfChildPath]int)
+	acf.indexes = make(map[acfChildPath]acfRowIndexes)
 	for key := range acf.meta {
 		for i, char := range key {
-			if char != '_' || i+1 == len(key) || key[i+1] < '0' || key[i+1] > '9' {
+			if char != '_' {
 				continue
 			}
 			raw, child, found := strings.Cut(key[i+1:], "_")
-			if !found {
+			digits := strings.TrimLeft(raw, "+-")
+			if !found || digits == "" || strings.Trim(digits, "0123456789") != "" {
 				continue
 			}
+			path := acfChildPath{parent: key[:i], child: child}
+			indexes := acf.indexes[path]
 			index, err := strconv.Atoi(raw)
-			if err == nil {
-				path := acfChildPath{parent: key[:i], child: child}
-				acf.lastIndex[path] = max(acf.lastIndex[path], index)
+			if err != nil || index < 0 || strconv.Itoa(index) != raw {
+				indexes.invalid = true
+			} else {
+				indexes.last = max(indexes.last, index)
 			}
+			acf.indexes[path] = indexes
 		}
 	}
 }
@@ -611,15 +621,19 @@ func (acf *acfRepeaterSource) rows(prefix string, subfields []models.Field) ([]m
 			return []mappedRepeaterRow{}, []string{prefix + ": invalid ACF repeater row count."}
 		}
 	}
-	if acf.lastIndex == nil {
+	if acf.indexes == nil {
 		acf.indexRows()
 	}
 	for _, field := range subfields {
-		if index, found := acf.lastIndex[acfChildPath{parent: prefix, child: field.Key}]; found && index >= count {
+		indexes, found := acf.indexes[acfChildPath{parent: prefix, child: field.Key}]
+		if indexes.invalid {
+			return nil, []string{fmt.Sprintf("%s: invalid ACF row index for %s.", prefix, field.Key)}
+		}
+		if found && indexes.last >= count {
 			if !declared {
 				return nil, []string{prefix + ": missing ACF repeater row count."}
 			}
-			return nil, []string{fmt.Sprintf("%s_%d: ACF row exceeds declared count.", prefix, index)}
+			return nil, []string{fmt.Sprintf("%s_%d: ACF row exceeds declared count.", prefix, indexes.last)}
 		}
 	}
 	if count > acf.remaining {
