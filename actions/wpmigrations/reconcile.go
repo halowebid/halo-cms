@@ -248,8 +248,9 @@ func (plan migrationPlan) cutoverRequirements() (redirects []siteactions.CreateR
 		if target.Key == "" || (len(rule.IncludeStatuses) > 0 && !slices.Contains(rule.IncludeStatuses, "publish")) {
 			continue
 		}
-		for _, post := range plan.snapshot.Posts {
-			if post.Type != rule.SourcePostType || post.Status != "publish" {
+		posts, _ := translationPosts(plan.snapshot, plan.mapping, target, rule.SourcePostType)
+		for _, post := range posts {
+			if post.Status != "publish" {
 				continue
 			}
 			locale := migrationLocale(target, post)

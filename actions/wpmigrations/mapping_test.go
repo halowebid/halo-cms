@@ -30,11 +30,13 @@ func TestAutoMatchAndPreviewWorkedPropertyMigration(t *testing.T) {
 	inv := BuildInventory(snap)
 
 	propertyType := models.PostType{
-		ID:       "typeProp0000000000001",
-		Key:      "properties",
-		Label:    "Property",
-		Plural:   "Properties",
-		ActiveID: "revProp00000000000001",
+		ID:            "typeProp0000000000001",
+		Key:           "properties",
+		Label:         "Property",
+		Plural:        "Properties",
+		ActiveID:      "revProp00000000000001",
+		Locales:       []string{"en", "fr"},
+		DefaultLocale: "en",
 		Fields: []models.Field{
 			{ID: "f_title", Key: "title", Label: "Title", Kind: "text", Required: true},
 			{ID: "f_slug", Key: "slug", Label: "Slug", Kind: "slug", Required: true},

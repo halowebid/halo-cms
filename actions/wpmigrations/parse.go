@@ -27,6 +27,7 @@ type NormalizedSnapshot struct {
 	Languages          []string                    `json:"languages,omitempty"`
 	Plugins            []string                    `json:"plugins,omitempty"`
 	Posts              []NormalizedPost            `json:"posts"`
+	TranslationGroups  []TranslationGroup          `json:"translationGroups,omitempty"`
 	ACFFieldKeys       []string                    `json:"acfFieldKeys,omitempty"`
 	Taxonomies         map[string][]string         `json:"taxonomies,omitempty"`
 	CustomTables       map[string][]map[string]any `json:"customTables,omitempty"`
@@ -121,7 +122,15 @@ type rawSnapshotFile struct {
 		Taxonomies         map[string][]string         `json:"taxonomies"`
 		CustomTables       map[string][]map[string]any `json:"custom_tables"`
 		MediaReferences    []MediaReference            `json:"media_references"`
-		Posts              []struct {
+		TranslationGroups  []struct {
+			Plugin  string `json:"plugin"`
+			ID      any    `json:"id"`
+			Members []struct {
+				PostID   any    `json:"post_id"`
+				Language string `json:"language"`
+			} `json:"members"`
+		} `json:"translation_groups"`
+		Posts []struct {
 			ID            any            `json:"id"`
 			Type          string         `json:"type"`
 			Status        string         `json:"status"`
@@ -192,6 +201,13 @@ func parseJSONSnapshot(data []byte) (NormalizedSnapshot, error) {
 		MediaReferences:    site.MediaReferences,
 		MediaManifest:      raw.MediaManifest,
 		Posts:              make([]NormalizedPost, 0, len(site.Posts)),
+	}
+	for _, group := range site.TranslationGroups {
+		g := TranslationGroup{Plugin: group.Plugin, ID: stringifyID(group.ID)}
+		for _, member := range group.Members {
+			g.Members = append(g.Members, TranslationMember{PostID: stringifyID(member.PostID), Language: strings.TrimSpace(member.Language)})
+		}
+		snap.TranslationGroups = append(snap.TranslationGroups, g)
 	}
 	for _, p := range site.Posts {
 		loc := ""

@@ -340,7 +340,7 @@ func (plan *migrationPlan) refreshPreview() error {
 		Schemas, Images                    map[string]string
 		Records                            map[string]migratedRecordRow
 		Totals                             [5]int
-	}{"wordpress-v12", row.ID, row.SnapshotJSON, row.MappingJSON, schemas, plan.images, plan.existing, [5]int{report.TotalRecords, report.CreatedCount, report.UpdatedCount, report.SkippedCount, report.ErrorCount}})
+	}{"wordpress-v13", row.ID, row.SnapshotJSON, row.MappingJSON, schemas, plan.images, plan.existing, [5]int{report.TotalRecords, report.CreatedCount, report.UpdatedCount, report.SkippedCount, report.ErrorCount}})
 	if err != nil {
 		return err
 	}
@@ -473,22 +473,20 @@ importRules:
 			continue
 		}
 		// Order primary posts before translations so translation_of resolves to parent documentId.
-		var primaryPosts, translationPosts []NormalizedPost
-		for _, p := range snap.Posts {
-			if p.Type != rule.SourcePostType {
-				continue
-			}
+		var primaryPosts, translatedPosts []NormalizedPost
+		posts, translationIssues := translationPosts(snap, mapping, target, rule.SourcePostType)
+		for _, p := range posts {
 			if p.TranslationOf != "" {
 				included := len(rule.IncludeStatuses) == 0 || slices.Contains(rule.IncludeStatuses, p.Status)
 				if request.Operation == "batch" && included && (len(target.Locales) == 0 || migrationLocale(target, p) == target.DefaultLocale) {
 					return MigrationReport{}, invalid("Map each translation to a non-default locale before importing batches.")
 				}
-				translationPosts = append(translationPosts, p)
+				translatedPosts = append(translatedPosts, p)
 			} else {
 				primaryPosts = append(primaryPosts, p)
 			}
 		}
-		ordered := append(primaryPosts, translationPosts...)
+		ordered := append(primaryPosts, translatedPosts...)
 
 		for _, post := range ordered {
 			position++
@@ -531,6 +529,11 @@ importRules:
 			report.TotalRecords++
 			transformed := transformPost(snap, post, rule, target, plan.images)
 			transformed.validateRelations(target, relationTypes)
+			issues := append(translationIssues[post.ID], translationSafety(post, posts, rule, target, existing)...)
+			if len(issues) > 0 {
+				transformed.Diagnostics = append(transformed.Diagnostics, issues...)
+				transformed.FatalError = true
+			}
 			if transformed.FatalError {
 				report.ErrorCount++
 				report.Records = append(report.Records, PreviewRecord{
@@ -613,6 +616,8 @@ importRules:
 					currentEntry, getErr := entries.Get(ctx, scope, target.ID, parentDocID, writeLocale)
 					if getErr != nil {
 						writeErr = getErr
+					} else if destinationErr := checkTranslationDestination(currentEntry); destinationErr != nil {
+						writeErr = destinationErr
 					} else {
 						docID, writeErr = entries.Write(ctx, scope, target.ID, parentDocID, "update", entries.Input{
 							SchemaRevision: target.ActiveID,

@@ -32,7 +32,8 @@ type TypeMappingRule struct {
 }
 
 type MigrationMapping struct {
-	Types []TypeMappingRule `json:"types"`
+	Types   []TypeMappingRule `json:"types"`
+	Locales map[string]string `json:"locales,omitempty"`
 }
 
 type PreviewRecord struct {
@@ -834,10 +835,8 @@ func PreviewMapping(
 				report.Joins = append(report.Joins, inspectJoin(snap, rule.SourcePostType, field))
 			}
 		}
-		for _, post := range snap.Posts {
-			if post.Type != rule.SourcePostType {
-				continue
-			}
+		posts, translationIssues := translationPosts(snap, mapping, target, rule.SourcePostType)
+		for _, post := range posts {
 			if len(rule.IncludeStatuses) > 0 && !slices.Contains(rule.IncludeStatuses, post.Status) {
 				report.TotalRecords++
 				report.SkippedCount++
@@ -857,6 +856,11 @@ func PreviewMapping(
 			report.TotalRecords++
 			transformed := transformPost(snap, post, rule, target, mediaByURL)
 			transformed.validateRelations(target, relationTypes)
+			issues := append(translationIssues[post.ID], translationSafety(post, posts, rule, target, existing)...)
+			if len(issues) > 0 {
+				transformed.Diagnostics = append(transformed.Diagnostics, issues...)
+				transformed.FatalError = true
+			}
 			locale := migrationLocale(target, post)
 			recKey := recordKey(post.Type, post.ID, locale)
 			action := "create"

@@ -543,6 +543,64 @@ func TestWordPressBatchTranslation(t *testing.T) {
 	auth.AssertDatabaseHas("wp_migration_records", db.Values{"source_id": "26", "document_id": parent.DocumentID, "locale": "fr"})
 }
 
+func TestWordPressTranslationGroupsImportAndRejectDuplicates(t *testing.T) {
+	client := migrationInstallation(t)
+	admin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := client.ActingAs(&admin)
+	fields, err := json.Marshal([]models.Field{
+		{Key: "title", Label: "Title", Kind: "text", Required: true, Localized: true},
+		{Key: "slug", Label: "Slug", Kind: "slug", Required: true, Localized: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth.Post(postTypesPath, url.Values{
+		"label": {"Post"}, "plural": {"Posts"}, "key": {"post"}, "kind": {"collection"},
+		"localesJson": {`["en","fr"]`}, "defaultLocale": {"en"}, "fieldsJson": {string(fields)},
+	}).AssertValid()
+	var pt models.PostType
+	auth.Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { pt = value; return value.ID != "" }).Etc()
+	})
+	auth.Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{"candidateId": {pt.CandidateID}, "activeId": {""}}).AssertValid()
+
+	posts := batchArticles(7)
+	source := `{"installation":"groups","sites":[{"blog_id":1,"prefix":"wp_","posts":[` + strings.Join(posts, ",") + `],"custom_tables":{"wp_icl_translations":[{"trid":10,"element_type":"post_post","element_id":1,"language_code":"en"},{"trid":10,"element_type":"post_post","element_id":2,"language_code":"fr"}]},"translation_groups":[{"plugin":"polylang","id":"20","members":[{"post_id":3,"language":"en"},{"post_id":4,"language":"fr"}]},{"plugin":"polylang","id":"30","members":[{"post_id":5,"language":"en"},{"post_id":6,"language":"fr"},{"post_id":7,"language":"fr"}]}]}]}`
+	const base = "/dashboard/migrations/wordpress"
+	auth.Post(base, url.Values{"name": {"Groups"}, "sourceText": {source}}).AssertValid()
+	sites, err := wpmigrations.ListSites(auth.Context())
+	if err != nil || len(sites) != 1 {
+		t.Fatalf("missing site: %v", err)
+	}
+	path := base + "/" + sites[0].ID
+	approval := previewApproval(t, auth, path)
+	auth.Get(path).AssertProp("detail.lastReport.createdCount", 4).AssertProp("detail.lastReport.errorCount", 3)
+	auth.Post(path+"/run", approval).AssertValid().AssertRedirect(path)
+	auth.Get(path).AssertProp("detail.lastReport.createdCount", 4).AssertProp("detail.lastReport.errorCount", 3)
+	auth.AssertDatabaseCount("documents", 2)
+	auth.AssertDatabaseCount("document_variants", 4)
+	auth.AssertDatabaseCount("wp_migration_records", 4)
+	type imported struct {
+		DocumentID string `db:"document_id"`
+	}
+	for _, pair := range [][2]string{{"1", "2"}, {"3", "4"}} {
+		parent, err := db.Table("wp_migration_records").WhereEq("source_id", pair[0]).WhereEq("locale", "en").Select("document_id").First[imported](auth.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		auth.AssertDatabaseHas("wp_migration_records", db.Values{"source_id": pair[1], "locale": "fr", "document_id": parent.DocumentID})
+	}
+	for _, id := range []string{"5", "6", "7"} {
+		auth.AssertDatabaseMissing("wp_migration_records", db.Values{"source_id": id})
+	}
+	auth.Post(path+"/run", previewApproval(t, auth, path)).AssertValid().AssertRedirect(path)
+	auth.Get(path).AssertProp("detail.lastReport.skippedCount", 4).AssertProp("detail.lastReport.errorCount", 3)
+	auth.AssertDatabaseCount("documents", 2)
+}
+
 func TestWordPressBatchProcessRestart(t *testing.T) {
 	t.Setenv("INERTIA_SSR", "false")
 	const committed = 73
