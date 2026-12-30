@@ -208,7 +208,7 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 		return report.ReviewID
 	}
 	original := reviewID()
-	testCutoverReviewers(t, client, auth, path, original)
+	testCutoverReviewers(t, client, auth, path, original, pt)
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(original)
 	// The second site reuses WordPress IDs but has independent URLs and approval.
 	second := strings.NewReplacer("wp-prod", "wp-secondary", "first-post", "secondary-first", "second-post", "secondary-second").Replace(v1)
@@ -271,7 +271,7 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	partial = strings.Replace(partial, `"type": "post", "status": "publish", "slug": "third-post"`, `"type": "attachment", "status": "inherit", "slug": "third-post"`, 1)
 	auth.Post(path+"/sync", url.Values{"sourceText": {partial}}).AssertRedirect(path)
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).AssertSee(`"key":"source_absent"`).AssertSee(`post:103`)
-	client.AssertDatabaseCount("documents", 3)
+	client.AssertDatabaseCount("documents", 4)
 	client.AssertDatabaseCount("wp_migration_records", 3)
 
 	excluded := strings.Replace(v2, `"id": 103, "type": "post", "status": "publish"`, `"id": 103, "type": "post", "status": "private"`, 1)
@@ -288,9 +288,9 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 		auth.Get(path + "/reconciliation.json").AssertOK().
 			AssertSee(`"readyForCutover":false`).AssertSee(`"key":"source_excluded"`).AssertSee(`post:103`)
 	}
-	client.AssertDatabaseCount("documents", 3)
+	client.AssertDatabaseCount("documents", 4)
 	client.AssertDatabaseCount("wp_migration_records", 3)
-	client.AssertDatabaseCount("content_revisions", 4)
+	client.AssertDatabaseCount("content_revisions", 5)
 
 	auth.Post(path+"/sync", url.Values{"sourceText": {v2}}).AssertRedirect(path)
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":true`)
@@ -302,9 +302,9 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 		secondary := "/dashboard/migrations/wordpress/" + site.ID
 		approval := previewApproval(t, auth, secondary)
 		auth.Post(secondary+"/run", approved).AssertInvalid("form")
-		client.AssertDatabaseCount("documents", 3)
+		client.AssertDatabaseCount("documents", 4)
 		auth.Post(secondary+"/run", approval).AssertRedirect(secondary)
-		client.AssertDatabaseCount("documents", 5)
+		client.AssertDatabaseCount("documents", 6)
 		client.AssertDatabaseCount("wp_migration_records", 5)
 		auth.Get(secondary + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).
 			AssertSee(`"existingDocumentCount":2`).AssertSee(`"publishedDocumentCount":0`)
@@ -319,7 +319,7 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).AssertSee(`"legacyRedirectsCreated":2`)
 }
 
-func testCutoverReviewers(t *testing.T, client, admin *laraveltest.Client, path, reviewID string) {
+func testCutoverReviewers(t *testing.T, client, admin *laraveltest.Client, path, reviewID string, pt models.PostType) {
 	t.Helper()
 	const password = "fixture reviewer password"
 	review := path + "/review"
@@ -377,5 +377,5 @@ func testCutoverReviewers(t *testing.T, client, admin *laraveltest.Client, path,
 	admin.Get(drill).AssertOK().AssertJSONPath("fallbackRef", "fixture-router-v1").AssertJSONPath("roundId", roundID)
 	reviewers["editorial"].Get(drill + "/ledger").AssertForbidden()
 	reviewers["editorial"].Get(drill).AssertForbidden()
-	checkRehearsalLedger(t, admin, client.NewBrowser(), drill)
+	checkRehearsalLedger(t, admin, client.NewBrowser(), drill, pt)
 }
