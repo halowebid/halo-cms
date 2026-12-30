@@ -41,6 +41,19 @@ func previewApproval(t *testing.T, client *laraveltest.Client, path string) url.
 	return url.Values{"planId": {plan}}
 }
 
+func interruptReportWrite(t *testing.T, auth *laraveltest.Client, path string, approval url.Values) {
+	t.Helper()
+	if _, err := db.Exec(auth.Context(), "ALTER TABLE wp_migration_runs RENAME TO unavailable_runs"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := db.Exec(auth.Context(), "ALTER TABLE unavailable_runs RENAME TO wp_migration_runs"); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	auth.Post(path+"/run", approval).AssertStatus(http.StatusInternalServerError).AssertDontSee("wp_migration_runs")
+}
+
 func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testing.T) {
 	client := migrationInstallation(t)
 
@@ -164,18 +177,7 @@ func TestWordPressSnapshotMigrationDryRunExecuteRelationsAndIdempotency(t *testi
 	client.AssertDatabaseCount("documents", 0)
 	approval := url.Values{"planId": {previewDetail.LastReport.PlanID}}
 	auth.Post(path+"/run", url.Values{"planId": {previewDetail.LastReport.PlanID}, "operation": {"batch"}}).AssertInvalid("form")
-	// Fail the final report write after the import has resolved relationships.
-	func() {
-		if _, err := db.Exec(client.Context(), "ALTER TABLE wp_migration_runs RENAME TO unavailable_runs"); err != nil {
-			t.Fatal(err)
-		}
-		defer func() {
-			if _, err := db.Exec(client.Context(), "ALTER TABLE unavailable_runs RENAME TO wp_migration_runs"); err != nil {
-				t.Fatal(err)
-			}
-		}()
-		auth.Post(path+"/run", approval).AssertStatus(http.StatusInternalServerError).AssertDontSee("wp_migration_runs")
-	}()
+	interruptReportWrite(t, auth, path, approval)
 	for _, table := range []string{"documents", "document_variants", "wp_migration_records", "content_revisions", "revision_references"} {
 		client.AssertDatabaseCount(table, 0)
 	}
@@ -372,6 +374,10 @@ func TestWordPressBatchRecovery(t *testing.T) {
 	auth.Post(path+"/run", first).AssertInvalid("form")
 	second := checkpoint(25, 25, "paused")
 	auth.Post(path+"/run", url.Values{"planId": {second.Get("planId")}}).AssertInvalid("form")
+	interruptReportWrite(t, auth, path, second)
+	if retry := checkpoint(25, 25, "paused"); retry.Get("planId") != second.Get("planId") {
+		t.Fatal("failed batch consumed the saved approval")
+	}
 	auth.Post(path+"/run", second).AssertValid().AssertRedirect(path)
 	third := checkpoint(50, 50, "paused")
 	third.Set("operation", "cancel")
