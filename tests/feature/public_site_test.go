@@ -117,6 +117,29 @@ func TestPublicWebsiteMenusRedirectsAndSitemap(t *testing.T) {
 		"clearJson":      {"[]"},
 	}).AssertValid()
 
+	client.Get("/content/articles").AssertDontSee("Main Menu")
+	menus, err := siteactions.ListMenus(client.Context())
+	if err != nil || len(menus) != 1 {
+		t.Fatal(menus, err)
+	}
+	publishMenu := "/dashboard/menus/" + menus[0].ID + "/publish"
+	auth.Post(publishMenu, url.Values{"revision": {"wrong"}}).AssertInvalid()
+	auth.Post(publishMenu, url.Values{"revision": {menus[0].Revision}}).AssertRedirect("/dashboard/menus")
+	auth.Post("/dashboard/menus", url.Values{"key": {"primary"}, "name": {"Draft menu"}, "location": {"header"}, "itemsJson": {string(menuItems)}}).AssertValid()
+	auth.Post(publishMenu, url.Values{"revision": {menus[0].Revision}}).AssertInvalid()
+	client.Get("/content/articles").AssertDontSee("Draft menu")
+	fr, err := siteactions.PublishedMenu(client.Context(), "header", "fr")
+	if err != nil || fr != nil {
+		t.Fatal(fr, err)
+	}
+	auth.Post("/dashboard/menus", url.Values{"key": {"links"}, "name": {"Related"}, "location": {"footer"}, "itemsJson": {`[{"label":"Private after withdrawal","url":"/content/articles/hello-public-world"}]`}}).AssertValid()
+	menus, err = siteactions.ListMenus(client.Context())
+	if err != nil || len(menus) != 2 {
+		t.Fatal(menus, err)
+	}
+	auth.Post("/dashboard/menus/"+menus[0].ID+"/publish", url.Values{"revision": {menus[0].Revision}}).AssertValid()
+	client.Get("/content/articles").AssertProp("footerMenu.items.0.label", "Private after withdrawal")
+	client.AssertDatabaseCount("menu_publications", 2)
 	// Unauthenticated visitor sees published collection, published entry, and header menu — never Secret Draft Title!
 	client.Get("/content/articles").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("items.0.title", func(v string) bool { return v == "Hello Public World" }).
@@ -213,6 +236,7 @@ func TestPublicWebsiteMenusRedirectsAndSitemap(t *testing.T) {
 	}).AssertValid().AssertRedirect(document + "/edit")
 	client.Get("/content/articles/" + docID).AssertStatus(http.StatusGone)
 	client.Get("/content/articles/hello-public-world").AssertStatus(http.StatusNotFound).AssertDontSee("Secret Draft Title")
+	client.Get("/content/articles").AssertOK().AssertDontSee("Private after withdrawal")
 	client.Get("/content/articles").AssertOK().AssertPropMissing("items.0")
 	client.Get("/sitemap.xml").AssertOK().AssertDontSee("hello-public-world")
 	auth.Get(document+"/edit").AssertOK().AssertProp("entry.draftId", privateDraft).

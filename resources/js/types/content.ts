@@ -387,6 +387,7 @@ export interface MenuItem {
 }
 
 export interface SiteMenu {
+  revision?: string
   id: string
   key: string
   name: string

@@ -152,8 +152,8 @@ func PublicCollection(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	headerMenu, _ := siteactions.GetMenuByLocation(r, "header")
-	footerMenu, _ := siteactions.GetMenuByLocation(r, "footer")
+	headerMenu, _ := siteactions.PublishedMenu(r, "header", query.Locale)
+	footerMenu, _ := siteactions.PublishedMenu(r, "footer", query.Locale)
 	base := strings.TrimRight(config.From(r).App.URL, "/")
 	return inertia.Render("public/collection", inertia.Props{
 		"postType":     pt,
@@ -179,8 +179,8 @@ func PublicEntry(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	headerMenu, _ := siteactions.GetMenuByLocation(r, "header")
-	footerMenu, _ := siteactions.GetMenuByLocation(r, "footer")
+	headerMenu, _ := siteactions.PublishedMenu(r, "header", query.Locale)
+	footerMenu, _ := siteactions.PublishedMenu(r, "footer", query.Locale)
 	base := strings.TrimRight(config.From(r).App.URL, "/")
 	return inertia.Render("public/entry", inertia.Props{
 		"document":     doc,

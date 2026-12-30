@@ -168,7 +168,7 @@ export function MenuEditorForm({ initial }: { initial?: SiteMenu }) {
                   Add link
                 </Button>
                 <Button type="submit" size="sm" disabled={processing}>
-                  Save menu
+                  Save draft
                 </Button>
               </HStack>
             </Stack>
@@ -248,6 +248,25 @@ export function MenuCard({ menu }: { menu: SiteMenu }) {
             )}
           </Form>
         </Box>
+        <Form action={`/dashboard/menus/${menu.id}/publish`} method="post">
+          {({ processing, errors }) => (
+            <Stack>
+              <input type="hidden" name="revision" value={menu.revision} />
+              <Label htmlFor={`publish-locale-${menu.id}`}>
+                Locale (blank for default)
+              </Label>
+              <Input
+                id={`publish-locale-${menu.id}`}
+                name="locale"
+                maxLength={64}
+              />
+              <FormErrors errors={errors} />
+              <Button type="submit" disabled={processing}>
+                Publish to {menu.location}
+              </Button>
+            </Stack>
+          )}
+        </Form>
         {menu.items.length === 0 ? (
           <Text size="small" tone="muted">
             No links in this menu.

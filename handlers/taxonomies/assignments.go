@@ -70,7 +70,7 @@ func PublicArchive(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	header, _ := siteactions.GetMenuByLocation(r, "header")
-	footer, _ := siteactions.GetMenuByLocation(r, "footer")
+	header, _ := siteactions.PublishedMenu(r, "header", query.Locale)
+	footer, _ := siteactions.PublishedMenu(r, "footer", query.Locale)
 	return inertia.Render("public/archive", inertia.Props{"term": archive.Term, "items": archive.Items, "count": archive.Count, "page": archive.Page, "hasMore": archive.HasMore, "locale": query.Locale, "headerMenu": header, "footerMenu": footer, "canonicalUrl": strings.TrimRight(config.From(r).App.URL, "/") + r.URL.Path})
 }

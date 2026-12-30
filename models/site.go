@@ -8,6 +8,7 @@ type MenuItem struct {
 }
 
 type SiteMenu struct {
+	Revision string     `json:"revision,omitempty"`
 	ID       string     `json:"id"`
 	Key      string     `json:"key"`
 	Name     string     `json:"name"`

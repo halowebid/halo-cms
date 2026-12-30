@@ -113,11 +113,11 @@ func Contact(r *web.Request) *web.Response {
 	if revision.Version == 0 {
 		return web.Abort(http.StatusNotFound)
 	}
-	header, err := site.GetMenuByLocation(r, "header")
+	header, err := site.PublishedMenu(r, "header", "")
 	if err != nil {
 		return failure(err)
 	}
-	footer, err := site.GetMenuByLocation(r, "footer")
+	footer, err := site.PublishedMenu(r, "footer", "")
 	if err != nil {
 		return failure(err)
 	}

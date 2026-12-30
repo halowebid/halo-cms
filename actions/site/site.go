@@ -159,28 +159,11 @@ func ListMenus(ctx context.Context) ([]models.SiteMenu, error) {
 	}
 	out := make([]models.SiteMenu, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, decodeMenu(row))
+		menu := decodeMenu(row)
+		menu.Revision = menuRevision(row)
+		out = append(out, menu)
 	}
 	return out, nil
-}
-
-func GetMenuByLocation(ctx context.Context, location string) (*models.SiteMenu, error) {
-	row, err := db.Table("site_menus").
-		Select("id", "key", "name", "location", "items_json").
-		WhereEq("location", location).
-		OrderBy("key").
-		First[menuRow](ctx)
-	if db.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	menu, err := decodePublicMenu(row)
-	if err != nil {
-		return nil, err
-	}
-	return &menu, nil
 }
 
 func SaveMenu(ctx context.Context, in SaveMenuInput) (models.SiteMenu, error) {

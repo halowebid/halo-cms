@@ -53,4 +53,5 @@ var All = []db.Migration{
 	{Name: "2026_12_23_000001_create_taxonomy_terms", Run: CreateTaxonomyTerms},
 	{Name: "2026_12_23_000002_create_term_assignments", Run: CreateTermAssignments},
 	{Name: "2026_12_25_000000_add_shared_publication", Run: AddSharedPublication},
+	{Name: "2026_12_26_000000_create_menu_publications", Run: createMenuPublications},
 }
