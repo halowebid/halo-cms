@@ -1,13 +1,17 @@
 package models
 
 type APIToken struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	TokenPrefix string   `json:"tokenPrefix"`
-	Scopes      []string `json:"scopes"`
-	LastUsedAt  string   `json:"lastUsedAt"`
-	Revoked     bool     `json:"revoked"`
-	Creator     string   `json:"creator"`
+	ID          string              `json:"id"`
+	Name        string              `json:"name"`
+	Description string              `json:"description,omitempty"`
+	Audience    string              `json:"audience"`
+	TokenPrefix string              `json:"tokenPrefix"`
+	Scopes      []string            `json:"scopes"`
+	Grants      map[string][]string `json:"grants,omitempty"`
+	ExpiresAt   string              `json:"expiresAt,omitempty"`
+	LastUsedAt  string              `json:"lastUsedAt"`
+	Revoked     bool                `json:"revoked"`
+	Creator     string              `json:"creator"`
 }
 
 type Webhook struct {

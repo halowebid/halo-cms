@@ -64,4 +64,7 @@ var All = []db.Migration{
 	{Name: "2026_12_29_000003_create_editorial_releases", Run: createEditorialReleases},
 	{Name: "2026_12_29_000004_create_editorial_release_items", Run: createEditorialReleaseItems},
 	{Name: "2026_12_29_000005_create_webhook_deliveries", Run: createWebhookDeliveries},
+	{Name: "2026_12_30_000000_add_api_token_lifecycle", Run: addAPITokenLifecycle},
+	{Name: "2026_12_30_000001_create_delivery_policies", Run: createDeliveryPolicies},
+	{Name: "2026_12_30_000002_create_delivery_settings", Run: createDeliverySettings},
 }

@@ -23,7 +23,23 @@ import (
 	"go.laravel.com/db"
 )
 
-var allowedScopes = []string{"content:read", "menus:read"}
+var allowedScopes = []string{
+	"content:read",
+	"content:write",
+	"content:publish",
+	"content:draft",
+	"menus:read",
+	"admin:read",
+	"admin:write",
+	"transfer:push",
+	"transfer:pull",
+}
+var allowedAudiences = []string{
+	models.TokenAudienceContent,
+	models.TokenAudienceAdmin,
+	models.TokenAudienceTransfer,
+}
+var allowedGrantActions = []string{"read", "read_draft", "create", "update", "delete", "publish"}
 var allowedEvents = []string{
 	"content.published",
 	"content.unpublished",
@@ -33,6 +49,16 @@ var allowedEvents = []string{
 	"release.completed",
 }
 
+type TokenOptions struct {
+	Name        string
+	Description string
+	Audience    string
+	Scopes      []string
+	Grants      map[string][]string
+	ExpiresAt   string
+	Creator     string
+}
+
 type DispatchOptions struct {
 	DeliveryKey           string
 	ExcludeIfSubscribedTo string
@@ -40,14 +66,18 @@ type DispatchOptions struct {
 }
 
 type tokenRow struct {
-	ID          string `db:"id"`
-	Name        string `db:"name"`
-	TokenPrefix string `db:"token_prefix"`
-	TokenHash   string `db:"token_hash"`
-	Scopes      string `db:"scopes"`
-	LastUsedAt  string `db:"last_used_at"`
-	Revoked     bool   `db:"revoked"`
-	Creator     string `db:"creator"`
+	ID          string     `db:"id"`
+	Name        string     `db:"name"`
+	Description string     `db:"description"`
+	Audience    string     `db:"audience"`
+	TokenPrefix string     `db:"token_prefix"`
+	TokenHash   string     `db:"token_hash"`
+	Scopes      string     `db:"scopes"`
+	GrantsJSON  *string    `db:"grants_json"`
+	ExpiresAt   *time.Time `db:"expires_at"`
+	LastUsedAt  string     `db:"last_used_at"`
+	Revoked     bool       `db:"revoked"`
+	Creator     string     `db:"creator"`
 }
 
 type webhookRow struct {
@@ -86,9 +116,70 @@ func randomHex(nBytes int) (string, error) {
 	return hex.EncodeToString(buf), nil
 }
 
+func decodeGrants(raw *string) map[string][]string {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return nil
+	}
+	var out map[string][]string
+	if json.Unmarshal([]byte(*raw), &out) != nil || len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func sanitizeGrants(raw map[string][]string) map[string][]string {
+	if len(raw) == 0 {
+		return nil
+	}
+	clean := map[string][]string{}
+	for typeKey, actions := range raw {
+		typeKey = strings.TrimSpace(typeKey)
+		if typeKey == "" {
+			continue
+		}
+		var list []string
+		for _, act := range actions {
+			act = strings.TrimSpace(act)
+			if slices.Contains(allowedGrantActions, act) && !slices.Contains(list, act) {
+				list = append(list, act)
+			}
+		}
+		if len(list) > 0 {
+			clean[typeKey] = list
+		}
+	}
+	if len(clean) == 0 {
+		return nil
+	}
+	return clean
+}
+
+func decodeTokenRow(r tokenRow) models.APIToken {
+	aud := r.Audience
+	if aud == "" {
+		aud = models.TokenAudienceContent
+	}
+	tok := models.APIToken{
+		ID:          r.ID,
+		Name:        r.Name,
+		Description: r.Description,
+		Audience:    aud,
+		TokenPrefix: r.TokenPrefix,
+		Scopes:      parseCSV(r.Scopes),
+		Grants:      decodeGrants(r.GrantsJSON),
+		LastUsedAt:  r.LastUsedAt,
+		Revoked:     r.Revoked,
+		Creator:     r.Creator,
+	}
+	if r.ExpiresAt != nil {
+		tok.ExpiresAt = r.ExpiresAt.UTC().Format(time.RFC3339)
+	}
+	return tok
+}
+
 func ListTokens(ctx context.Context) ([]models.APIToken, error) {
 	rows, err := db.Table("cms_api_tokens").
-		Select("id", "name", "token_prefix", "token_hash", "scopes", "last_used_at", "revoked", "creator").
+		Select("id", "name", "description", "audience", "token_prefix", "token_hash", "scopes", "grants_json", "expires_at", "last_used_at", "revoked", "creator").
 		OrderByDesc("created_at").OrderByDesc("id").
 		Get[tokenRow](ctx)
 	if err != nil {
@@ -96,71 +187,226 @@ func ListTokens(ctx context.Context) ([]models.APIToken, error) {
 	}
 	out := make([]models.APIToken, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, models.APIToken{
-			ID:          r.ID,
-			Name:        r.Name,
-			TokenPrefix: r.TokenPrefix,
-			Scopes:      parseCSV(r.Scopes),
-			LastUsedAt:  r.LastUsedAt,
-			Revoked:     r.Revoked,
-			Creator:     r.Creator,
-		})
+		out = append(out, decodeTokenRow(r))
 	}
 	return out, nil
 }
 
 func CreateToken(ctx context.Context, name string, scopes []string, creator string) (models.APIToken, string, error) {
-	name = strings.TrimSpace(name)
+	return CreateTokenWithOptions(ctx, TokenOptions{
+		Name:     name,
+		Audience: models.TokenAudienceContent,
+		Scopes:   scopes,
+		Creator:  creator,
+	})
+}
+
+func CreateTokenWithOptions(ctx context.Context, opts TokenOptions) (models.APIToken, string, error) {
+	name := strings.TrimSpace(opts.Name)
 	if name == "" || len(name) > 120 {
 		return models.APIToken{}, "", &models.ValidationError{
 			Message: "Token name is required.",
 			Fields:  map[string][]string{"name": {"Enter a token name (max 120 characters)."}},
 		}
 	}
-	cleanScopes := make([]string, 0, len(scopes))
-	for _, sc := range scopes {
+	audience := strings.TrimSpace(opts.Audience)
+	if audience == "" {
+		audience = models.TokenAudienceContent
+	}
+	if !slices.Contains(allowedAudiences, audience) {
+		return models.APIToken{}, "", &models.ValidationError{
+			Message: "Invalid token audience.",
+			Fields:  map[string][]string{"audience": {"Choose content, admin, or transfer."}},
+		}
+	}
+	var expiresAt *time.Time
+	if strings.TrimSpace(opts.ExpiresAt) != "" {
+		parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(opts.ExpiresAt))
+		if err != nil {
+			return models.APIToken{}, "", &models.ValidationError{
+				Message: "Invalid token expiration timestamp.",
+				Fields:  map[string][]string{"expiresAt": {"Use RFC3339 format such as 2027-01-01T00:00:00Z."}},
+			}
+		}
+		utc := parsed.UTC()
+		expiresAt = &utc
+	}
+	cleanScopes := make([]string, 0, len(opts.Scopes))
+	for _, sc := range opts.Scopes {
 		trimmed := strings.TrimSpace(sc)
 		if slices.Contains(allowedScopes, trimmed) && !slices.Contains(cleanScopes, trimmed) {
 			cleanScopes = append(cleanScopes, trimmed)
 		}
 	}
-	if len(cleanScopes) == 0 {
-		cleanScopes = []string{"content:read"}
+	cleanGrants := sanitizeGrants(opts.Grants)
+	if len(cleanScopes) == 0 && len(cleanGrants) == 0 {
+		switch audience {
+		case models.TokenAudienceAdmin:
+			cleanScopes = []string{"admin:read"}
+		case models.TokenAudienceTransfer:
+			cleanScopes = []string{"transfer:pull"}
+		default:
+			cleanScopes = []string{"content:read"}
+		}
 	}
 
 	rawHex, err := randomHex(24)
 	if err != nil {
 		return models.APIToken{}, "", err
 	}
-	rawToken := "halo_" + rawHex
-	prefix := rawToken[:13]
+	prefixTag := "halo_"
+	if audience == models.TokenAudienceAdmin {
+		prefixTag = "haloadm_"
+	} else if audience == models.TokenAudienceTransfer {
+		prefixTag = "haloxfr_"
+	}
+	rawToken := prefixTag + rawHex
+	prefix := rawToken[:min(len(rawToken), 14)]
 	id, err := nanoid.New()
 	if err != nil {
 		return models.APIToken{}, "", err
+	}
+	var grantsStr *string
+	if len(cleanGrants) > 0 {
+		rawGrants, _ := json.Marshal(cleanGrants)
+		s := string(rawGrants)
+		grantsStr = &s
 	}
 	now := date.Now(ctx).UTC()
 	if err := db.Table("cms_api_tokens").Insert(ctx, db.Values{
 		"id":           id,
 		"name":         name,
+		"description":  strings.TrimSpace(opts.Description),
+		"audience":     audience,
 		"token_prefix": prefix,
 		"token_hash":   hashToken(rawToken),
 		"scopes":       strings.Join(cleanScopes, ","),
+		"grants_json":  grantsStr,
+		"expires_at":   expiresAt,
 		"last_used_at": "",
 		"revoked":      false,
-		"creator":      creator,
+		"creator":      opts.Creator,
 		"created_at":   now,
 		"updated_at":   now,
 	}); err != nil {
 		return models.APIToken{}, "", err
 	}
 
-	return models.APIToken{
+	tok := models.APIToken{
 		ID:          id,
 		Name:        name,
+		Description: strings.TrimSpace(opts.Description),
+		Audience:    audience,
 		TokenPrefix: prefix,
 		Scopes:      cleanScopes,
-		Creator:     creator,
-	}, rawToken, nil
+		Grants:      cleanGrants,
+		Creator:     opts.Creator,
+	}
+	if expiresAt != nil {
+		tok.ExpiresAt = expiresAt.Format(time.RFC3339)
+	}
+	return tok, rawToken, nil
+}
+
+func UpdateToken(ctx context.Context, id string, opts TokenOptions) (models.APIToken, error) {
+	row, err := db.Table("cms_api_tokens").
+		Select("id", "name", "description", "audience", "token_prefix", "token_hash", "scopes", "grants_json", "expires_at", "last_used_at", "revoked", "creator").
+		WhereEq("id", id).
+		First[tokenRow](ctx)
+	if db.IsNotFound(err) {
+		return models.APIToken{}, models.ErrNotFound
+	}
+	if err != nil {
+		return models.APIToken{}, err
+	}
+	name := strings.TrimSpace(opts.Name)
+	if name == "" || len(name) > 120 {
+		return models.APIToken{}, &models.ValidationError{
+			Message: "Token name is required.",
+			Fields:  map[string][]string{"name": {"Enter a token name (max 120 characters)."}},
+		}
+	}
+	var expiresAt *time.Time
+	if strings.TrimSpace(opts.ExpiresAt) != "" {
+		parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(opts.ExpiresAt))
+		if err != nil {
+			return models.APIToken{}, &models.ValidationError{
+				Message: "Invalid token expiration timestamp.",
+				Fields:  map[string][]string{"expiresAt": {"Use RFC3339 format."}},
+			}
+		}
+		utc := parsed.UTC()
+		expiresAt = &utc
+	}
+	cleanScopes := make([]string, 0, len(opts.Scopes))
+	for _, sc := range opts.Scopes {
+		trimmed := strings.TrimSpace(sc)
+		if slices.Contains(allowedScopes, trimmed) && !slices.Contains(cleanScopes, trimmed) {
+			cleanScopes = append(cleanScopes, trimmed)
+		}
+	}
+	cleanGrants := sanitizeGrants(opts.Grants)
+	var grantsStr *string
+	if len(cleanGrants) > 0 {
+		rawGrants, _ := json.Marshal(cleanGrants)
+		s := string(rawGrants)
+		grantsStr = &s
+	}
+	now := date.Now(ctx).UTC()
+	if _, err := db.Table("cms_api_tokens").WhereEq("id", id).Update(ctx, db.Values{
+		"name":        name,
+		"description": strings.TrimSpace(opts.Description),
+		"scopes":      strings.Join(cleanScopes, ","),
+		"grants_json": grantsStr,
+		"expires_at":  expiresAt,
+		"updated_at":  now,
+	}); err != nil {
+		return models.APIToken{}, err
+	}
+	row.Name = name
+	row.Description = strings.TrimSpace(opts.Description)
+	row.Scopes = strings.Join(cleanScopes, ",")
+	row.GrantsJSON = grantsStr
+	row.ExpiresAt = expiresAt
+	return decodeTokenRow(row), nil
+}
+
+func RegenerateToken(ctx context.Context, id string) (models.APIToken, string, error) {
+	row, err := db.Table("cms_api_tokens").
+		Select("id", "name", "description", "audience", "token_prefix", "token_hash", "scopes", "grants_json", "expires_at", "last_used_at", "revoked", "creator").
+		WhereEq("id", id).
+		First[tokenRow](ctx)
+	if db.IsNotFound(err) {
+		return models.APIToken{}, "", models.ErrNotFound
+	}
+	if err != nil {
+		return models.APIToken{}, "", err
+	}
+	if row.Revoked {
+		return models.APIToken{}, "", models.ErrConflict
+	}
+	rawHex, err := randomHex(24)
+	if err != nil {
+		return models.APIToken{}, "", err
+	}
+	prefixTag := "halo_"
+	if row.Audience == models.TokenAudienceAdmin {
+		prefixTag = "haloadm_"
+	} else if row.Audience == models.TokenAudienceTransfer {
+		prefixTag = "haloxfr_"
+	}
+	rawToken := prefixTag + rawHex
+	prefix := rawToken[:min(len(rawToken), 14)]
+	now := date.Now(ctx).UTC()
+	if _, err := db.Table("cms_api_tokens").WhereEq("id", id).Update(ctx, db.Values{
+		"token_prefix": prefix,
+		"token_hash":   hashToken(rawToken),
+		"updated_at":   now,
+	}); err != nil {
+		return models.APIToken{}, "", err
+	}
+	row.TokenPrefix = prefix
+	return decodeTokenRow(row), rawToken, nil
 }
 
 func RevokeToken(ctx context.Context, id string) error {
@@ -179,13 +425,17 @@ func RevokeToken(ctx context.Context, id string) error {
 }
 
 func AuthenticateToken(ctx context.Context, rawToken, requiredScope string) (models.APIToken, error) {
+	return AuthenticateTokenForAudience(ctx, rawToken, models.TokenAudienceContent, requiredScope)
+}
+
+func AuthenticateTokenForAudience(ctx context.Context, rawToken, requiredAudience, requiredScope string) (models.APIToken, error) {
 	trimmed := strings.TrimSpace(rawToken)
 	if trimmed == "" {
 		return models.APIToken{}, models.ErrNotFound
 	}
 	expectedHash := hashToken(trimmed)
 	row, err := db.Table("cms_api_tokens").
-		Select("id", "name", "token_prefix", "token_hash", "scopes", "last_used_at", "revoked", "creator").
+		Select("id", "name", "description", "audience", "token_prefix", "token_hash", "scopes", "grants_json", "expires_at", "last_used_at", "revoked", "creator").
 		WhereEq("token_hash", expectedHash).
 		First[tokenRow](ctx)
 	if db.IsNotFound(err) {
@@ -197,23 +447,53 @@ func AuthenticateToken(ctx context.Context, rawToken, requiredScope string) (mod
 	if row.Revoked || subtle.ConstantTimeCompare([]byte(row.TokenHash), []byte(expectedHash)) != 1 {
 		return models.APIToken{}, models.ErrNotFound
 	}
+	now := date.Now(ctx).UTC()
+	if row.ExpiresAt != nil && !now.Before(row.ExpiresAt.UTC()) {
+		return models.APIToken{}, models.ErrNotFound
+	}
+	aud := row.Audience
+	if aud == "" {
+		aud = models.TokenAudienceContent
+	}
+	if requiredAudience != "" && aud != requiredAudience {
+		return models.APIToken{}, models.ErrForbidden
+	}
 	scopes := parseCSV(row.Scopes)
 	if requiredScope != "" && !slices.Contains(scopes, requiredScope) {
 		return models.APIToken{}, models.ErrForbidden
 	}
-	now := date.Now(ctx).UTC()
 	_, _ = db.Table("cms_api_tokens").WhereEq("id", row.ID).Update(ctx, db.Values{
 		"last_used_at": now.Format(time.RFC3339),
 		"updated_at":   now,
 	})
-	return models.APIToken{
-		ID:          row.ID,
-		Name:        row.Name,
-		TokenPrefix: row.TokenPrefix,
-		Scopes:      scopes,
-		LastUsedAt:  now.Format(time.RFC3339),
-		Creator:     row.Creator,
-	}, nil
+	tok := decodeTokenRow(row)
+	tok.LastUsedAt = now.Format(time.RFC3339)
+	return tok, nil
+}
+
+func TokenAllows(tok models.APIToken, typeKey, action string) bool {
+	if len(tok.Grants) > 0 {
+		actions, ok := tok.Grants[typeKey]
+		if !ok {
+			actions, ok = tok.Grants["*"]
+		}
+		if !ok {
+			return false
+		}
+		return slices.Contains(actions, action)
+	}
+	switch action {
+	case "read":
+		return slices.Contains(tok.Scopes, "content:read")
+	case "read_draft":
+		return slices.Contains(tok.Scopes, "content:draft")
+	case "create", "update", "delete":
+		return slices.Contains(tok.Scopes, "content:write")
+	case "publish":
+		return slices.Contains(tok.Scopes, "content:publish")
+	default:
+		return false
+	}
 }
 
 func validateWebhookURL(raw string, allowPrivate bool) error {
