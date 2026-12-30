@@ -539,11 +539,13 @@ func (acf *acfRepeaterSource) keyIssue(path string, field models.Field) string {
 func repeaterValues(source map[string]any, fields []models.Field, prefix, path string, acf *acfRepeaterSource) (map[string]json.RawMessage, []string) {
 	values := map[string]json.RawMessage{}
 	var issues []string
+	hasMappedChild := false
 	for _, field := range fields {
 		raw, exists := source[prefix+field.Key]
 		if !exists {
 			continue
 		}
+		hasMappedChild = true
 		if acf != nil {
 			if issue := acf.keyIssue(prefix+field.Key, field); issue != "" {
 				issues = append(issues, issue)
@@ -564,6 +566,9 @@ func repeaterValues(source map[string]any, fields []models.Field, prefix, path s
 		if len(encoded) > 0 {
 			values[field.ID] = encoded
 		}
+	}
+	if acf != nil && !hasMappedChild {
+		issues = append(issues, strings.TrimSuffix(prefix, "_")+": missing ACF repeater row.")
 	}
 	return values, issues
 }

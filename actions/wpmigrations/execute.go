@@ -330,7 +330,7 @@ func loadPlan(ctx context.Context, siteID string) (migrationPlan, error) {
 		Schemas, Images                    map[string]string
 		Records                            map[string]migratedRecordRow
 		Totals                             [5]int
-	}{"wordpress-v6", siteID, row.SnapshotJSON, row.MappingJSON, schemas, images, existing, [5]int{report.TotalRecords, report.CreatedCount, report.UpdatedCount, report.SkippedCount, report.ErrorCount}})
+	}{"wordpress-v7", siteID, row.SnapshotJSON, row.MappingJSON, schemas, images, existing, [5]int{report.TotalRecords, report.CreatedCount, report.UpdatedCount, report.SkippedCount, report.ErrorCount}})
 	if err != nil {
 		return migrationPlan{}, err
 	}
