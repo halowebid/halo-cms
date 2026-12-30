@@ -450,11 +450,13 @@ func PreviewBackup(ctx context.Context, data []byte) (BackupPreview, error) {
 		localTypes[pt.ID] = pt
 	}
 	seenTypes := make(map[string]bool)
+	seenKeys := make(map[string]bool)
 	for _, pt := range bundle.PostTypes {
-		if pt.ID == "" || pt.Key == "" || pt.Fields == nil || seenTypes[pt.ID] {
+		if pt.ID == "" || pt.Key == "" || pt.Fields == nil || seenTypes[pt.ID] || seenKeys[pt.Key] {
 			return BackupPreview{}, models.ErrInvalid
 		}
 		seenTypes[pt.ID] = true
+		seenKeys[pt.Key] = true
 		if local, ok := localTypes[pt.ID]; !ok {
 			preview.MissingTypes = append(preview.MissingTypes, pt.ID)
 		} else if !reflect.DeepEqual(local, pt) {
