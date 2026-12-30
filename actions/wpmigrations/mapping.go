@@ -524,6 +524,13 @@ func reconstructACFRepeater(postID string, meta map[string]any, prefix string, s
 	return rows, nil
 }
 
+func customTableRowKey(row map[string]any) string {
+	if key := stringifyID(row["key"]); key != "" {
+		return key
+	}
+	return stringifyID(row["id"])
+}
+
 func joinCustomTableRows(tableName string, tableRows []map[string]any, joinCol, postID string, subfields []models.Field) ([]mappedRepeaterRow, []string) {
 	rows := []mappedRepeaterRow{}
 	var issues []string
@@ -534,24 +541,18 @@ func joinCustomTableRows(tableName string, tableRows []map[string]any, joinCol, 
 		if stringifyID(tr[joinCol]) != postID {
 			continue
 		}
-		rowKey := stringifyID(tr["key"])
+		rowKey := customTableRowKey(tr)
 		if rowKey == "" {
-			rowKey = stringifyID(tr["id"])
-		}
-		if rowKey == "" {
-			if viewings {
-				issues = append(issues, fmt.Sprintf("%s row %d has no key or ID.", tableName, idx+1))
-				continue
-			}
-			rowKey = strconv.Itoa(idx)
+			issues = append(issues, fmt.Sprintf("%s row %d has no key or ID.", tableName, idx+1))
+			continue
 		}
 		rowID := stableRowID("table", tableName, postID, rowKey)
+		if _, duplicate := keys[rowID]; duplicate {
+			issues = append(issues, fmt.Sprintf("%s has duplicate child key %s.", tableName, rowKey))
+			continue
+		}
+		keys[rowID] = rowKey
 		if viewings {
-			if _, duplicate := keys[rowID]; duplicate {
-				issues = append(issues, fmt.Sprintf("%s has duplicate viewing key %s.", tableName, rowKey))
-				continue
-			}
-			keys[rowID] = rowKey
 			start, err := time.Parse(time.RFC3339, stringifyID(tr["starts_at"]))
 			if err != nil {
 				issues = append(issues, fmt.Sprintf("%s row %s needs an RFC 3339 starts_at value.", tableName, rowKey))
@@ -605,22 +606,21 @@ func inspectJoin(snap NormalizedSnapshot, sourceType string, rule FieldMappingRu
 			children[post.ID] = 0
 		}
 	}
-	seen := map[string]bool{}
+	seen := map[[2]string]bool{}
 	for _, row := range snap.CustomTables[rule.TableName] {
-		key := stringifyID(row["key"])
-		if key == "" {
-			key = stringifyID(row["id"])
-		}
-		if key != "" && seen[key] {
-			result.Duplicates++
-		}
-		seen[key] = true
 		parent := stringifyID(row[rule.JoinColumn])
 		if _, ok := children[parent]; !ok {
 			result.Orphans++
 			continue
 		}
 		children[parent]++
+		if key := customTableRowKey(row); key != "" {
+			child := [2]string{parent, key}
+			if seen[child] {
+				result.Duplicates++
+			}
+			seen[child] = true
+		}
 	}
 	result.RootsAfter = len(children)
 	for _, count := range children {

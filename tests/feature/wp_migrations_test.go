@@ -485,3 +485,72 @@ func TestWordPressMissingMediaBlocksOnlyAffectedProperty(t *testing.T) {
 	client.AssertDatabaseCount("documents", 1)
 	auth.Get("/dashboard/content/"+pt.ID).AssertProp("entries.0.title", "Lake House").AssertProp("entries.0.publicationState", "draft")
 }
+
+func TestWordPressCustomJoinBlocksAmbiguousChildren(t *testing.T) {
+	client := migrationInstallation(t)
+	admin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := client.ActingAs(&admin)
+	auth.Post(postTypesPath, url.Values{
+		"label": {"Property"}, "plural": {"Properties"}, "key": {"properties"}, "kind": {"collection"},
+		"fieldsJson": {`[
+			{"key":"title","kind":"text","label":"Title","required":true},
+			{"key":"rooms","kind":"repeater","label":"Rooms","fields":[{"key":"name","kind":"text","label":"Name"}]}
+		]`},
+	}).AssertValid()
+	var pt models.PostType
+	auth.Get(postTypesPath).AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { pt = value; return value.ID != "" }).Etc()
+	})
+	auth.Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{"candidateId": {pt.CandidateID}, "activeId": {""}}).AssertValid()
+	const snapshot = `{"installation":"fixture","sites":[{"blog_id":7,"posts":[
+		{"id":421,"type":"property","title":"Duplicate key","status":"publish"},
+		{"id":422,"type":"property","title":"Valid rooms","status":"publish"},
+		{"id":423,"type":"property","title":"Missing key","status":"publish"},
+		{"id":424,"type":"property","title":"No rooms","status":"publish"}],
+		"custom_tables":{"rooms":[
+			{"property_id":421,"key":"room-1","name":"Kitchen"},
+			{"property_id":421,"id":"room-1","name":"Study"},
+			{"property_id":422,"key":"room-1","name":"Bedroom"},
+			{"property_id":422,"id":2,"name":"Living room"},
+			{"property_id":423,"name":"Bathroom"},
+			{"property_id":999,"key":"room-1","name":"Orphan"}
+		]}}]}`
+	const base = "/dashboard/migrations/wordpress"
+	auth.Upload(base, url.Values{"name": {"Custom room keys"}}, webtest.File{Field: "file", Name: "site.json", Content: []byte(snapshot)}).AssertValid()
+	var siteID string
+	auth.Get(base).AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("sites.0.id", func(id string) bool { siteID = id; return id != "" }).Etc()
+	})
+	path := base + "/" + siteID
+	approval := previewApproval(t, auth, path)
+	assertReport := func(mode string) {
+		t.Helper()
+		auth.Get(path).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Where("detail.lastReport", func(report wpmigrations.MigrationReport) bool {
+				if report.Mode != mode || report.TotalRecords != 4 || report.CreatedCount != 2 || report.ErrorCount != 2 || len(report.Joins) != 1 {
+					return false
+				}
+				join := report.Joins[0]
+				if join.Duplicates != 1 || join.Orphans != 1 || join.RootsBefore != 4 || join.RootsAfter != 4 || join.Unmatched != 1 {
+					return false
+				}
+				findings := map[string]string{}
+				for _, record := range report.Records {
+					if record.Action == "error" && len(record.Diagnostics) == 1 {
+						findings[record.SourceID] = record.Diagnostics[0]
+					}
+				}
+				return findings["421"] == "rooms has duplicate child key room-1." && findings["423"] == "rooms row 5 has no key or ID."
+			}).Etc()
+		})
+	}
+	assertReport("dry_run")
+	client.AssertDatabaseCount("documents", 0)
+	auth.Post(path+"/run", approval).AssertRedirect(path)
+	assertReport("execute")
+	client.AssertDatabaseCount("documents", 2)
+	client.AssertDatabaseCount("wp_migration_records", 2)
+}

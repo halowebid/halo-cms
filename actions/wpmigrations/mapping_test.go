@@ -73,7 +73,7 @@ func TestAutoMatchAndPreviewWorkedPropertyMigration(t *testing.T) {
 	orphan["property_id"] = 91
 	orphanSnap.CustomTables["news_7_viewings"] = append(slices.Clone(snap.CustomTables["news_7_viewings"]), orphan)
 	orphanReport := PreviewMapping(orphanSnap, mapping, map[string]models.PostType{propertyType.ID: propertyType}, nil, nil)
-	if orphanReport.TotalRecords != 4 || orphanReport.Joins[0].Orphans != 1 || orphanReport.Joins[0].Duplicates != 1 {
+	if orphanReport.TotalRecords != 4 || orphanReport.Joins[0].Orphans != 1 || orphanReport.Joins[0].Duplicates != 0 {
 		t.Fatalf("orphan or duplicate missing: %+v", orphanReport)
 	}
 
