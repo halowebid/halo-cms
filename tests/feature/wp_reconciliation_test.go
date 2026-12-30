@@ -343,20 +343,18 @@ func testCutoverReviewers(t *testing.T, client, admin *laraveltest.Client, path,
 	admin.PostJSON(review, subjects).AssertStatus(422)
 	subjects["editorial"] = editorial
 	reviewers["editorial"].PostJSON(review, subjects).AssertForbidden()
-	admin.PostJSON(review, subjects).AssertCreated()
+	openRound := func() string {
+		t.Helper()
+		var roundID string
+		admin.PostJSON(review, subjects).AssertCreated().AssertJSONPath("reviewId", reviewID).AssertJSONPathWhere("roundId", func(id string) bool { roundID = id; return len(id) == 21 })
+		return roundID
+	}
+	oldRound := openRound()
 	admin.Get(review).AssertForbidden()
-	round, err := wpactions.CurrentReview(client.Context(), strings.TrimPrefix(path, "/dashboard/migrations/wordpress/"))
-	if err != nil || round.ID == "" {
-		t.Fatal("missing review round", err)
-	}
-	admin.PostJSON(review, subjects).AssertCreated()
-	reviewers["editorial"].PostJSON(review+"/approvals", map[string]string{"reviewId": reviewID, "roundId": round.ID}).AssertStatus(409)
+	roundID := openRound()
+	reviewers["editorial"].PostJSON(review+"/approvals", map[string]string{"reviewId": reviewID, "roundId": oldRound}).AssertStatus(409)
 	admin.Get(path + "/reconciliation.json").AssertSee(`"reviewApproved":false`)
-	round, err = wpactions.CurrentReview(client.Context(), strings.TrimPrefix(path, "/dashboard/migrations/wordpress/"))
-	if err != nil || round.ID == "" {
-		t.Fatal("missing replacement round", err)
-	}
-	drill := path + "/rehearsals/" + round.ID
+	drill := path + "/rehearsals/" + roundID
 	start := map[string]string{"reviewId": reviewID, "fallbackRef": "fixture-router-v1", "recoveryRef": "isolated-garden-restore", "captureRef": "frozen-fixture-v2"}
 	client.NewBrowser().Get(drill).AssertRedirect("/auth/login")
 	reviewers["operations"].PostJSON(drill, start).AssertForbidden()
@@ -364,10 +362,10 @@ func testCutoverReviewers(t *testing.T, client, admin *laraveltest.Client, path,
 	for _, role := range []string{"editorial", "operations", "dataOwner"} {
 		reviewer := reviewers[role]
 		reviewer.Get(review).AssertOK().AssertJSONPath("responsibility", role).AssertJSONPath("report.reviewId", reviewID)
-		reviewer.PostJSON(review+"/approvals", map[string]string{"reviewId": "stale", "roundId": round.ID}).AssertStatus(409)
+		reviewer.PostJSON(review+"/approvals", map[string]string{"reviewId": "stale", "roundId": roundID}).AssertStatus(409)
 		admin.Get(path + "/reconciliation.json").AssertSee(`"reviewApproved":false`)
 		for range 2 {
-			reviewer.PostJSON(review+"/approvals", map[string]string{"reviewId": reviewID, "roundId": round.ID}).AssertStatus(204)
+			reviewer.PostJSON(review+"/approvals", map[string]string{"reviewId": reviewID, "roundId": roundID}).AssertStatus(204)
 		}
 	}
 	admin.Get(path + "/reconciliation.json").AssertSee(`"reviewApproved":true`)
@@ -376,7 +374,7 @@ func testCutoverReviewers(t *testing.T, client, admin *laraveltest.Client, path,
 	admin.PostJSON(drill, start).AssertOK().AssertJSONPath("state", "observing")
 	start["fallbackRef"] = "different-router"
 	admin.PostJSON(drill, start).AssertStatus(409)
-	admin.Get(drill).AssertOK().AssertJSONPath("fallbackRef", "fixture-router-v1").AssertJSONPath("roundId", round.ID)
+	admin.Get(drill).AssertOK().AssertJSONPath("fallbackRef", "fixture-router-v1").AssertJSONPath("roundId", roundID)
 	reviewers["editorial"].Get(drill + "/ledger").AssertForbidden()
 	reviewers["editorial"].Get(drill).AssertForbidden()
 	checkRehearsalLedger(t, admin, client.NewBrowser(), drill)

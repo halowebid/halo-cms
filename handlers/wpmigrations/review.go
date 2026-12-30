@@ -37,10 +37,11 @@ func OpenReview(r *web.Request) *web.Response {
 	if !report.ReadyForCutover || report.ReviewID != f.ReviewID {
 		return web.Abort(http.StatusConflict)
 	}
-	if err := wp.OpenReview(r, report, accounts.Actor(r), review); err != nil {
+	roundID, err := wp.OpenReview(r, report, accounts.Actor(r), review)
+	if err != nil {
 		return failure(err)
 	}
-	return web.Created(report.ReviewID)
+	return web.Created(decisionInput{ReviewID: report.ReviewID, RoundID: roundID})
 }
 
 type decisionInput struct {

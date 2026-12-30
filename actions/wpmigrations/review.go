@@ -50,35 +50,34 @@ func CurrentReview(ctx context.Context, siteID string) (CutoverReview, error) {
 	return review, err
 }
 
-func OpenReview(ctx context.Context, report ReconciliationReport, actor string, review CutoverReview) error {
+func OpenReview(ctx context.Context, report ReconciliationReport, actor string, review CutoverReview) (string, error) {
 	id, err := nanoid.New()
 	if err != nil {
-		return err
+		return "", err
 	}
 	now := date.Now(ctx).UTC()
-	_, err = db.TransactionValue(ctx, func(ctx context.Context) (bool, error) {
+	return db.TransactionValue(ctx, func(ctx context.Context) (string, error) {
 		site, err := db.Table("wp_migration_sites").WhereEq("id", report.SiteID).LockForUpdate().First[siteRow](ctx)
 		if err != nil {
-			return false, err
+			return "", err
 		}
 		current, err := ReconcileSite(ctx, site.ID)
 		if err != nil {
-			return false, err
+			return "", err
 		}
 		if !current.ReadyForCutover || current.ReviewID != report.ReviewID {
-			return false, invalid("Refresh the reconciliation report.")
+			return "", invalid("Refresh the reconciliation report.")
 		}
 		if err := db.Table("wp_cutover_reviews").Insert(ctx, db.Values{
 			"id": id, "site_id": report.SiteID, "review_id": report.ReviewID,
 			"opened_by": actor, "editorial": review.Editorial, "operations": review.Operations, "data_owner": review.DataOwner,
 			"created_at": now, "updated_at": now,
 		}); err != nil {
-			return false, err
+			return "", err
 		}
 		_, err = db.Table("wp_migration_sites").WhereEq("id", site.ID).Update(ctx, db.Values{"review_round_id": id})
-		return err == nil, err
+		return id, err
 	})
-	return err
 }
 
 func (review CutoverReview) Approve(ctx context.Context, subject string) (bool, error) {
