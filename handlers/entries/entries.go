@@ -312,19 +312,38 @@ func RestoreRevision(r *web.Request) *web.Response {
 }
 
 type publishInput struct {
-	SchemaRevision string `json:"schemaRevision"`
-	ExpectedDraft  string `json:"expectedDraft"`
-	Locale         string `json:"locale"`
-	Mode           string `json:"mode"`
+	SchemaRevision    string `json:"schemaRevision"`
+	ExpectedDraft     string `json:"expectedDraft"`
+	ExpectedPublished string `json:"expectedPublished"`
+	Locale            string `json:"locale"`
+	Mode              string `json:"mode"`
 }
 
 func (f *publishInput) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.SchemaRevision, rule.Max(255)),
 		rule.Field(&f.ExpectedDraft, rule.Max(255)),
+		rule.Field(&f.ExpectedPublished, rule.Max(255)),
 		rule.Field(&f.Locale, rule.Max(64)),
 		rule.Field(&f.Mode, rule.In("keep_draft", "replace_with_published")),
 	)
+}
+
+func hasExpectedPublished(r *web.Request) bool {
+	if r.IsJSON() {
+		fields, err := r.JSON[map[string]json.RawMessage]()
+		if err != nil {
+			return false
+		}
+		value, ok := fields["expectedPublished"]
+		if !ok || string(value) == "null" {
+			return false
+		}
+		var revision string
+		return json.Unmarshal(value, &revision) == nil
+	}
+	_, ok := r.PostForm["expectedPublished"]
+	return ok
 }
 
 func Publish(r *web.Request) *web.Response {
@@ -332,16 +351,22 @@ func Publish(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	if !rules.ContentFields(r, "schemaRevision", "expectedDraft", "expectedPublished", "locale", "mode") || !hasExpectedPublished(r) {
+		return web.Invalid("form", "Submit the expected published revision.")
+	}
 	scope, err := accounts.AccessScope(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 	typeID := r.PathValue("type")
 	docID := r.PathValue("document")
-	if err := entries.Publish(r, scope, typeID, docID, entries.Input{
-		SchemaRevision: form.SchemaRevision,
-		ExpectedDraft:  form.ExpectedDraft,
-		Locale:         form.Locale,
+	if err := entries.Publish(r, scope, typeID, docID, entries.PublicationInput{
+		ExpectedPublished: form.ExpectedPublished,
+		Input: entries.Input{
+			SchemaRevision: form.SchemaRevision,
+			ExpectedDraft:  form.ExpectedDraft,
+			Locale:         form.Locale,
+		},
 	}); err != nil {
 		return failure(err)
 	}
@@ -362,16 +387,22 @@ func Unpublish(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	if !rules.ContentFields(r, "schemaRevision", "expectedDraft", "expectedPublished", "locale", "mode") || !hasExpectedPublished(r) {
+		return web.Invalid("form", "Submit the expected published revision.")
+	}
 	scope, err := accounts.AccessScope(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 	typeID := r.PathValue("type")
 	docID := r.PathValue("document")
-	if err := entries.Unpublish(r, scope, typeID, docID, form.Mode, entries.Input{
-		SchemaRevision: form.SchemaRevision,
-		ExpectedDraft:  form.ExpectedDraft,
-		Locale:         form.Locale,
+	if err := entries.Unpublish(r, scope, typeID, docID, form.Mode, entries.PublicationInput{
+		ExpectedPublished: form.ExpectedPublished,
+		Input: entries.Input{
+			SchemaRevision: form.SchemaRevision,
+			ExpectedDraft:  form.ExpectedDraft,
+			Locale:         form.Locale,
+		},
 	}); err != nil {
 		return failure(err)
 	}
@@ -412,8 +443,17 @@ func Discard(r *web.Request) *web.Response {
 	return web.Redirect(path).WithStatus(http.StatusSeeOther)
 }
 
+type previewQuery struct {
+	Locale   string `json:"locale"`
+	Revision string `json:"revision"`
+}
+
+func (f *previewQuery) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Locale, rule.Max(64)), rule.Field(&f.Revision, rule.Max(255)))
+}
+
 func Preview(r *web.Request) *web.Response {
-	query, err := r.Query[filters]()
+	query, err := r.Query[previewQuery]()
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -421,13 +461,13 @@ func Preview(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	doc, err := entries.BuildDraftPreview(r, scope, r.PathValue("type"), r.PathValue("document"), query.Locale)
+	doc, err := entries.BuildDraftPreview(r, scope, r.PathValue("type"), r.PathValue("document"), query.Locale, query.Revision)
 	if err != nil {
 		return failure(err)
 	}
 	return inertia.Render("entries/preview", inertia.Props{
 		"document": doc,
-	})
+	}).WithHeader("Cache-Control", "private, no-store").WithHeader("X-Robots-Tag", "noindex, nofollow")
 }
 
 func Autosave(r *web.Request) *web.Response {

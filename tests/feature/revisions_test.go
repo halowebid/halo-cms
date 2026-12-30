@@ -86,7 +86,8 @@ func TestRevisionHistoryAndDraftRestoration(t *testing.T) {
 	rev1ID := revisions[1].ID
 
 	client.ActingAs(&admin).Post(workspace+"/"+doc.ID+"/publish", url.Values{
-		"schemaRevision": {pt.CandidateID}, "expectedDraft": {currentEntry.DraftID},
+		"expectedPublished": {""},
+		"schemaRevision":    {pt.CandidateID}, "expectedDraft": {currentEntry.DraftID},
 	}).AssertValid()
 
 	type variantPointers struct {

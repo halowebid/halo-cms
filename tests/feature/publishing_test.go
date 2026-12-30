@@ -81,12 +81,14 @@ func TestPublishUnpublishDiscardLifecycleAndPreview(t *testing.T) {
 	writer := client.NewBrowser()
 	writer.Post("/auth/login", url.Values{"email": {"writer@example.com"}, "password": {password}}).AssertRedirect("/dashboard")
 	writer.Post(workspace+"/"+doc.ID+"/publish", url.Values{
-		"schemaRevision": {pt.CandidateID}, "expectedDraft": {doc.DraftID},
+		"expectedPublished": {""},
+		"schemaRevision":    {pt.CandidateID}, "expectedDraft": {doc.DraftID},
 	}).AssertStatus(403)
 
 	// 2. Admin publishes A -> publicationState == "published", live returns A.
 	client.ActingAs(&admin).Post(workspace+"/"+doc.ID+"/publish", url.Values{
-		"schemaRevision": {pt.CandidateID}, "expectedDraft": {doc.DraftID},
+		"expectedPublished": {""},
+		"schemaRevision":    {pt.CandidateID}, "expectedDraft": {doc.DraftID},
 	}).AssertValid()
 
 	pubA, err := entries.GetPublishedBySlug(client.Context(), "articles", "story-a", "")
@@ -109,7 +111,7 @@ func TestPublishUnpublishDiscardLifecycleAndPreview(t *testing.T) {
 	if err != nil || pubStillA.Title != "Draft A" {
 		t.Fatalf("live published content must stay Draft A while draft B is modified, got %+v", pubStillA)
 	}
-	client.ActingAs(&admin).Get(workspace + "/" + doc.ID + "/preview").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+	client.ActingAs(&admin).Get(workspace + "/" + doc.ID + "/preview?revision=" + modEntry.DraftID).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("document.title", func(v string) bool { return v == "Draft B" }).
 			Where("document.isPreview", func(v bool) bool { return v }).Etc()
 	})
@@ -138,7 +140,8 @@ func TestPublishUnpublishDiscardLifecycleAndPreview(t *testing.T) {
 	})
 
 	client.ActingAs(&admin).Post(workspace+"/"+doc.ID+"/unpublish", url.Values{
-		"schemaRevision": {pt.CandidateID}, "expectedDraft": {entryC.DraftID}, "mode": {"keep_draft"},
+		"expectedPublished": {entryC.PublishedID},
+		"schemaRevision":    {pt.CandidateID}, "expectedDraft": {entryC.DraftID}, "mode": {"keep_draft"},
 	}).AssertValid()
 	if _, err := entries.GetPublishedBySlug(client.Context(), "articles", "story-a", ""); err != models.ErrNotFound {
 		t.Fatalf("expected 404 after unpublish, got %v", err)
@@ -150,7 +153,8 @@ func TestPublishUnpublishDiscardLifecycleAndPreview(t *testing.T) {
 
 	// 6. Publish C, edit to D, Unpublish with replace_with_published -> live removed, draft becomes C!
 	client.ActingAs(&admin).Post(workspace+"/"+doc.ID+"/publish", url.Values{
-		"schemaRevision": {pt.CandidateID}, "expectedDraft": {entryC.DraftID},
+		"expectedPublished": {""},
+		"schemaRevision":    {pt.CandidateID}, "expectedDraft": {entryC.DraftID},
 	}).AssertValid()
 	draftD, _ := json.Marshal(map[string]any{ids["title"]: "Draft D"})
 	client.ActingAs(&admin).Patch(workspace+"/"+doc.ID, url.Values{
@@ -162,7 +166,8 @@ func TestPublishUnpublishDiscardLifecycleAndPreview(t *testing.T) {
 		props.Where("entry", func(value models.Entry) bool { entryD = value; return value.Title == "Draft D" }).Etc()
 	})
 	client.ActingAs(&admin).Post(workspace+"/"+doc.ID+"/unpublish", url.Values{
-		"schemaRevision": {pt.CandidateID}, "expectedDraft": {entryD.DraftID}, "mode": {"replace_with_published"},
+		"expectedPublished": {entryD.PublishedID},
+		"schemaRevision":    {pt.CandidateID}, "expectedDraft": {entryD.DraftID}, "mode": {"replace_with_published"},
 	}).AssertValid()
 	client.ActingAs(&admin).Get(workspace + "/" + doc.ID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("entry.title", func(v string) bool { return v == "Draft C" }).

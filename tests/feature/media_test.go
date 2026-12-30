@@ -313,7 +313,7 @@ func TestPublishedMediaCannotBeReplacedOrDeleted(t *testing.T) {
 	client.Get(workspace).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("entries.0", func(value models.Entry) bool { entry = value; return value.ID != "" }).Etc()
 	})
-	publish := url.Values{"schemaRevision": {pt.CandidateID}, "expectedDraft": {entry.DraftID}}
+	publish := url.Values{"expectedPublished": {""}, "schemaRevision": {pt.CandidateID}, "expectedDraft": {entry.DraftID}}
 	path := workspace + "/" + entry.ID
 	stored, err := mediaactions.GetAsset(client.Context(), asset.ID)
 	if err != nil {
@@ -364,7 +364,8 @@ func TestPublishedMediaCannotBeReplacedOrDeleted(t *testing.T) {
 	assertProtected()
 
 	client.Post(workspace+"/"+entry.ID+"/unpublish", url.Values{
-		"schemaRevision": {pt.CandidateID}, "expectedDraft": {entry.DraftID}, "mode": {"keep_draft"},
+		"expectedPublished": {entry.PublishedID},
+		"schemaRevision":    {pt.CandidateID}, "expectedDraft": {entry.DraftID}, "mode": {"keep_draft"},
 	}).AssertValid()
 	client.Upload("/dashboard/media/assets/"+asset.ID+"/replace", nil, webtest.File{
 		Field: "file", Name: "replacement.png", Content: replacement,

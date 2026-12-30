@@ -114,7 +114,8 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 				continue
 			}
 			auth.Post(workspace+"/"+draft.ID+"/publish", url.Values{
-				"schemaRevision": {pt.CandidateID}, "expectedDraft": {draft.DraftID},
+				"expectedPublished": {draft.PublishedID},
+				"schemaRevision":    {pt.CandidateID}, "expectedDraft": {draft.DraftID},
 			}).AssertValid().AssertRedirect(workspace + "/" + draft.ID + "/edit")
 		}
 	}

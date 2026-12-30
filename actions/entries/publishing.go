@@ -64,7 +64,12 @@ func loadRevisionValues(ctx context.Context, variantID, revID string) (map[strin
 	return values, nil
 }
 
-func Publish(ctx context.Context, scope models.AccessScope, typeID, docID string, input Input) error {
+type PublicationInput struct {
+	Input
+	ExpectedPublished string
+}
+
+func Publish(ctx context.Context, scope models.AccessScope, typeID, docID string, input PublicationInput) error {
 	if !scope.CanPublishContent {
 		return models.ErrForbidden
 	}
@@ -76,8 +81,11 @@ func Publish(ctx context.Context, scope models.AccessScope, typeID, docID string
 		if !scope.CanAccessType(pt.Key) {
 			return models.ErrForbidden
 		}
-		if input.SchemaRevision != "" && input.SchemaRevision != pt.ActiveID {
+		if input.SchemaRevision == "" || input.SchemaRevision != pt.ActiveID {
 			return conflict("The active schema has changed.")
+		}
+		if err := lockPublicationSchema(ctx, typeID, pt.ActiveID); err != nil {
+			return err
 		}
 		row, err := findDocument(ctx, typeID, docID)
 		if err != nil {
@@ -89,7 +97,7 @@ func Publish(ctx context.Context, scope models.AccessScope, typeID, docID string
 		if row.Status != "draft" {
 			return invalid("Restore this entry from trash before publishing.")
 		}
-		locale, _, err := resolveLocale(pt, input.Locale)
+		locale, isDefault, err := resolveLocale(pt, input.Locale)
 		if err != nil {
 			return err
 		}
@@ -100,18 +108,31 @@ func Publish(ctx context.Context, scope models.AccessScope, typeID, docID string
 		if v.DraftID == "" {
 			return invalid("Save a draft before publishing this locale.")
 		}
-		if input.ExpectedDraft != "" && input.ExpectedDraft != v.DraftID {
+		if input.ExpectedDraft == "" || input.ExpectedDraft != v.DraftID {
 			return conflict("The draft has changed.")
 		}
+		if input.ExpectedPublished != v.PublishedID {
+			return conflict("The published revision has changed.")
+		}
+		if !isDefault {
+			return invalid("Localized publication requires a pinned shared revision.")
+		}
+		values, err := loadRevisionValues(ctx, v.ID, v.DraftID)
+		if err != nil {
+			return err
+		}
+		fieldErrors := models.FieldErrors{}
+		if err := validateScope(pt.Fields, values, "", fieldErrors, true); err != nil {
+			return err
+		}
+		if len(fieldErrors) > 0 {
+			return &models.ValidationError{Message: "Fix the highlighted fields and try again.", Fields: fieldErrors}
+		}
+		_, refs, err := validateAndCollectReferences(ctx, scope, pt.Fields, values)
+		if err != nil {
+			return err
+		}
 		if hasMediaField(pt.Fields) {
-			values, err := loadRevisionValues(ctx, v.ID, v.DraftID)
-			if err != nil {
-				return err
-			}
-			_, refs, err := validateAndCollectReferences(ctx, scope, pt.Fields, values)
-			if err != nil {
-				return err
-			}
 			hashes := make(map[string]string, len(refs))
 			for _, ref := range refs {
 				hashes[ref.AssetID] = ref.SHA256
@@ -126,6 +147,7 @@ func Publish(ctx context.Context, scope models.AccessScope, typeID, docID string
 		count, err := db.Table("document_variants").
 			WhereEq("id", v.ID).
 			WhereEq("draft_id", v.DraftID).
+			WhereEq("published_id", v.PublishedID).
 			WhereEq("version", v.Version).
 			Update(ctx, db.Values{
 				"published_id": v.DraftID,
@@ -142,7 +164,22 @@ func Publish(ctx context.Context, scope models.AccessScope, typeID, docID string
 	})
 }
 
-func Unpublish(ctx context.Context, scope models.AccessScope, typeID, docID, mode string, input Input) error {
+func lockPublicationSchema(ctx context.Context, typeID, activeID string) error {
+	_, err := db.Table("post_types").WhereEq("id", typeID).WhereEq("active_id", activeID).Update(ctx, db.Values{"active_id": activeID})
+	if err != nil {
+		return err
+	}
+	current, err := posttypes.Get(ctx, typeID, true)
+	if err != nil {
+		return err
+	}
+	if current.ActiveID != activeID {
+		return conflict("The active schema has changed.")
+	}
+	return nil
+}
+
+func Unpublish(ctx context.Context, scope models.AccessScope, typeID, docID, mode string, input PublicationInput) error {
 	if !scope.CanPublishContent {
 		return models.ErrForbidden
 	}
@@ -178,8 +215,17 @@ func Unpublish(ctx context.Context, scope models.AccessScope, typeID, docID, mod
 		if v.PublishedID == "" {
 			return invalid("This entry is not currently published.")
 		}
-		if input.ExpectedDraft != "" && input.ExpectedDraft != v.DraftID {
+		if input.ExpectedDraft == "" || input.ExpectedDraft != v.DraftID {
 			return conflict("The draft has changed.")
+		}
+		if input.SchemaRevision == "" || input.SchemaRevision != pt.ActiveID {
+			return conflict("The active schema has changed.")
+		}
+		if err := lockPublicationSchema(ctx, typeID, pt.ActiveID); err != nil {
+			return err
+		}
+		if input.ExpectedPublished != v.PublishedID {
+			return conflict("The published revision has changed.")
 		}
 		now := date.Now(ctx).UTC()
 		nextDraftID := v.DraftID
@@ -231,6 +277,8 @@ func Unpublish(ctx context.Context, scope models.AccessScope, typeID, docID, mod
 		}
 		count, err := db.Table("document_variants").
 			WhereEq("id", v.ID).
+			WhereEq("draft_id", v.DraftID).
+			WhereEq("published_id", v.PublishedID).
 			WhereEq("version", v.Version).
 			Update(ctx, db.Values{
 				"draft_id":     nextDraftID,
@@ -413,7 +461,10 @@ func renderFields(fields []models.Field, values map[string]json.RawMessage) []Re
 	return out
 }
 
-func BuildDraftPreview(ctx context.Context, scope models.AccessScope, typeID, docID, requestedLocale string) (RenderedDocument, error) {
+func BuildDraftPreview(ctx context.Context, scope models.AccessScope, typeID, docID, requestedLocale, revisionID string) (RenderedDocument, error) {
+	if revisionID == "" || !scope.CanManageContent {
+		return RenderedDocument{}, models.ErrNotFound
+	}
 	pt, err := posttypes.Get(ctx, typeID, true)
 	if err != nil {
 		return RenderedDocument{}, err
@@ -422,11 +473,14 @@ func BuildDraftPreview(ctx context.Context, scope models.AccessScope, typeID, do
 	if err != nil {
 		return RenderedDocument{}, err
 	}
+	if entry.DraftID != revisionID {
+		return RenderedDocument{}, models.ErrNotFound
+	}
 	visible := FilterPostTypeForScope(pt, scope)
 	bodyFields := publicBodyFields(visible.Fields)
 	title := titleFor(visible.Fields, entry.Values)
 	if title == "" {
-		title = entry.Title
+		title = entry.ID
 	}
 	return RenderedDocument{
 		DocumentID:       entry.ID,
@@ -496,7 +550,7 @@ func ListPublishedByType(ctx context.Context, typeKey, requestedLocale string) (
 		}
 		t := titleFor(pt.Fields, vals)
 		if t == "" {
-			t = doc.Title
+			t = doc.ID
 		}
 		items = append(items, PublishedSummary{
 			DocumentID:  doc.ID,
@@ -548,7 +602,7 @@ func GetPublishedBySlug(ctx context.Context, typeKey, slugOrID, requestedLocale 
 		if slug == slugOrID || doc.ID == slugOrID {
 			t := titleFor(pt.Fields, vals)
 			if t == "" {
-				t = doc.Title
+				t = doc.ID
 			}
 			bodyFields := publicBodyFields(pt.Fields)
 			return RenderedDocument{

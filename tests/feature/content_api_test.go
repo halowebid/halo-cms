@@ -92,7 +92,8 @@ func TestContentRESTAPITokensAndSignedWebhooks(t *testing.T) {
 
 	// Publish entry -> now visible over REST API!
 	auth.Post("/dashboard/content/"+pt.ID+"/"+docID+"/publish", url.Values{
-		"schemaRevision": {pt.CandidateID}, "expectedDraft": {draftID},
+		"expectedPublished": {""},
+		"schemaRevision":    {pt.CandidateID}, "expectedDraft": {draftID},
 	}).AssertRedirect("/dashboard/content/" + pt.ID + "/" + docID + "/edit")
 
 	bearer.Get("/api/v1/content/articles").AssertOK().AssertHeader("Cache-Control", "no-store").AssertSee(`"API Hello"`)

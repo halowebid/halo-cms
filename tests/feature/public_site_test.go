@@ -100,8 +100,9 @@ func TestPublicWebsiteMenusRedirectsAndSitemap(t *testing.T) {
 
 	// Publish entry.
 	auth.Post("/dashboard/content/"+pt.ID+"/"+docID+"/publish", url.Values{
-		"schemaRevision": {pt.CandidateID},
-		"expectedDraft":  {draftID},
+		"expectedPublished": {""},
+		"schemaRevision":    {pt.CandidateID},
+		"expectedDraft":     {draftID},
 	}).AssertRedirect("/dashboard/content/" + pt.ID + "/" + docID + "/edit")
 
 	// Save an unpublished draft modification; public site must still render published copy.
@@ -202,7 +203,8 @@ func TestPublicWebsiteMenusRedirectsAndSitemap(t *testing.T) {
 		}).Etc()
 	})
 	auth.Post(document+"/unpublish", url.Values{
-		"schemaRevision": {pt.CandidateID}, "expectedDraft": {privateDraft}, "mode": {"keep_draft"},
+		"expectedPublished": {draftID},
+		"schemaRevision":    {pt.CandidateID}, "expectedDraft": {privateDraft}, "mode": {"keep_draft"},
 	}).AssertValid().AssertRedirect(document + "/edit")
 	client.Get("/content/articles/hello-public-world").AssertStatus(http.StatusNotFound).AssertDontSee("Secret Draft Title")
 	client.Get("/content/articles").AssertOK().AssertPropMissing("items.0")

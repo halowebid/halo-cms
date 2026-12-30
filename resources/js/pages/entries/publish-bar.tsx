@@ -13,6 +13,7 @@ export function PublishActionForm({
   action,
   schemaRevision,
   expectedDraft,
+  expectedPublished,
   locale,
   mode,
   label,
@@ -22,6 +23,7 @@ export function PublishActionForm({
   action: string
   schemaRevision: string
   expectedDraft: string
+  expectedPublished?: string
   locale: string
   mode?: string
   label: string
@@ -34,6 +36,13 @@ export function PublishActionForm({
         <>
           <input type="hidden" name="schemaRevision" value={schemaRevision} />
           <input type="hidden" name="expectedDraft" value={expectedDraft} />
+          {expectedPublished !== undefined && (
+            <input
+              type="hidden"
+              name="expectedPublished"
+              value={expectedPublished}
+            />
+          )}
           <input type="hidden" name="locale" value={locale} />
           {mode && <input type="hidden" name="mode" value={mode} />}
           <Button
@@ -86,7 +95,7 @@ function resolvePublishControls({
   return {
     badgeLabel,
     badgeVariant,
-    previewHref: `${base}/${entry.id}/preview${localeQuery}`,
+    previewHref: `${base}/${entry.id}/preview${localeQuery}${localeQuery ? "&" : "?"}revision=${encodeURIComponent(draftId)}`,
     liveHref: isPublished
       ? `/content/${postType.key}/${entry.id}${localeQuery}`
       : "",
@@ -157,6 +166,7 @@ export function PublishBar({
         {controls.showPublish && (
           <PublishActionForm
             action={`${base}/${entry.id}/publish`}
+            expectedPublished={entry.publishedId ?? ""}
             schemaRevision={postType.activeId}
             expectedDraft={draftId}
             locale={currentLocale}
@@ -178,6 +188,7 @@ export function PublishBar({
         {controls.showUnpublish && (
           <PublishActionForm
             action={`${base}/${entry.id}/unpublish`}
+            expectedPublished={entry.publishedId ?? ""}
             schemaRevision={postType.activeId}
             expectedDraft={draftId}
             locale={currentLocale}
