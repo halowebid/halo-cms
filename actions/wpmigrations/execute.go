@@ -397,6 +397,11 @@ func ExecuteMigration(ctx context.Context, scope models.AccessScope, request Imp
 
 func importApprovedPlan(ctx context.Context, scope models.AccessScope, request ImportRequest) (MigrationReport, error) {
 	siteID, planID := request.SiteID, request.PlanID
+	if request.Operation != "cancel" {
+		if err := checkMigrationPause(ctx, siteID); err != nil {
+			return MigrationReport{}, err
+		}
+	}
 	plan, err := loadPlan(ctx, siteID)
 	if err != nil {
 		return MigrationReport{}, err

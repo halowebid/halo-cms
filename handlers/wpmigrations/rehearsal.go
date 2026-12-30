@@ -67,3 +67,49 @@ func ShowLedger(r *web.Request) *web.Response {
 	}
 	return web.JSON(ledger)
 }
+
+type pauseInput struct {
+	LedgerID string `json:"ledgerId"`
+}
+
+func (f *pauseInput) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.LedgerID, rule.Required, rule.Max(64)))
+}
+func PauseRehearsal(r *web.Request) *web.Response {
+	f, err := r.Validate[pauseInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	row, err := wp.PauseRehearsal(r, wp.LedgerDecision{SiteID: r.PathValue("site"), RoundID: r.PathValue("round"), LedgerID: f.LedgerID, Operator: accounts.Actor(r)})
+	if errors.Is(err, wp.ErrRehearsalConflict) {
+		return web.Abort(http.StatusConflict)
+	}
+	if err != nil {
+		return failure(err)
+	}
+	return web.JSON(row)
+}
+
+type closeInput struct {
+	LedgerID          string `json:"ledgerId"`
+	FallbackCheck     string `json:"fallbackCheck"`
+	ReconciliationRef string `json:"reconciliationRef"`
+}
+
+func (f *closeInput) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.LedgerID, rule.Required, rule.Max(64)), rule.Field(&f.FallbackCheck, rule.Required, rule.Max(128)), rule.Field(&f.ReconciliationRef, rule.Required, rule.Max(128)))
+}
+func CloseRehearsal(r *web.Request) *web.Response {
+	f, err := r.Validate[closeInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	row, err := wp.CloseRehearsal(r, wp.LedgerDecision{SiteID: r.PathValue("site"), RoundID: r.PathValue("round"), LedgerID: f.LedgerID, Operator: accounts.Actor(r), FallbackCheck: strings.TrimSpace(f.FallbackCheck), ReconciliationRef: strings.TrimSpace(f.ReconciliationRef)})
+	if errors.Is(err, wp.ErrRehearsalConflict) {
+		return web.Abort(http.StatusConflict)
+	}
+	if err != nil {
+		return failure(err)
+	}
+	return web.JSON(row)
+}
