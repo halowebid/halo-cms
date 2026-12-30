@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/halowebid/halo-cms/actions/taxonomies"
 	"github.com/halowebid/halo-cms/models"
 	"github.com/halowebid/halo-cms/tests"
 	"go.laravel.com/db"
@@ -82,9 +83,25 @@ func TestTranslatedPublicationPinsApprovedSharedRevision(t *testing.T) {
 	client.From(base+"/edit?locale=fr").Post(base+"/publish", url.Values{"schemaRevision": {pt.CandidateID}, "expectedDraft": {translation.DraftID}, "expectedPublished": {"stale"}, "locale": {"fr"}}).AssertInvalid()
 	client.Post(base+"/unpublish", url.Values{"schemaRevision": {pt.CandidateID}, "expectedDraft": {changed.DraftID}, "expectedPublished": {changed.DraftID}, "locale": {"en"}}).AssertValid()
 	client.Get("/content/translated_guides/bonjour?locale=fr").AssertOK()
+	ctx := client.Context()
+	admin := models.FullAccess("admin")
+	vocabulary, err := taxonomies.CreateVocabulary(ctx, admin, taxonomies.VocabularyInput{Key: "regions", Singular: "Region", Plural: "Regions", MaxDepth: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	term, err := taxonomies.CreateTerm(ctx, admin, vocabulary.ID, taxonomies.TermInput{Name: "North", Slug: "north"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := taxonomies.AssignTerms(ctx, admin, pt.ID, doc.ID, taxonomies.AssignmentInput{Locale: "fr", RevisionID: translation.DraftID, TermIDs: []string{term.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	archive := "/archive/regions/" + term.ID + "?locale=fr"
+	client.Get(archive).AssertOK().AssertProp("items.0.title", "Bonjour")
 	if _, err := db.Table("document_variants").WhereEq("document_id", doc.ID).WhereEq("locale", "fr").Update(client.Context(), db.Values{"shared_published_id": translation.DraftID}); err != nil {
 		t.Fatal(err)
 	}
+	client.Get(archive).AssertOK().AssertProp("count", 0).AssertDontSee("Bonjour")
 	client.Get("/content/translated_guides/bonjour?locale=fr").AssertStatus(404)
 	client.Get("/content/translated_guides?locale=fr").AssertOK().AssertDontSee("Bonjour")
 }

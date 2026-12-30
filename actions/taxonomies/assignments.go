@@ -2,11 +2,11 @@ package taxonomies
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
+	"github.com/halowebid/halo-cms/actions/entries"
 	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/models"
 	"go.laravel.com/db"
@@ -123,7 +123,6 @@ type archiveRow struct {
 	DocumentID string `db:"document_id"`
 	TypeID     string `db:"type_id"`
 	Locale     string `db:"locale"`
-	Payload    string `db:"payload"`
 }
 
 type Archive struct {
@@ -159,7 +158,7 @@ func PublicArchive(ctx context.Context, vocabularyKey, termID, locale string, pa
 		Join("post_types", "post_types.id", "=", "documents.type_id").
 		WhereEq("term_assignments.term_id", termID).WhereEq("documents.status", "draft").
 		WhereColumn("document_variants.published_id", "=", "content_revisions.id").
-		Select("documents.id as document_id", "documents.type_id", "document_variants.locale", "content_revisions.payload").
+		Select("documents.id as document_id", "documents.type_id", "document_variants.locale").
 		OrderBy("documents.id").OrderBy("document_variants.locale").Get[archiveRow](ctx)
 	if err != nil {
 		return Archive{}, err
@@ -186,37 +185,20 @@ func PublicArchive(ctx context.Context, vocabularyKey, termID, locale string, pa
 		if row.Locale != selectedLocale || seen[row.DocumentID] {
 			continue
 		}
-		var values map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(row.Payload), &values); err != nil {
+		doc, err := entries.GetPublishedBySlug(ctx, pt.Key, row.DocumentID, row.Locale)
+		if errors.Is(err, models.ErrNotFound) {
+			continue
+		}
+		if err != nil {
 			return Archive{}, err
 		}
-		title, fallback := "", ""
-		for _, field := range pt.Fields {
-			if field.Kind != "text" && field.Kind != "slug" && field.Kind != "email" {
-				continue
-			}
-			var value string
-			if json.Unmarshal(values[field.ID], &value) != nil || strings.TrimSpace(value) == "" {
-				continue
-			}
-			if field.Key == "title" || field.Key == "name" {
-				title = value
-				break
-			}
-			if fallback == "" {
-				fallback = value
-			}
-		}
-		if title == "" {
-			title = fallback
-		}
-		if title == "" {
-			title = row.DocumentID
+		if doc.DocumentID != row.DocumentID {
+			continue
 		}
 		seen[row.DocumentID] = true
 		result.Count++
 		if result.Count > (page-1)*20 && result.Count <= page*20 {
-			result.Items = append(result.Items, ArchiveItem{DocumentID: row.DocumentID, TypeKey: pt.Key, Title: title, Locale: row.Locale})
+			result.Items = append(result.Items, ArchiveItem{DocumentID: row.DocumentID, TypeKey: pt.Key, Title: doc.Title, Locale: row.Locale})
 		}
 	}
 	result.HasMore = result.Count > page*20
