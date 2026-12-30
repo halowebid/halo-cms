@@ -472,11 +472,16 @@ func PreviewBackup(ctx context.Context, data []byte) (BackupPreview, error) {
 		localVariants[BackupVariant{ID: doc.ID, Locale: doc.Locale}] = doc
 	}
 	variants := make(map[BackupVariant]bool)
+	documentTypes := make(map[string]string)
 	for _, doc := range bundle.Documents {
 		key := BackupVariant{ID: doc.ID, Locale: doc.Locale}
 		if doc.ID == "" || !seenTypes[doc.TypeID] || doc.Values == nil || variants[key] {
 			return BackupPreview{}, models.ErrInvalid
 		}
+		if owner, exists := documentTypes[doc.ID]; exists && owner != doc.TypeID {
+			return BackupPreview{}, models.ErrInvalid
+		}
+		documentTypes[doc.ID] = doc.TypeID
 		variants[key] = true
 		if local, ok := localVariants[key]; !ok {
 			preview.MissingVariants = append(preview.MissingVariants, key)

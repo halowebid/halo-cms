@@ -167,6 +167,17 @@ func TestEditorialWorkflowCommentsRevisionDiffAndBackupExport(t *testing.T) {
 	}
 	auth.Post(preview, url.Values{"bundleJson": {string(invalidKeys)}}).AssertInvalid("bundleJson")
 
+	ambiguous.PostTypes[len(ambiguous.PostTypes)-1].Key = "another_type"
+	conflictingLocale := bundle.Documents[0]
+	conflictingLocale.Locale = "fr"
+	conflictingLocale.TypeID = duplicate.ID
+	ambiguous.Documents = append(ambiguous.Documents, conflictingLocale)
+	invalidOwner, err := json.Marshal(ambiguous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth.Post(preview, url.Values{"bundleJson": {string(invalidOwner)}}).AssertInvalid("bundleJson")
+
 	other := bundle.Documents[0]
 	other.Locale = "fr"
 	bundle.Documents = append(bundle.Documents, other)
