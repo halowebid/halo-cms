@@ -8,6 +8,7 @@ import (
 	"github.com/halowebid/halo-cms/handlers/dashboard"
 	"github.com/halowebid/halo-cms/handlers/editorial"
 	"github.com/halowebid/halo-cms/handlers/entries"
+	"github.com/halowebid/halo-cms/handlers/forms"
 	"github.com/halowebid/halo-cms/handlers/integrations"
 	"github.com/halowebid/halo-cms/handlers/media"
 	"github.com/halowebid/halo-cms/handlers/posttypeexports"
@@ -113,6 +114,9 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Get("/auth/login", accounts.Login).Middleware(middleware.ThrottlePerMinute(12).WithBucket("oidc-login"))
 	route.Get("/auth/callback", accounts.Callback).Middleware(middleware.ThrottlePerMinute(12).WithBucket("oidc-callback"))
 	route.Post("/auth/logout", accounts.Logout)
+	route.Post("/dashboard/forms/contact/revisions", forms.Publish).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Get("/forms/contact", forms.Show).Middleware(middleware.ThrottlePerMinute(60).WithBucket("contact-form"))
+	route.Post("/forms/contact/inquiries", forms.Store).Middleware(middleware.ThrottlePerMinute(12).WithBucket("contact-inquiries"))
 	route.Post("/analytics/events", analytics.Store).Middleware(middleware.ThrottlePerMinute(60).WithBucket("analytics"))
 	route.View("/signed-out", "signed-out", nil)
 	route.Fallback(site.Fallback)
