@@ -15,11 +15,13 @@ type APIToken struct {
 }
 
 type Webhook struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	URL        string   `json:"url"`
-	Events     []string `json:"events"`
-	Enabled    bool     `json:"enabled"`
-	LastStatus int      `json:"lastStatus"`
-	LastError  string   `json:"lastError"`
+	ID         string            `json:"id"`
+	Name       string            `json:"name"`
+	URL        string            `json:"url"`
+	Events     []string          `json:"events"`
+	TypeKeys   []string          `json:"typeKeys,omitempty"`
+	Headers    map[string]string `json:"headers,omitempty"`
+	Enabled    bool              `json:"enabled"`
+	LastStatus int               `json:"lastStatus"`
+	LastError  string            `json:"lastError"`
 }

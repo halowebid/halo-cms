@@ -67,4 +67,7 @@ var All = []db.Migration{
 	{Name: "2026_12_30_000000_add_api_token_lifecycle", Run: addAPITokenLifecycle},
 	{Name: "2026_12_30_000001_create_delivery_policies", Run: createDeliveryPolicies},
 	{Name: "2026_12_30_000002_create_delivery_settings", Run: createDeliverySettings},
+	{Name: "2026_12_31_000000_add_webhook_scope_and_headers", Run: addWebhookScopeAndHeaders},
+	{Name: "2026_12_31_000001_create_plugin_packages", Run: createPluginPackages},
+	{Name: "2026_12_31_000002_create_email_templates", Run: createEmailTemplates},
 }

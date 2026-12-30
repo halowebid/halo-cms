@@ -61,8 +61,19 @@ type TokenOptions struct {
 
 type DispatchOptions struct {
 	DeliveryKey           string
+	TypeKey               string
 	ExcludeIfSubscribedTo string
 	HTTPClient            *http.Client
+}
+
+type WebhookOptions struct {
+	Name         string
+	URL          string
+	Events       []string
+	TypeKeys     []string
+	Headers      map[string]string
+	Secret       string
+	AllowPrivate bool
 }
 
 type tokenRow struct {
@@ -81,14 +92,16 @@ type tokenRow struct {
 }
 
 type webhookRow struct {
-	ID         string `db:"id"`
-	Name       string `db:"name"`
-	URL        string `db:"url"`
-	EventsJSON string `db:"events_json"`
-	Secret     string `db:"secret"`
-	Enabled    bool   `db:"enabled"`
-	LastStatus int    `db:"last_status"`
-	LastError  string `db:"last_error"`
+	ID           string  `db:"id"`
+	Name         string  `db:"name"`
+	URL          string  `db:"url"`
+	EventsJSON   string  `db:"events_json"`
+	TypeKeysJSON *string `db:"type_keys_json"`
+	HeadersJSON  *string `db:"headers_json"`
+	Secret       string  `db:"secret"`
+	Enabled      bool    `db:"enabled"`
+	LastStatus   int     `db:"last_status"`
+	LastError    string  `db:"last_error"`
 }
 
 func parseCSV(raw string) []string {
@@ -524,9 +537,66 @@ func validateWebhookURL(raw string, allowPrivate bool) error {
 	return nil
 }
 
+func decodeWebhookMeta(r webhookRow) ([]string, map[string]string) {
+	var typeKeys []string
+	if r.TypeKeysJSON != nil && strings.TrimSpace(*r.TypeKeysJSON) != "" {
+		_ = json.Unmarshal([]byte(*r.TypeKeysJSON), &typeKeys)
+	}
+	var headers map[string]string
+	if r.HeadersJSON != nil && strings.TrimSpace(*r.HeadersJSON) != "" {
+		_ = json.Unmarshal([]byte(*r.HeadersJSON), &headers)
+	}
+	return typeKeys, headers
+}
+
+func sanitizeWebhookHeaders(raw map[string]string) (map[string]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	forbidden := []string{"host", "content-length", "content-type", "x-halo-event", "x-halo-signature", "x-halo-delivery"}
+	clean := map[string]string{}
+	for k, v := range raw {
+		k = strings.TrimSpace(k)
+		v = strings.TrimSpace(v)
+		if k == "" {
+			continue
+		}
+		if strings.ContainsAny(k+v, "\r\n") || slices.Contains(forbidden, strings.ToLower(k)) {
+			return nil, &models.ValidationError{
+				Message: "Invalid custom webhook header.",
+				Fields:  map[string][]string{"headers": {"Header name or value is not permitted: " + k}},
+			}
+		}
+		clean[k] = v
+	}
+	if len(clean) == 0 {
+		return nil, nil
+	}
+	return clean, nil
+}
+
+func redactPayload(src map[string]any) map[string]any {
+	if src == nil {
+		return nil
+	}
+	out := make(map[string]any, len(src))
+	for k, v := range src {
+		lower := strings.ToLower(k)
+		if strings.Contains(lower, "password") || strings.Contains(lower, "secret") || strings.Contains(lower, "token") || strings.HasPrefix(lower, "private") {
+			continue
+		}
+		if nested, ok := v.(map[string]any); ok {
+			out[k] = redactPayload(nested)
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
 func ListWebhooks(ctx context.Context) ([]models.Webhook, error) {
 	rows, err := db.Table("cms_webhooks").
-		Select("id", "name", "url", "events_json", "secret", "enabled", "last_status", "last_error").
+		Select("id", "name", "url", "events_json", "type_keys_json", "headers_json", "secret", "enabled", "last_status", "last_error").
 		OrderByDesc("created_at").OrderByDesc("id").
 		Get[webhookRow](ctx)
 	if err != nil {
@@ -539,11 +609,14 @@ func ListWebhooks(ctx context.Context) ([]models.Webhook, error) {
 		if ev == nil {
 			ev = []string{}
 		}
+		typeKeys, headers := decodeWebhookMeta(r)
 		out = append(out, models.Webhook{
 			ID:         r.ID,
 			Name:       r.Name,
 			URL:        r.URL,
 			Events:     ev,
+			TypeKeys:   typeKeys,
+			Headers:    headers,
 			Enabled:    r.Enabled,
 			LastStatus: r.LastStatus,
 			LastError:  r.LastError,
@@ -553,18 +626,39 @@ func ListWebhooks(ctx context.Context) ([]models.Webhook, error) {
 }
 
 func CreateWebhook(ctx context.Context, name, targetURL string, events []string, secret string, allowPrivate bool) (models.Webhook, string, error) {
-	name = strings.TrimSpace(name)
+	return CreateWebhookWithOptions(ctx, WebhookOptions{
+		Name:         name,
+		URL:          targetURL,
+		Events:       events,
+		Secret:       secret,
+		AllowPrivate: allowPrivate,
+	})
+}
+
+func CreateWebhookWithOptions(ctx context.Context, opts WebhookOptions) (models.Webhook, string, error) {
+	name := strings.TrimSpace(opts.Name)
 	if name == "" || len(name) > 120 {
 		return models.Webhook{}, "", &models.ValidationError{
 			Message: "Webhook name is required.",
 			Fields:  map[string][]string{"name": {"Enter a webhook name."}},
 		}
 	}
-	if err := validateWebhookURL(targetURL, allowPrivate); err != nil {
+	if err := validateWebhookURL(opts.URL, opts.AllowPrivate); err != nil {
 		return models.Webhook{}, "", err
 	}
-	cleanEvents := make([]string, 0, len(events))
-	for _, ev := range events {
+	cleanHeaders, err := sanitizeWebhookHeaders(opts.Headers)
+	if err != nil {
+		return models.Webhook{}, "", err
+	}
+	cleanTypeKeys := make([]string, 0, len(opts.TypeKeys))
+	for _, tk := range opts.TypeKeys {
+		trimmed := strings.TrimSpace(tk)
+		if trimmed != "" && !slices.Contains(cleanTypeKeys, trimmed) {
+			cleanTypeKeys = append(cleanTypeKeys, trimmed)
+		}
+	}
+	cleanEvents := make([]string, 0, len(opts.Events))
+	for _, ev := range opts.Events {
 		trimmed := strings.TrimSpace(ev)
 		if slices.Contains(allowedEvents, trimmed) && !slices.Contains(cleanEvents, trimmed) {
 			cleanEvents = append(cleanEvents, trimmed)
@@ -573,9 +667,8 @@ func CreateWebhook(ctx context.Context, name, targetURL string, events []string,
 	if len(cleanEvents) == 0 {
 		cleanEvents = []string{"content.published", "content.unpublished"}
 	}
-	secret = strings.TrimSpace(secret)
+	secret := strings.TrimSpace(opts.Secret)
 	if secret == "" {
-		var err error
 		secret, err = randomHex(24)
 		if err != nil {
 			return models.Webhook{}, "", err
@@ -585,33 +678,102 @@ func CreateWebhook(ctx context.Context, name, targetURL string, events []string,
 	if err != nil {
 		return models.Webhook{}, "", err
 	}
+	var typeKeysStr *string
+	if len(cleanTypeKeys) > 0 {
+		raw, _ := json.Marshal(cleanTypeKeys)
+		s := string(raw)
+		typeKeysStr = &s
+	}
+	var headersStr *string
+	if len(cleanHeaders) > 0 {
+		raw, _ := json.Marshal(cleanHeaders)
+		s := string(raw)
+		headersStr = &s
+	}
 	id, err := nanoid.New()
 	if err != nil {
 		return models.Webhook{}, "", err
 	}
 	now := date.Now(ctx).UTC()
 	if err := db.Table("cms_webhooks").Insert(ctx, db.Values{
-		"id":          id,
-		"name":        name,
-		"url":         strings.TrimSpace(targetURL),
-		"events_json": string(rawEvents),
-		"secret":      secret,
-		"enabled":     true,
-		"last_status": 0,
-		"last_error":  "",
-		"created_at":  now,
-		"updated_at":  now,
+		"id":             id,
+		"name":           name,
+		"url":            strings.TrimSpace(opts.URL),
+		"events_json":    string(rawEvents),
+		"type_keys_json": typeKeysStr,
+		"headers_json":   headersStr,
+		"secret":         secret,
+		"enabled":        true,
+		"last_status":    0,
+		"last_error":     "",
+		"created_at":     now,
+		"updated_at":     now,
 	}); err != nil {
 		return models.Webhook{}, "", err
 	}
 
 	return models.Webhook{
-		ID:      id,
-		Name:    name,
-		URL:     strings.TrimSpace(targetURL),
-		Events:  cleanEvents,
-		Enabled: true,
+		ID:       id,
+		Name:     name,
+		URL:      strings.TrimSpace(opts.URL),
+		Events:   cleanEvents,
+		TypeKeys: cleanTypeKeys,
+		Headers:  cleanHeaders,
+		Enabled:  true,
 	}, secret, nil
+}
+
+func TestWebhook(ctx context.Context, id string, httpClient *http.Client) (int, string, error) {
+	wh, err := db.Table("cms_webhooks").
+		Select("id", "name", "url", "events_json", "type_keys_json", "headers_json", "secret", "enabled", "last_status", "last_error").
+		WhereEq("id", id).
+		First[webhookRow](ctx)
+	if db.IsNotFound(err) {
+		return 0, "", models.ErrNotFound
+	}
+	if err != nil {
+		return 0, "", err
+	}
+	client := httpClient
+	if client == nil {
+		client = &http.Client{Timeout: 5 * time.Second}
+	}
+	now := date.Now(ctx).UTC()
+	body, _ := json.Marshal(map[string]any{
+		"event":     "webhook.test",
+		"timestamp": now.Format(time.RFC3339),
+		"data":      map[string]any{"webhookId": wh.ID, "name": wh.Name},
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, wh.URL, bytes.NewReader(body))
+	if err != nil {
+		return 0, err.Error(), nil
+	}
+	_, headers := decodeWebhookMeta(wh)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Halo-Event", "webhook.test")
+	req.Header.Set("X-Halo-Signature", SignPayload(wh.Secret, body))
+
+	statusCode := 0
+	errText := ""
+	resp, err := client.Do(req)
+	if err != nil {
+		errText = fmt.Sprintf("delivery failed: %v", err)
+	} else {
+		statusCode = resp.StatusCode
+		_ = resp.Body.Close()
+		if statusCode >= 400 {
+			errText = fmt.Sprintf("HTTP %d", statusCode)
+		}
+	}
+	_, _ = db.Table("cms_webhooks").WhereEq("id", wh.ID).Update(ctx, db.Values{
+		"last_status": statusCode,
+		"last_error":  errText,
+		"updated_at":  now,
+	})
+	return statusCode, errText, nil
 }
 
 func ToggleWebhook(ctx context.Context, id string, enabled bool) error {
@@ -654,7 +816,7 @@ func DispatchEvent(ctx context.Context, eventName string, payload map[string]any
 
 func DispatchEventWithOptions(ctx context.Context, eventName string, payload map[string]any, opts DispatchOptions) {
 	rows, err := db.Table("cms_webhooks").
-		Select("id", "name", "url", "events_json", "secret", "enabled", "last_status", "last_error").
+		Select("id", "name", "url", "events_json", "type_keys_json", "headers_json", "secret", "enabled", "last_status", "last_error").
 		WhereEq("enabled", true).
 		Get[webhookRow](ctx)
 	if err != nil || len(rows) == 0 {
@@ -668,7 +830,7 @@ func DispatchEventWithOptions(ctx context.Context, eventName string, payload map
 	envelope := map[string]any{
 		"event":     eventName,
 		"timestamp": now.Format(time.RFC3339),
-		"data":      payload,
+		"data":      redactPayload(payload),
 	}
 	if opts.DeliveryKey != "" {
 		envelope["deliveryId"] = opts.DeliveryKey
@@ -678,6 +840,13 @@ func DispatchEventWithOptions(ctx context.Context, eventName string, payload map
 		return
 	}
 
+	eventTypeKey := strings.TrimSpace(opts.TypeKey)
+	if eventTypeKey == "" && payload != nil {
+		if tk, ok := payload["typeKey"].(string); ok {
+			eventTypeKey = strings.TrimSpace(tk)
+		}
+	}
+
 	for _, wh := range rows {
 		var events []string
 		_ = json.Unmarshal([]byte(wh.EventsJSON), &events)
@@ -685,6 +854,10 @@ func DispatchEventWithOptions(ctx context.Context, eventName string, payload map
 			continue
 		}
 		if opts.ExcludeIfSubscribedTo != "" && slices.Contains(events, opts.ExcludeIfSubscribedTo) {
+			continue
+		}
+		typeKeys, customHeaders := decodeWebhookMeta(wh)
+		if len(typeKeys) > 0 && eventTypeKey != "" && !slices.Contains(typeKeys, eventTypeKey) {
 			continue
 		}
 		deliveryKey := strings.TrimSpace(opts.DeliveryKey)
@@ -717,6 +890,9 @@ func DispatchEventWithOptions(ctx context.Context, eventName string, payload map
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, wh.URL, bytes.NewReader(body))
 		if err != nil {
 			continue
+		}
+		for hk, hv := range customHeaders {
+			req.Header.Set(hk, hv)
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Halo-Event", eventName)
