@@ -329,6 +329,13 @@ func transformPost(
 		if !ok || fr.SourcePath == "" {
 			continue
 		}
+		if key, meta := strings.CutPrefix(fr.SourcePath, "meta."); meta {
+			if issue := acf.keyIssue(key, field); issue != "" {
+				out.Diagnostics = append(out.Diagnostics, issue)
+				out.FatalError = true
+				continue
+			}
+		}
 		switch fr.Transform {
 		case "acf_repeater":
 			prefix := strings.TrimPrefix(fr.SourcePath, "meta.")
@@ -519,6 +526,16 @@ type acfRepeaterSource struct {
 	remaining int
 }
 
+func (acf *acfRepeaterSource) keyIssue(path string, field models.Field) string {
+	if _, present := acf.meta[path]; !present || field.ACFFieldKey == "" {
+		return ""
+	}
+	if acf.meta["_"+path] != field.ACFFieldKey {
+		return path + ": missing or incorrect ACF field key."
+	}
+	return ""
+}
+
 func repeaterValues(source map[string]any, fields []models.Field, prefix, path string, acf *acfRepeaterSource) (map[string]json.RawMessage, []string) {
 	values := map[string]json.RawMessage{}
 	var issues []string
@@ -526,6 +543,12 @@ func repeaterValues(source map[string]any, fields []models.Field, prefix, path s
 		raw, exists := source[prefix+field.Key]
 		if !exists {
 			continue
+		}
+		if acf != nil {
+			if issue := acf.keyIssue(prefix+field.Key, field); issue != "" {
+				issues = append(issues, issue)
+				continue
+			}
 		}
 		if field.Kind == "repeater" && acf != nil {
 			rows, failures := acf.rows(prefix+field.Key, field.Fields)

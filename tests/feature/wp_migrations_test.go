@@ -596,12 +596,14 @@ func TestWordPressRepeaterErrorsBlockOnlyAffectedProperties(t *testing.T) {
 	auth := client.ActingAs(&admin)
 	auth.Post(postTypesPath, url.Values{
 		"label": {"Property"}, "plural": {"Properties"}, "key": {"properties"}, "kind": {"collection"},
+		"acfGroupKey": {"group_property"},
 		"fieldsJson": {`[
 			{"key":"title","kind":"text","label":"Title","required":true},
 			{"key":"rooms","kind":"repeater","label":"Rooms","fields":[
 				{"key":"available","kind":"boolean","label":"Available"},
-				{"key":"beds","kind":"repeater","label":"Beds","fields":[{"key":"size","kind":"integer","label":"Size"}]}
+				{"key":"beds","kind":"repeater","label":"Beds","fields":[{"key":"size","acfFieldKey":"field_size","kind":"integer","label":"Size"}]}
 			]},
+			{"key":"price","kind":"decimal","label":"Price","acfFieldKey":"field_price"},
 			{"key":"fees","kind":"repeater","label":"Fees","fields":[{"key":"cost","kind":"decimal","label":"Cost"}]}
 		]`},
 	}).AssertValid()
@@ -614,11 +616,13 @@ func TestWordPressRepeaterErrorsBlockOnlyAffectedProperties(t *testing.T) {
 		{"id":421,"type":"property","title":"Bad count","status":"publish","meta":{"rooms":"bad"}},
 		{"id":422,"type":"property","title":"Bad room","status":"publish","meta":{"rooms":"1","rooms_0_available":"maybe"}},
 		{"id":423,"type":"property","title":"Bad fee","status":"publish","meta":{"rooms":"0"}},
-		{"id":424,"type":"property","title":"Good room","status":"publish","meta":{"rooms":"2","rooms_0_available":false,"rooms_0_beds":"2","rooms_0_beds_0_size":"0","rooms_0_beds_1_size":"90","rooms_1_beds":0}},
+		{"id":424,"type":"property","title":"Good room","status":"publish","meta":{"rooms":"2","rooms_0_available":false,"rooms_0_beds":"2","rooms_0_beds_0_size":"0","_rooms_0_beds_0_size":"field_size","rooms_0_beds_1_size":"90","_rooms_0_beds_1_size":"field_size","price":"20","_price":"field_price","rooms_1_beds":0}},
 		{"id":425,"type":"property","title":"Fractional count","status":"publish","meta":{"rooms":1.5}},
 		{"id":426,"type":"property","title":"Empty rooms","status":"publish","meta":{"rooms":0}},
 		{"id":427,"type":"property","title":"Bad nested count","status":"publish","meta":{"rooms":1,"rooms_0_beds":201}},
-		{"id":428,"type":"property","title":"Bad nested size","status":"publish","meta":{"rooms":1,"rooms_0_beds":1,"rooms_0_beds_0_size":"large"}}],
+		{"id":428,"type":"property","title":"Bad nested size","status":"publish","meta":{"rooms":1,"rooms_0_beds":1,"rooms_0_beds_0_size":"large","_rooms_0_beds_0_size":"field_size"}},
+		{"id":429,"type":"property","title":"Other price","status":"publish","meta":{"price":"20","_price":"field_other"}},
+		{"id":430,"type":"property","title":"Missing companion","status":"publish","meta":{"rooms":1,"rooms_0_beds":1,"rooms_0_beds_0_size":"80"}}],
 		"custom_tables":{"fees":[{"property_id":423,"id":9,"cost":"bad"},{"property_id":424,"id":10,"cost":"0"}]}}]}`
 	const base = "/dashboard/migrations/wordpress"
 	auth.Post(base, url.Values{"name": {"Repeater validation"}, "sourceText": {snapshot}}).AssertValid()
@@ -634,13 +638,15 @@ func TestWordPressRepeaterErrorsBlockOnlyAffectedProperties(t *testing.T) {
 			auth.Post(path+"/run", approval).AssertRedirect(path)
 		}
 		auth.Get(path).AssertProp("detail.lastReport.mode", mode).
-			AssertProp("detail.lastReport.errorCount", 6).AssertProp("detail.lastReport.createdCount", 2).
+			AssertProp("detail.lastReport.errorCount", 8).AssertProp("detail.lastReport.createdCount", 2).
 			AssertProp("detail.lastReport.records.0.diagnostics.0", "rooms: invalid ACF repeater row count.").
 			AssertProp("detail.lastReport.records.1.diagnostics.0", "rooms_0_available: invalid boolean value.").
 			AssertProp("detail.lastReport.records.2.diagnostics.0", "fees[9].cost: invalid decimal value.").
 			AssertProp("detail.lastReport.records.4.diagnostics.0", "rooms: invalid ACF repeater row count.").
 			AssertProp("detail.lastReport.records.6.diagnostics.0", "rooms_0_beds: invalid ACF repeater row count.").
-			AssertProp("detail.lastReport.records.7.diagnostics.0", "rooms_0_beds_0_size: invalid integer value.")
+			AssertProp("detail.lastReport.records.7.diagnostics.0", "rooms_0_beds_0_size: invalid integer value.").
+			AssertProp("detail.lastReport.records.8.diagnostics.0", "price: missing or incorrect ACF field key.").
+			AssertProp("detail.lastReport.records.9.diagnostics.0", "rooms_0_beds_0_size: missing or incorrect ACF field key.")
 	}
 	client.AssertDatabaseCount("documents", 2)
 	client.AssertDatabaseCount("wp_migration_records", 2)
