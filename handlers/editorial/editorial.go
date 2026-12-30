@@ -1,11 +1,14 @@
 package editorial
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	edactions "github.com/halowebid/halo-cms/actions/editorial"
 	"github.com/halowebid/halo-cms/actions/entries"
+	"github.com/halowebid/halo-cms/actions/portability"
 	"github.com/halowebid/halo-cms/handlers/accounts"
 	"github.com/halowebid/halo-cms/models"
 	"github.com/halowebid/halo-cms/rules"
@@ -211,6 +214,53 @@ func ExportBackup(r *web.Request) *web.Response {
 	return web.JSON(bundle).
 		WithHeader("Cache-Control", "no-store").
 		WithHeader("Content-Disposition", "attachment; filename=\"halo-cms-backup.json\"")
+}
+
+type restoreBackupForm struct {
+	BundleJSON     string `json:"bundleJson"`
+	StagesCSV      string `json:"stagesCsv"`
+	ConfirmReplace bool   `json:"confirmReplace"`
+}
+
+func (f *restoreBackupForm) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.BundleJSON, rule.Required, rule.Max(8<<20)),
+		rule.Field(&f.StagesCSV, rule.Max(255)),
+	)
+}
+
+func RestoreBackup(r *web.Request) *web.Response {
+	form, err := r.Validate[restoreBackupForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	var bundle portability.ScopedBundle
+	if err := json.Unmarshal([]byte(form.BundleJSON), &bundle); err != nil {
+		return web.Invalid("bundleJson", "Submit a valid version 1.0 portable backup JSON.")
+	}
+	var stages []string
+	if strings.TrimSpace(form.StagesCSV) != "" {
+		for _, part := range strings.Split(form.StagesCSV, ",") {
+			if s := strings.TrimSpace(part); s != "" {
+				stages = append(stages, s)
+			}
+		}
+	}
+	res, err := portability.ApplyRestore(r, bundle, portability.RestoreOptions{
+		ConfirmReplace: form.ConfirmReplace,
+		Stages:         stages,
+	}, accounts.Actor(r))
+	if err != nil {
+		var ve *models.ValidationError
+		if errors.As(err, &ve) {
+			return failure(err)
+		}
+		if errors.Is(err, models.ErrInvalid) {
+			return web.Invalid("bundleJson", err.Error())
+		}
+		return failure(err)
+	}
+	return web.JSON(res).WithHeader("Cache-Control", "no-store")
 }
 
 func redirectToEdit(typeID, docID, locale string) *web.Response {

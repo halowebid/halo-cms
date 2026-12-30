@@ -82,6 +82,7 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Delete("/dashboard/workflows/{workflow}", workflows.Destroy).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/backups/export.json", editorial.ExportBackup).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/backups/preview", editorial.PreviewBackup).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/backups/restore", editorial.RestoreBackup).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/taxonomies", taxonomies.Index).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
 	route.Post("/dashboard/taxonomies", taxonomies.Store).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
 	route.Post("/dashboard/taxonomies/{vocabulary}/terms", taxonomies.StoreTerm).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
