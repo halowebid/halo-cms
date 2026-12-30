@@ -412,11 +412,6 @@ func importApprovedPlan(ctx context.Context, scope models.AccessScope, request I
 				}
 			}
 		}
-		for _, post := range plan.snapshot.Posts {
-			if post.TranslationOf != "" {
-				return MigrationReport{}, invalid("Import translations in a single run.")
-			}
-		}
 	case "cancel":
 		if reviewed.Mode != "paused" {
 			return MigrationReport{}, stale
@@ -483,6 +478,10 @@ importRules:
 				continue
 			}
 			if p.TranslationOf != "" {
+				included := len(rule.IncludeStatuses) == 0 || slices.Contains(rule.IncludeStatuses, p.Status)
+				if request.Operation == "batch" && included && (len(target.Locales) == 0 || migrationLocale(target, p) == target.DefaultLocale) {
+					return MigrationReport{}, invalid("Map each translation to a non-default locale before importing batches.")
+				}
 				translationPosts = append(translationPosts, p)
 			} else {
 				primaryPosts = append(primaryPosts, p)
@@ -587,7 +586,8 @@ importRules:
 					ClearJSON:      "[]",
 				})
 			} else if isNonDefault && post.TranslationOf != "" {
-				parentDocID := docBySourceID[post.TranslationOf]
+				parentKey := recordKey(post.Type, post.TranslationOf, target.DefaultLocale)
+				parentDocID := existing[parentKey].DocumentID
 				if parentDocID == "" {
 					writeErr = fmt.Errorf("translation parent WordPress post %s has not been imported", post.TranslationOf)
 				} else {

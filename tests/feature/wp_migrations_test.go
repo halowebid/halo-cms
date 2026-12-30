@@ -344,12 +344,16 @@ func installMigrationArticleType(t *testing.T, client *laraveltest.Client) (*lar
 	return client.ActingAs(&admin), pt
 }
 
-func batchSite(t *testing.T, auth *laraveltest.Client, count int) string {
-	t.Helper()
+func batchArticles(count int) []string {
 	var posts []string
 	for id := 1; id <= count; id++ {
 		posts = append(posts, fmt.Sprintf(`{"id":%[1]d,"type":"post","title":"Article %[1]d","slug":"article-%[1]d","status":"publish","content":"<p>Body</p>"}`, id))
 	}
+	return posts
+}
+
+func batchSite(t *testing.T, auth *laraveltest.Client, posts []string) string {
+	t.Helper()
 	source := `{"installation":"batch","sites":[{"blog_id":1,"posts":[` + strings.Join(posts, ",") + `]}]}`
 	const base = "/dashboard/migrations/wordpress"
 	auth.Post(base, url.Values{"name": {"Batch"}, "sourceText": {source}}).AssertValid()
@@ -358,6 +362,69 @@ func batchSite(t *testing.T, auth *laraveltest.Client, count int) string {
 		t.Fatalf("missing site: %v", err)
 	}
 	return sites[0].ID
+}
+
+func TestWordPressBatchRejectsUnmappedTranslation(t *testing.T) {
+	auth, _ := migrationArticleType(t)
+	posts := append(batchArticles(25), `{"id":26,"type":"post","title":"Bonjour","slug":"bonjour","status":"publish","locale":"fr","translation_of":25}`)
+	path := "/dashboard/migrations/wordpress/" + batchSite(t, auth, posts)
+	approval := previewApproval(t, auth, path)
+	approval.Set("operation", "batch")
+	auth.Post(path+"/run", approval).AssertInvalidMessage("form", "invalid content: Map each translation to a non-default locale before importing batches.")
+	auth.AssertDatabaseCount("documents", 0)
+}
+
+func TestWordPressBatchTranslation(t *testing.T) {
+	client := migrationInstallation(t)
+	admin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := client.ActingAs(&admin)
+	fields, err := json.Marshal([]models.Field{
+		{Key: "title", Label: "Title", Kind: "text", Required: true, Localized: true},
+		{Key: "slug", Label: "Slug", Kind: "slug", Required: true, Localized: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth.Post(postTypesPath, url.Values{
+		"label": {"Post"}, "plural": {"Posts"}, "key": {"post"}, "kind": {"collection"},
+		"localesJson": {`["en","fr"]`}, "defaultLocale": {"en"}, "fieldsJson": {string(fields)},
+	}).AssertValid()
+	var pt models.PostType
+	auth.Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { pt = value; return value.ID != "" }).Etc()
+	})
+	auth.Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{"candidateId": {pt.CandidateID}, "activeId": {""}}).AssertValid()
+
+	translation := `{"id":26,"type":"post","title":"Bonjour","slug":"bonjour","status":"publish","locale":"fr","translation_of":25}`
+	posts := append([]string{translation}, batchArticles(25)...)
+	path := "/dashboard/migrations/wordpress/" + batchSite(t, auth, posts)
+	first := previewApproval(t, auth, path)
+	first.Set("operation", "batch")
+	auth.Post(path+"/run", first).AssertValid().AssertRedirect(path)
+	auth.AssertDatabaseCount("documents", 25)
+	auth.AssertDatabaseCount("document_variants", 25)
+	var next string
+	auth.Get(path).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("detail.lastReport", func(report wpmigrations.MigrationReport) bool {
+			next = report.PlanID
+			return report.Mode == "paused" && report.TotalRecords == 25 && next != ""
+		}).Etc()
+	})
+	auth.Post(path+"/run", url.Values{"planId": {next}, "operation": {"batch"}}).AssertValid().AssertRedirect(path)
+	auth.Get(path).AssertProp("detail.lastReport.errorCount", 0).AssertProp("detail.lastReport.createdCount", 26)
+	auth.AssertDatabaseCount("documents", 25)
+	auth.AssertDatabaseCount("document_variants", 26)
+	type importedParent struct {
+		DocumentID string `db:"document_id"`
+	}
+	parent, err := db.Table("wp_migration_records").WhereEq("source_id", "25").WhereEq("locale", "en").Select("document_id").First[importedParent](client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth.AssertDatabaseHas("wp_migration_records", db.Values{"source_id": "26", "document_id": parent.DocumentID, "locale": "fr"})
 }
 
 func TestWordPressBatchProcessRestart(t *testing.T) {
@@ -379,7 +446,7 @@ func TestWordPressBatchProcessRestart(t *testing.T) {
 	client := openSetupDatabase(t, setupToken, database)
 	client.WithHeader("Origin", setupOrigin).Post("/setup/database", url.Values{"setup_token": {setupToken}}).AssertRedirect("/setup")
 	auth, _ := installMigrationArticleType(t, client)
-	siteID := batchSite(t, auth, 26)
+	siteID := batchSite(t, auth, batchArticles(26))
 	path := "/dashboard/migrations/wordpress/" + siteID
 	first := previewApproval(t, auth, path)
 	first.Set("operation", "batch")
@@ -417,7 +484,7 @@ func TestWordPressBatchProcessRestart(t *testing.T) {
 
 func TestWordPressBatchRecovery(t *testing.T) {
 	auth, _ := migrationArticleType(t)
-	path := "/dashboard/migrations/wordpress/" + batchSite(t, auth, 51)
+	path := "/dashboard/migrations/wordpress/" + batchSite(t, auth, batchArticles(51))
 	checkpoint := func(count, processed int, mode string) url.Values {
 		t.Helper()
 		for _, table := range []string{"documents", "content_revisions", "wp_migration_records", "document_variants"} {
