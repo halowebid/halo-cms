@@ -618,13 +618,15 @@ func TestWordPressRepeaterErrorsBlockOnlyAffectedProperties(t *testing.T) {
 		{"id":423,"type":"property","title":"Bad fee","status":"publish","meta":{"rooms":"0"}},
 		{"id":424,"type":"property","title":"Good room","status":"publish","meta":{"rooms":"2","rooms_0_available":false,"rooms_0_beds":"2","rooms_0_beds_0_size":"0","_rooms_0_beds_0_size":"field_size","rooms_0_beds_1_size":"90","_rooms_0_beds_1_size":"field_size","price":"20","_price":"field_price","rooms_1_beds":0}},
 		{"id":425,"type":"property","title":"Fractional count","status":"publish","meta":{"rooms":1.5}},
-		{"id":426,"type":"property","title":"Empty rooms","status":"publish","meta":{"rooms":0}},
+		{"id":426,"type":"property","title":"Empty rooms","status":"publish","meta":{"rooms":0,"rooms_9_unmapped":"ignore"}},
 		{"id":427,"type":"property","title":"Bad nested count","status":"publish","meta":{"rooms":1,"rooms_0_beds":201}},
 		{"id":428,"type":"property","title":"Bad nested size","status":"publish","meta":{"rooms":1,"rooms_0_beds":1,"rooms_0_beds_0_size":"large","_rooms_0_beds_0_size":"field_size"}},
 		{"id":429,"type":"property","title":"Other price","status":"publish","meta":{"price":"20","_price":"field_other"}},
 		{"id":430,"type":"property","title":"Missing companion","status":"publish","meta":{"rooms":1,"rooms_0_beds":1,"rooms_0_beds_0_size":"80"}},
 		{"id":431,"type":"property","title":"Missing middle room","status":"publish","meta":{"rooms":3,"rooms_0_available":true,"rooms_2_available":false}},
-		{"id":432,"type":"property","title":"Missing bed","status":"publish","meta":{"rooms":1,"rooms_0_beds":1}}],
+		{"id":432,"type":"property","title":"Missing bed","status":"publish","meta":{"rooms":1,"rooms_0_beds":1}},
+		{"id":433,"type":"property","title":"Extra room","status":"publish","meta":{"rooms":0,"rooms_10_available":false}},
+		{"id":434,"type":"property","title":"Extra bed","status":"publish","meta":{"rooms":1,"rooms_0_beds":0,"rooms_0_beds_2_size":"90"}}],
 		"custom_tables":{"fees":[{"property_id":423,"id":9,"cost":"bad"},{"property_id":424,"id":10,"cost":"0"}]}}]}`
 	const base = "/dashboard/migrations/wordpress"
 	auth.Post(base, url.Values{"name": {"Repeater validation"}, "sourceText": {snapshot}}).AssertValid()
@@ -640,7 +642,7 @@ func TestWordPressRepeaterErrorsBlockOnlyAffectedProperties(t *testing.T) {
 			auth.Post(path+"/run", approval).AssertRedirect(path)
 		}
 		auth.Get(path).AssertProp("detail.lastReport.mode", mode).
-			AssertProp("detail.lastReport.errorCount", 10).AssertProp("detail.lastReport.createdCount", 2).
+			AssertProp("detail.lastReport.errorCount", 12).AssertProp("detail.lastReport.createdCount", 2).
 			AssertProp("detail.lastReport.records.0.diagnostics.0", "rooms: invalid ACF repeater row count.").
 			AssertProp("detail.lastReport.records.1.diagnostics.0", "rooms_0_available: invalid boolean value.").
 			AssertProp("detail.lastReport.records.2.diagnostics.0", "fees[9].cost: invalid decimal value.").
@@ -650,7 +652,9 @@ func TestWordPressRepeaterErrorsBlockOnlyAffectedProperties(t *testing.T) {
 			AssertProp("detail.lastReport.records.8.diagnostics.0", "price: missing or incorrect ACF field key.").
 			AssertProp("detail.lastReport.records.9.diagnostics.0", "rooms_0_beds_0_size: missing or incorrect ACF field key.").
 			AssertProp("detail.lastReport.records.10.diagnostics.0", "rooms_1: missing ACF repeater row.").
-			AssertProp("detail.lastReport.records.11.diagnostics.0", "rooms_0_beds_0: missing ACF repeater row.")
+			AssertProp("detail.lastReport.records.11.diagnostics.0", "rooms_0_beds_0: missing ACF repeater row.").
+			AssertProp("detail.lastReport.records.12.diagnostics.0", "rooms_10: ACF row exceeds declared count.").
+			AssertProp("detail.lastReport.records.13.diagnostics.0", "rooms_0_beds_2: ACF row exceeds declared count.")
 	}
 	client.AssertDatabaseCount("documents", 2)
 	client.AssertDatabaseCount("wp_migration_records", 2)

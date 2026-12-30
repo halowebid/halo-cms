@@ -520,10 +520,36 @@ func stableRowID(parts ...string) string {
 	return hex.EncodeToString(sum[:])[:21]
 }
 
+type acfChildPath struct {
+	parent, child string
+}
+
 type acfRepeaterSource struct {
+	lastIndex map[acfChildPath]int
 	postID    string
 	meta      map[string]any
 	remaining int
+}
+
+// Index each numeric path segment once, including nested repeater indexes.
+func (acf *acfRepeaterSource) indexRows() {
+	acf.lastIndex = make(map[acfChildPath]int)
+	for key := range acf.meta {
+		for i, char := range key {
+			if char != '_' || i+1 == len(key) || key[i+1] < '0' || key[i+1] > '9' {
+				continue
+			}
+			raw, child, found := strings.Cut(key[i+1:], "_")
+			if !found {
+				continue
+			}
+			index, err := strconv.Atoi(raw)
+			if err == nil {
+				path := acfChildPath{parent: key[:i], child: child}
+				acf.lastIndex[path] = max(acf.lastIndex[path], index)
+			}
+		}
+	}
 }
 
 func (acf *acfRepeaterSource) keyIssue(path string, field models.Field) string {
@@ -581,6 +607,14 @@ func (acf *acfRepeaterSource) rows(prefix string, subfields []models.Field) ([]m
 	count, err := strconv.Atoi(strings.TrimSpace(fmt.Sprint(countRaw)))
 	if err != nil || count < 0 || count > 200 {
 		return []mappedRepeaterRow{}, []string{prefix + ": invalid ACF repeater row count."}
+	}
+	if acf.lastIndex == nil {
+		acf.indexRows()
+	}
+	for _, field := range subfields {
+		if index, found := acf.lastIndex[acfChildPath{parent: prefix, child: field.Key}]; found && index >= count {
+			return nil, []string{fmt.Sprintf("%s_%d: ACF row exceeds declared count.", prefix, index)}
+		}
 	}
 	if count > acf.remaining {
 		return nil, []string{prefix + ": too many ACF repeater rows in this post."}
