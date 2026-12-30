@@ -132,13 +132,13 @@ func TestPublicWebsiteMenusRedirectsAndSitemap(t *testing.T) {
 	if err != nil || fr != nil {
 		t.Fatal(fr, err)
 	}
-	auth.Post("/dashboard/menus", url.Values{"key": {"links"}, "name": {"Related"}, "location": {"footer"}, "itemsJson": {`[{"label":"Private after withdrawal","url":"/content/articles/hello-public-world"}]`}}).AssertValid()
+	auth.Post("/dashboard/menus", url.Values{"key": {"links"}, "name": {"Related"}, "location": {"footer"}, "itemsJson": {`[{"label":"Private after withdrawal","url":"/content/articles/hello-public-world"},{"label":"Absolute link","url":"https://halo.example/old/../content/articles/hello-public-world"}]`}}).AssertValid()
 	menus, err = siteactions.ListMenus(client.Context())
 	if err != nil || len(menus) != 2 {
 		t.Fatal(menus, err)
 	}
 	auth.Post("/dashboard/menus/"+menus[0].ID+"/publish", url.Values{"revision": {menus[0].Revision}}).AssertValid()
-	client.Get("/content/articles").AssertProp("footerMenu.items.0.label", "Private after withdrawal")
+	client.Get("/content/articles").AssertProp("footerMenu.items.0.label", "Private after withdrawal").AssertProp("footerMenu.items.1.url", "/content/articles/hello-public-world")
 	client.AssertDatabaseCount("menu_publications", 2)
 	// Unauthenticated visitor sees published collection, published entry, and header menu — never Secret Draft Title!
 	client.Get("/content/articles").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
@@ -236,7 +236,7 @@ func TestPublicWebsiteMenusRedirectsAndSitemap(t *testing.T) {
 	}).AssertValid().AssertRedirect(document + "/edit")
 	client.Get("/content/articles/" + docID).AssertStatus(http.StatusGone)
 	client.Get("/content/articles/hello-public-world").AssertStatus(http.StatusNotFound).AssertDontSee("Secret Draft Title")
-	client.Get("/content/articles").AssertOK().AssertDontSee("Private after withdrawal")
+	client.Get("/content/articles").AssertOK().AssertDontSee("Private after withdrawal").AssertDontSee("Absolute link")
 	client.Get("/content/articles").AssertOK().AssertPropMissing("items.0")
 	client.Get("/sitemap.xml").AssertOK().AssertDontSee("hello-public-world")
 	auth.Get(document+"/edit").AssertOK().AssertProp("entry.draftId", privateDraft).

@@ -9,8 +9,10 @@ import (
 	"github.com/halowebid/halo-cms/actions/entries"
 	"github.com/halowebid/halo-cms/models"
 	nanoid "github.com/matoous/go-nanoid/v2"
+	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -118,15 +120,35 @@ func menuTarget(ctx context.Context, raw, locale string, store bool) (string, er
 	if err != nil {
 		return "", err
 	}
-	if u.IsAbs() || u.Path == "" {
-		return raw, nil
+	if u.IsAbs() {
+		site, err := url.Parse(config.From(ctx).App.URL)
+		if err != nil {
+			return "", err
+		}
+		if u.Hostname() == "" || !strings.EqualFold(site.Hostname(), u.Hostname()) {
+			return raw, nil
+		}
+		u.Scheme = ""
+		u.Host = ""
+	}
+	if u.Path == "" {
+		if !strings.HasPrefix(raw, "#") {
+			u.Path = "/"
+		} else {
+			return raw, nil
+		}
+	}
+	u.Path = path.Clean(u.Path)
+	u.RawPath = ""
+	if strings.Contains(u.Path, `\`) {
+		return "", nil
 	}
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-	if parts[0] == "dashboard" || parts[0] == "auth" || parts[0] == "api" {
+	if parts[0] == "dashboard" || parts[0] == "auth" || parts[0] == "api" || parts[0] == "setup" || parts[0] == "account" {
 		return "", nil
 	}
 	if parts[0] != "content" {
-		return raw, nil
+		return u.String(), nil
 	}
 	if len(parts) < 2 || len(parts) > 3 {
 		return "", nil
