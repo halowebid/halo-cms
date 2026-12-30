@@ -113,3 +113,14 @@ func CloseRehearsal(r *web.Request) *web.Response {
 	}
 	return web.JSON(row)
 }
+
+func CompareProfile(r *web.Request) *web.Response {
+	preview, err := wp.CompareProfile(r, r.PathValue("pilot"), r.PathValue("site"))
+	if errors.Is(err, wp.ErrRehearsalConflict) {
+		return web.Abort(http.StatusConflict)
+	}
+	if err != nil {
+		return failure(err)
+	}
+	return web.JSON(preview)
+}

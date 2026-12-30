@@ -210,10 +210,30 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	original := reviewID()
 	testCutoverReviewers(t, client, auth, path, original)
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(original)
+	// The second site reuses WordPress IDs but has independent URLs and approval.
+	second := strings.NewReplacer("wp-prod", "wp-secondary", "first-post", "secondary-first", "second-post", "secondary-second").Replace(v1)
+	auth.Post("/dashboard/migrations/wordpress", url.Values{
+		"name": {"Secondary Site"}, "sourceText": {second},
+	}).AssertValid()
+	sites, err = wpactions.ListSites(client.Context())
+	if err != nil || len(sites) != 2 {
+		t.Fatalf("expected two independent sites: %v", err)
+	}
+
+	var compareProfile string
+	for _, candidate := range sites {
+		if candidate.ID != siteID {
+			compareProfile = "/dashboard/migrations/wordpress/" + candidate.ID + "/profiles/" + siteID
+		}
+	}
+	client.NewBrowser().Get(compareProfile).AssertRedirect("/auth/login")
+	auth.Get(compareProfile).AssertOK().AssertJSONPath("compatibility", "exact").AssertJSONPath("pilotReviewId", original).AssertJSONPath("report.totalRecords", 2).AssertJSONMissingPath("report.planId")
+	auth.Get(path + "/profiles/" + siteID).AssertStatus(409)
 	changedSettings := strings.Replace(v2, `"timezone": "UTC"`, `"timezone": "Asia/Tokyo"`, 1)
 	changedSettings = strings.Replace(changedSettings, `"id": 101`, `"id": 101,"terms":{"category":["garden"]},"meta":{"caption":"new"}`, 1)
 	auth.Post(path+"/sync", url.Values{"sourceText": {changedSettings}}).AssertValid().AssertRedirect(path)
 	auth.Get(path + "/reconciliation.json").AssertSee(`"reviewApproved":false`)
+	auth.Get(compareProfile).AssertStatus(409)
 	changedDetail, err := wpactions.GetSiteDetail(client.Context(), siteID)
 	if err != nil {
 		t.Fatal(err)
@@ -275,15 +295,6 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	auth.Post(path+"/sync", url.Values{"sourceText": {v2}}).AssertRedirect(path)
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":true`)
 
-	// The second site reuses WordPress IDs but has independent URLs and approval.
-	second := strings.NewReplacer("wp-prod", "wp-secondary", "first-post", "secondary-first", "second-post", "secondary-second").Replace(v1)
-	auth.Post("/dashboard/migrations/wordpress", url.Values{
-		"name": {"Secondary Site"}, "sourceText": {second},
-	}).AssertValid()
-	sites, err = wpactions.ListSites(client.Context())
-	if err != nil || len(sites) != 2 {
-		t.Fatalf("expected two independent sites: %v", err)
-	}
 	for _, site := range sites {
 		if site.ID == siteID {
 			continue
