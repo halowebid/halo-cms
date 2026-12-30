@@ -18,13 +18,21 @@ export function ReconciliationPanel({
 }: {
   report: ReconciliationReport
 }) {
+  let reviewStatus = "Action required"
+
+  if (report.readyForCutover) {
+    reviewStatus = report.reviewApproved
+      ? "Three reviewers approved"
+      : "Review required"
+  }
+
   return (
     <Box render={<section {...stylex.props(styles.card)} />}>
       <Stack>
         <Box render={<div {...stylex.props(styles.wrappingRow)} />}>
           <Heading render={<h2>Reconciliation and cutover readiness</h2>} />
-          <Badge variant={report.readyForCutover ? "default" : "secondary"}>
-            {report.readyForCutover ? "Ready for cutover" : "Action required"}
+          <Badge variant={report.reviewApproved ? "default" : "secondary"}>
+            {reviewStatus}
           </Badge>
         </Box>
         <Box render={<div {...stylex.props(styles.wrappingRow)} />}>

@@ -425,6 +425,8 @@ export interface ReconciliationReport {
   errorCount: number
   legacyRedirectsCreated: number
   readyForCutover: boolean
+  reviewApproved: boolean
+  reviewId?: string
   checks: CutoverCheck[]
 }
 
