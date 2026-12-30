@@ -71,122 +71,175 @@ type PublicationInput struct {
 }
 
 func Publish(ctx context.Context, scope models.AccessScope, typeID, docID string, input PublicationInput) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		return PublishInTx(ctx, scope, typeID, docID, input)
+	})
+}
+
+func CheckPublishGate(ctx context.Context, typeID, docID, locale string) error {
+	binding, err := db.Table("editorial_workflow_types").
+		Select("workflow_id").
+		WhereEq("type_id", typeID).
+		First[struct {
+		WorkflowID string `db:"workflow_id"`
+	}](ctx)
+	if db.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	wf, err := db.Table("editorial_workflows").
+		Select("id", "required_publish_stage").
+		WhereEq("id", binding.WorkflowID).
+		First[struct {
+		ID                   string `db:"id"`
+		RequiredPublishStage string `db:"required_publish_stage"`
+	}](ctx)
+	if db.IsNotFound(err) || wf.RequiredPublishStage == "" {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	rev, err := db.Table("editorial_reviews").
+		Select("workflow_id", "stage").
+		WhereEq("document_id", docID).
+		WhereEq("locale", locale).
+		First[struct {
+		WorkflowID string `db:"workflow_id"`
+		Stage      string `db:"stage"`
+	}](ctx)
+	if db.IsNotFound(err) {
+		return invalid("This entry must reach the required review stage before publishing.")
+	}
+	if err != nil {
+		return err
+	}
+	if rev.Stage != wf.RequiredPublishStage || (rev.WorkflowID != "" && rev.WorkflowID != wf.ID) {
+		return invalid("This entry must reach the required review stage before publishing.")
+	}
+	return nil
+}
+
+func PublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID string, input PublicationInput) error {
 	if !scope.CanPublishContent {
 		return models.ErrForbidden
 	}
-	return db.Transaction(ctx, func(ctx context.Context) error {
-		pt, err := posttypes.Get(ctx, typeID, true)
-		if err != nil {
-			return err
-		}
-		if !scope.CanAccessType(pt.Key) {
-			return models.ErrForbidden
-		}
-		if input.SchemaRevision == "" || input.SchemaRevision != pt.ActiveID {
-			return conflict("The active schema has changed.")
-		}
-		if err := lockPublicationSchema(ctx, typeID, pt.ActiveID); err != nil {
-			return err
-		}
-		row, err := findDocument(ctx, typeID, docID)
-		if err != nil {
-			return err
-		}
-		if scope.OwnContentOnly && row.Creator != scope.Actor {
-			return models.ErrNotFound
-		}
-		if row.Status != "draft" {
-			return invalid("Restore this entry from trash before publishing.")
-		}
-		locale, isDefault, err := resolveLocale(pt, input.Locale)
-		if err != nil {
-			return err
-		}
-		v, err := findVariant(ctx, docID, locale)
-		if err != nil {
-			return err
-		}
-		if v.DraftID == "" {
-			return invalid("Save a draft before publishing this locale.")
-		}
-		if input.ExpectedDraft == "" || input.ExpectedDraft != v.DraftID {
-			return conflict("The draft has changed.")
-		}
-		if input.ExpectedPublished != v.PublishedID {
-			return conflict("The published revision has changed.")
-		}
-		values, err := loadRevisionValues(ctx, v.ID, v.DraftID)
-		if err != nil {
-			return err
-		}
-		sharedPublishedID := ""
-		if !isDefault {
-			def, err := findVariant(ctx, docID, defaultLocaleFor(pt))
-			if err != nil {
-				return err
-			}
-			if def.PublishedID == "" {
-				return invalid("Publish the default locale before publishing a translation.")
-			}
-			published, err := loadRevisionValues(ctx, def.ID, def.PublishedID)
-			if err != nil {
-				return err
-			}
-			draft, err := loadRevisionValues(ctx, def.ID, def.DraftID)
-			if err != nil {
-				return err
-			}
-			if !reflect.DeepEqual(mergeSharedAndLocalized(pt.Fields, draft, nil), mergeSharedAndLocalized(pt.Fields, published, nil)) {
-				return conflict("Publish shared changes in the default locale first.")
-			}
-			sharedPublishedID = def.PublishedID
-			values = mergeSharedAndLocalized(pt.Fields, published, values)
-		}
-		fieldErrors := models.FieldErrors{}
-		if err := validateScope(pt.Fields, values, "", fieldErrors, true); err != nil {
-			return err
-		}
-		if len(fieldErrors) > 0 {
-			return &models.ValidationError{Message: "Fix the highlighted fields and try again.", Fields: fieldErrors}
-		}
-		if err := checkPublishedRouteOwnership(ctx, pt, docID, locale, isDefault, slugFor(pt.Fields, values, docID)); err != nil {
-			return err
-		}
-		_, refs, err := validateAndCollectReferences(ctx, scope, pt.Fields, values)
-		if err != nil {
-			return err
-		}
-		if hasMediaField(pt.Fields) {
-			hashes := make(map[string]string, len(refs))
-			for _, ref := range refs {
-				hashes[ref.AssetID] = ref.SHA256
-			}
-			// Lock shared assets in the same order for concurrent publications.
-			for _, id := range slices.Sorted(maps.Keys(hashes)) {
-				if err := mediaactions.VerifyForPublication(ctx, id, hashes[id]); err != nil {
-					return err
-				}
-			}
-		}
-		count, err := db.Table("document_variants").
-			WhereEq("id", v.ID).
-			WhereEq("draft_id", v.DraftID).
-			WhereEq("published_id", v.PublishedID).
-			WhereEq("version", v.Version).
-			Update(ctx, db.Values{
-				"published_id":        v.DraftID,
-				"shared_published_id": sharedPublishedID,
-				"version":             v.Version + 1,
-			})
-		if err != nil {
-			return err
-		}
-		if count != 1 {
-			return conflict("The draft has changed.")
-		}
-		_, err = db.Table("documents").WhereEq("id", docID).Update(ctx, db.Values{"updated_at": date.Now(ctx).UTC()})
+	pt, err := posttypes.Get(ctx, typeID, true)
+	if err != nil {
 		return err
-	})
+	}
+	if !scope.CanAccessType(pt.Key) {
+		return models.ErrForbidden
+	}
+	if input.SchemaRevision == "" || input.SchemaRevision != pt.ActiveID {
+		return conflict("The active schema has changed.")
+	}
+	if err := lockPublicationSchema(ctx, typeID, pt.ActiveID); err != nil {
+		return err
+	}
+	row, err := findDocument(ctx, typeID, docID)
+	if err != nil {
+		return err
+	}
+	if scope.OwnContentOnly && row.Creator != scope.Actor {
+		return models.ErrNotFound
+	}
+	if row.Status != "draft" {
+		return invalid("Restore this entry from trash before publishing.")
+	}
+	locale, isDefault, err := resolveLocale(pt, input.Locale)
+	if err != nil {
+		return err
+	}
+	v, err := findVariant(ctx, docID, locale)
+	if err != nil {
+		return err
+	}
+	if v.DraftID == "" {
+		return invalid("Save a draft before publishing this locale.")
+	}
+	if input.ExpectedDraft == "" || input.ExpectedDraft != v.DraftID {
+		return conflict("The draft has changed.")
+	}
+	if input.ExpectedPublished != v.PublishedID {
+		return conflict("The published revision has changed.")
+	}
+	if err := CheckPublishGate(ctx, typeID, docID, locale); err != nil {
+		return err
+	}
+	values, err := loadRevisionValues(ctx, v.ID, v.DraftID)
+	if err != nil {
+		return err
+	}
+	sharedPublishedID := ""
+	if !isDefault {
+		def, err := findVariant(ctx, docID, defaultLocaleFor(pt))
+		if err != nil {
+			return err
+		}
+		if def.PublishedID == "" {
+			return invalid("Publish the default locale before publishing a translation.")
+		}
+		published, err := loadRevisionValues(ctx, def.ID, def.PublishedID)
+		if err != nil {
+			return err
+		}
+		draft, err := loadRevisionValues(ctx, def.ID, def.DraftID)
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(mergeSharedAndLocalized(pt.Fields, draft, nil), mergeSharedAndLocalized(pt.Fields, published, nil)) {
+			return conflict("Publish shared changes in the default locale first.")
+		}
+		sharedPublishedID = def.PublishedID
+		values = mergeSharedAndLocalized(pt.Fields, published, values)
+	}
+	fieldErrors := models.FieldErrors{}
+	if err := validateScope(pt.Fields, values, "", fieldErrors, true); err != nil {
+		return err
+	}
+	if len(fieldErrors) > 0 {
+		return &models.ValidationError{Message: "Fix the highlighted fields and try again.", Fields: fieldErrors}
+	}
+	if err := checkPublishedRouteOwnership(ctx, pt, docID, locale, isDefault, slugFor(pt.Fields, values, docID)); err != nil {
+		return err
+	}
+	_, refs, err := validateAndCollectReferences(ctx, scope, pt.Fields, values)
+	if err != nil {
+		return err
+	}
+	if hasMediaField(pt.Fields) {
+		hashes := make(map[string]string, len(refs))
+		for _, ref := range refs {
+			hashes[ref.AssetID] = ref.SHA256
+		}
+		// Lock shared assets in the same order for concurrent publications.
+		for _, id := range slices.Sorted(maps.Keys(hashes)) {
+			if err := mediaactions.VerifyForPublication(ctx, id, hashes[id]); err != nil {
+				return err
+			}
+		}
+	}
+	count, err := db.Table("document_variants").
+		WhereEq("id", v.ID).
+		WhereEq("draft_id", v.DraftID).
+		WhereEq("published_id", v.PublishedID).
+		WhereEq("version", v.Version).
+		Update(ctx, db.Values{
+			"published_id":        v.DraftID,
+			"shared_published_id": sharedPublishedID,
+			"version":             v.Version + 1,
+		})
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return conflict("The draft has changed.")
+	}
+	_, err = db.Table("documents").WhereEq("id", docID).Update(ctx, db.Values{"updated_at": date.Now(ctx).UTC()})
+	return err
 }
 
 func checkPublishedRouteOwnership(ctx context.Context, pt models.PostType, docID, locale string, isDefault bool, slug string) error {
@@ -264,6 +317,12 @@ func lockPublicationSchema(ctx context.Context, typeID, activeID string) error {
 }
 
 func Unpublish(ctx context.Context, scope models.AccessScope, typeID, docID, mode string, input PublicationInput) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		return UnpublishInTx(ctx, scope, typeID, docID, mode, input)
+	})
+}
+
+func UnpublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID, mode string, input PublicationInput) error {
 	if !scope.CanPublishContent {
 		return models.ErrForbidden
 	}
@@ -273,111 +332,109 @@ func Unpublish(ctx context.Context, scope models.AccessScope, typeID, docID, mod
 	if mode != "keep_draft" && mode != "replace_with_published" {
 		return invalid("Invalid unpublish mode.")
 	}
-	return db.Transaction(ctx, func(ctx context.Context) error {
-		pt, err := posttypes.Get(ctx, typeID, true)
+	pt, err := posttypes.Get(ctx, typeID, true)
+	if err != nil {
+		return err
+	}
+	if !scope.CanAccessType(pt.Key) {
+		return models.ErrForbidden
+	}
+	row, err := findDocument(ctx, typeID, docID)
+	if err != nil {
+		return err
+	}
+	if scope.OwnContentOnly && row.Creator != scope.Actor {
+		return models.ErrNotFound
+	}
+	locale, isDefault, err := resolveLocale(pt, input.Locale)
+	if err != nil {
+		return err
+	}
+	v, err := findVariant(ctx, docID, locale)
+	if err != nil {
+		return err
+	}
+	if v.PublishedID == "" {
+		return invalid("This entry is not currently published.")
+	}
+	if input.ExpectedDraft == "" || input.ExpectedDraft != v.DraftID {
+		return conflict("The draft has changed.")
+	}
+	if input.SchemaRevision == "" || input.SchemaRevision != pt.ActiveID {
+		return conflict("The active schema has changed.")
+	}
+	if err := lockPublicationSchema(ctx, typeID, pt.ActiveID); err != nil {
+		return err
+	}
+	if input.ExpectedPublished != v.PublishedID {
+		return conflict("The published revision has changed.")
+	}
+	now := date.Now(ctx).UTC()
+	nextDraftID := v.DraftID
+	if mode == "replace_with_published" && v.DraftID != v.PublishedID {
+		pubValues, err := loadRevisionValues(ctx, v.ID, v.PublishedID)
 		if err != nil {
 			return err
 		}
-		if !scope.CanAccessType(pt.Key) {
-			return models.ErrForbidden
+		claimFields := pt.Fields
+		if !isDefault {
+			claimFields = localizedFieldsOnly(pt.Fields)
 		}
-		row, err := findDocument(ctx, typeID, docID)
+		refs, mediaRefs, err := validateAndCollectReferences(ctx, scope, claimFields, pubValues)
 		if err != nil {
 			return err
 		}
-		if scope.OwnContentOnly && row.Creator != scope.Actor {
-			return models.ErrNotFound
+		if err := syncUniqueClaims(ctx, typeID, docID, locale, claimFields, pubValues); err != nil {
+			return err
 		}
-		locale, isDefault, err := resolveLocale(pt, input.Locale)
+		newRevID, err := nanoid.New()
 		if err != nil {
 			return err
 		}
-		v, err := findVariant(ctx, docID, locale)
-		if err != nil {
+		payload, _ := json.Marshal(pubValues)
+		if err := db.Table("content_revisions").Insert(ctx, db.Values{
+			"id":         newRevID,
+			"variant_id": v.ID,
+			"schema_id":  pt.ActiveID,
+			"parent_id":  v.DraftID,
+			"payload":    string(payload),
+			"origin":     "unpublish_replace",
+			"actor":      scope.Actor,
+			"created_at": now,
+		}); err != nil {
 			return err
 		}
-		if v.PublishedID == "" {
-			return invalid("This entry is not currently published.")
-		}
-		if input.ExpectedDraft == "" || input.ExpectedDraft != v.DraftID {
-			return conflict("The draft has changed.")
-		}
-		if input.SchemaRevision == "" || input.SchemaRevision != pt.ActiveID {
-			return conflict("The active schema has changed.")
-		}
-		if err := lockPublicationSchema(ctx, typeID, pt.ActiveID); err != nil {
+		if err := writeRevisionReferences(ctx, newRevID, docID, refs, mediaRefs); err != nil {
 			return err
 		}
-		if input.ExpectedPublished != v.PublishedID {
-			return conflict("The published revision has changed.")
-		}
-		now := date.Now(ctx).UTC()
-		nextDraftID := v.DraftID
-		if mode == "replace_with_published" && v.DraftID != v.PublishedID {
-			pubValues, err := loadRevisionValues(ctx, v.ID, v.PublishedID)
-			if err != nil {
-				return err
-			}
-			claimFields := pt.Fields
-			if !isDefault {
-				claimFields = localizedFieldsOnly(pt.Fields)
-			}
-			refs, mediaRefs, err := validateAndCollectReferences(ctx, scope, claimFields, pubValues)
-			if err != nil {
-				return err
-			}
-			if err := syncUniqueClaims(ctx, typeID, docID, locale, claimFields, pubValues); err != nil {
-				return err
-			}
-			newRevID, err := nanoid.New()
-			if err != nil {
-				return err
-			}
-			payload, _ := json.Marshal(pubValues)
-			if err := db.Table("content_revisions").Insert(ctx, db.Values{
-				"id":         newRevID,
-				"variant_id": v.ID,
-				"schema_id":  pt.ActiveID,
-				"parent_id":  v.DraftID,
-				"payload":    string(payload),
-				"origin":     "unpublish_replace",
-				"actor":      scope.Actor,
-				"created_at": now,
+		nextDraftID = newRevID
+		if isDefault {
+			if _, err := db.Table("documents").WhereEq("id", docID).Update(ctx, db.Values{
+				"title":      titleFor(pt.Fields, pubValues),
+				"updated_at": now,
 			}); err != nil {
 				return err
 			}
-			if err := writeRevisionReferences(ctx, newRevID, docID, refs, mediaRefs); err != nil {
-				return err
-			}
-			nextDraftID = newRevID
-			if isDefault {
-				if _, err := db.Table("documents").WhereEq("id", docID).Update(ctx, db.Values{
-					"title":      titleFor(pt.Fields, pubValues),
-					"updated_at": now,
-				}); err != nil {
-					return err
-				}
-			}
 		}
-		count, err := db.Table("document_variants").
-			WhereEq("id", v.ID).
-			WhereEq("draft_id", v.DraftID).
-			WhereEq("published_id", v.PublishedID).
-			WhereEq("version", v.Version).
-			Update(ctx, db.Values{
-				"draft_id":            nextDraftID,
-				"published_id":        "",
-				"shared_published_id": "",
-				"version":             v.Version + 1,
-			})
-		if err != nil {
-			return err
-		}
-		if count != 1 {
-			return conflict("The draft has changed.")
-		}
-		return nil
-	})
+	}
+	count, err := db.Table("document_variants").
+		WhereEq("id", v.ID).
+		WhereEq("draft_id", v.DraftID).
+		WhereEq("published_id", v.PublishedID).
+		WhereEq("version", v.Version).
+		Update(ctx, db.Values{
+			"draft_id":            nextDraftID,
+			"published_id":        "",
+			"shared_published_id": "",
+			"version":             v.Version + 1,
+		})
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return conflict("The draft has changed.")
+	}
+	return nil
 }
 
 func DiscardDraft(ctx context.Context, scope models.AccessScope, typeID, docID string, input Input) error {

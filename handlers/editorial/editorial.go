@@ -22,8 +22,20 @@ type reviewStageForm struct {
 
 func (f *reviewStageForm) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.Stage, rule.Required, rule.In("draft", "in_review", "approved", "changes_requested")),
+		rule.Field(&f.Stage, rule.Required, rule.Max(64)),
 		rule.Field(&f.Note, rule.Max(1000)),
+		rule.Field(&f.Locale, rule.Max(64)),
+	)
+}
+
+type assigneeForm struct {
+	Assignee string `json:"assignee"`
+	Locale   string `json:"locale"`
+}
+
+func (f *assigneeForm) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Assignee, rule.Max(128)),
 		rule.Field(&f.Locale, rule.Max(64)),
 	)
 }
@@ -70,16 +82,34 @@ func UpdateReview(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	// Approving content for publication requires publishing privilege.
-	if form.Stage == "approved" && !scope.CanPublishContent && !scope.FullAdmin {
-		return web.Abort(http.StatusForbidden)
+	typeID := r.PathValue("type")
+	docID := r.PathValue("document")
+	entry, err := entries.Get(r, scope, typeID, docID, form.Locale)
+	if err != nil {
+		return failure(err)
+	}
+	if _, err := edactions.SetReviewStageForType(r, scope, typeID, docID, entry.Locale, form.Stage, form.Note); err != nil {
+		return failure(err)
+	}
+	return redirectToEdit(typeID, docID, form.Locale)
+}
+
+func AssignReviewer(r *web.Request) *web.Response {
+	form, err := r.Validate[assigneeForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
 	}
 	typeID := r.PathValue("type")
 	docID := r.PathValue("document")
-	if _, err := entries.Get(r, scope, typeID, docID, form.Locale); err != nil {
+	entry, err := entries.Get(r, scope, typeID, docID, form.Locale)
+	if err != nil {
 		return failure(err)
 	}
-	if _, err := edactions.SetReviewStage(r, docID, form.Locale, form.Stage, accounts.Actor(r), form.Note); err != nil {
+	if _, err := edactions.AssignReviewer(r, scope, typeID, docID, entry.Locale, form.Assignee); err != nil {
 		return failure(err)
 	}
 	return redirectToEdit(typeID, docID, form.Locale)
@@ -96,10 +126,11 @@ func StoreComment(r *web.Request) *web.Response {
 	}
 	typeID := r.PathValue("type")
 	docID := r.PathValue("document")
-	if _, err := entries.Get(r, scope, typeID, docID, form.Locale); err != nil {
+	entry, err := entries.Get(r, scope, typeID, docID, form.Locale)
+	if err != nil {
 		return failure(err)
 	}
-	if _, err := edactions.AddComment(r, docID, form.Locale, accounts.Actor(r), form.Body); err != nil {
+	if _, err := edactions.AddComment(r, docID, entry.Locale, accounts.Actor(r), form.Body); err != nil {
 		return failure(err)
 	}
 	return redirectToEdit(typeID, docID, form.Locale)

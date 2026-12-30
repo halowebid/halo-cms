@@ -4,10 +4,34 @@ type EditorialReview struct {
 	ID         string `json:"id"`
 	DocumentID string `json:"documentId"`
 	Locale     string `json:"locale"`
+	WorkflowID string `json:"workflowId,omitempty"`
 	Stage      string `json:"stage"`
 	Reviewer   string `json:"reviewer"`
+	Assignee   string `json:"assignee"`
 	Note       string `json:"note"`
 	UpdatedAt  string `json:"updatedAt"`
+}
+
+type ReviewStage struct {
+	Key                 string `json:"key"`
+	Name                string `json:"name"`
+	Color               string `json:"color"`
+	RequirePublishRight bool   `json:"requirePublishRight"`
+}
+
+type ReviewWorkflow struct {
+	ID                   string        `json:"id"`
+	Name                 string        `json:"name"`
+	RequiredPublishStage string        `json:"requiredPublishStage"`
+	Stages               []ReviewStage `json:"stages"`
+	TypeIDs              []string      `json:"typeIds"`
+	UpdatedAt            string        `json:"updatedAt,omitempty"`
+}
+
+type StaffAssignee struct {
+	Subject string `json:"subject"`
+	Name    string `json:"name"`
+	Email   string `json:"email"`
 }
 
 type EditorialComment struct {
@@ -20,12 +44,28 @@ type EditorialComment struct {
 	CreatedAt  string `json:"createdAt"`
 }
 
+type RevisionRowDiff struct {
+	RowID      string `json:"rowId"`
+	Status     string `json:"status"`
+	LeftIndex  int    `json:"leftIndex"`
+	RightIndex int    `json:"rightIndex"`
+	LeftValue  string `json:"leftValue,omitempty"`
+	RightValue string `json:"rightValue,omitempty"`
+}
+
 type RevisionFieldDiff struct {
-	FieldKey   string `json:"fieldKey"`
-	Label      string `json:"label"`
-	Changed    bool   `json:"changed"`
-	LeftValue  string `json:"leftValue"`
-	RightValue string `json:"rightValue"`
+	FieldID    string            `json:"fieldId,omitempty"`
+	FieldKey   string            `json:"fieldKey"`
+	LeftKey    string            `json:"leftKey,omitempty"`
+	RightKey   string            `json:"rightKey,omitempty"`
+	Label      string            `json:"label"`
+	LeftLabel  string            `json:"leftLabel,omitempty"`
+	RightLabel string            `json:"rightLabel,omitempty"`
+	Renamed    bool              `json:"renamed,omitempty"`
+	Changed    bool              `json:"changed"`
+	LeftValue  string            `json:"leftValue"`
+	RightValue string            `json:"rightValue"`
+	Rows       []RevisionRowDiff `json:"rows,omitempty"`
 }
 
 type RevisionDiff struct {

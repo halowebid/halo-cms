@@ -58,4 +58,10 @@ var All = []db.Migration{
 	{Name: "2026_12_27_000001_add_cutover_round", Run: addCutoverRound},
 	{Name: "2026_12_28_000000_create_cutover_rehearsals", Run: createCutoverRehearsals},
 	{Name: "2026_12_28_000001_create_cutover_ledgers", Run: createCutoverLedgers},
+	{Name: "2026_12_29_000000_add_editorial_review_assignee", Run: addEditorialReviewAssignee},
+	{Name: "2026_12_29_000001_create_review_workflows", Run: createReviewWorkflows},
+	{Name: "2026_12_29_000002_create_review_workflow_types", Run: createReviewWorkflowTypes},
+	{Name: "2026_12_29_000003_create_editorial_releases", Run: createEditorialReleases},
+	{Name: "2026_12_29_000004_create_editorial_release_items", Run: createEditorialReleaseItems},
+	{Name: "2026_12_29_000005_create_webhook_deliveries", Run: createWebhookDeliveries},
 }

@@ -24,7 +24,20 @@ import (
 )
 
 var allowedScopes = []string{"content:read", "menus:read"}
-var allowedEvents = []string{"content.published", "content.unpublished"}
+var allowedEvents = []string{
+	"content.published",
+	"content.unpublished",
+	"entry.publish",
+	"entry.unpublish",
+	"review.stage.changed",
+	"release.completed",
+}
+
+type DispatchOptions struct {
+	DeliveryKey           string
+	ExcludeIfSubscribedTo string
+	HTTPClient            *http.Client
+}
 
 type tokenRow struct {
 	ID          string `db:"id"`
@@ -344,6 +357,7 @@ func DeleteWebhook(ctx context.Context, id string) error {
 	if !exists {
 		return models.ErrNotFound
 	}
+	_, _ = db.Table("cms_webhook_deliveries").WhereEq("webhook_id", id).Delete(ctx)
 	_, err = db.Table("cms_webhooks").WhereEq("id", id).Delete(ctx)
 	return err
 }
@@ -355,6 +369,10 @@ func SignPayload(secret string, body []byte) string {
 }
 
 func DispatchEvent(ctx context.Context, eventName string, payload map[string]any, httpClient *http.Client) {
+	DispatchEventWithOptions(ctx, eventName, payload, DispatchOptions{HTTPClient: httpClient})
+}
+
+func DispatchEventWithOptions(ctx context.Context, eventName string, payload map[string]any, opts DispatchOptions) {
 	rows, err := db.Table("cms_webhooks").
 		Select("id", "name", "url", "events_json", "secret", "enabled", "last_status", "last_error").
 		WhereEq("enabled", true).
@@ -362,14 +380,18 @@ func DispatchEvent(ctx context.Context, eventName string, payload map[string]any
 	if err != nil || len(rows) == 0 {
 		return
 	}
-	client := httpClient
+	client := opts.HTTPClient
 	if client == nil {
 		client = &http.Client{Timeout: 5 * time.Second}
 	}
+	now := date.Now(ctx).UTC()
 	envelope := map[string]any{
 		"event":     eventName,
-		"timestamp": date.Now(ctx).UTC().Format(time.RFC3339),
+		"timestamp": now.Format(time.RFC3339),
 		"data":      payload,
+	}
+	if opts.DeliveryKey != "" {
+		envelope["deliveryId"] = opts.DeliveryKey
 	}
 	body, err := json.Marshal(envelope)
 	if err != nil {
@@ -382,6 +404,36 @@ func DispatchEvent(ctx context.Context, eventName string, payload map[string]any
 		if !slices.Contains(events, eventName) {
 			continue
 		}
+		if opts.ExcludeIfSubscribedTo != "" && slices.Contains(events, opts.ExcludeIfSubscribedTo) {
+			continue
+		}
+		deliveryKey := strings.TrimSpace(opts.DeliveryKey)
+		if deliveryKey != "" {
+			if len(deliveryKey) > 128 {
+				deliveryKey = hashToken(deliveryKey)[:32]
+			}
+			deliveryID, idErr := nanoid.New()
+			if idErr != nil {
+				continue
+			}
+			// Claim delivery before sending so retried dispatches do not double-deliver.
+			err := db.Table("cms_webhook_deliveries").Insert(ctx, db.Values{
+				"id":           deliveryID,
+				"webhook_id":   wh.ID,
+				"delivery_key": deliveryKey,
+				"event_name":   eventName,
+				"status_code":  0,
+				"error_text":   "",
+				"delivered_at": now,
+			})
+			if db.IsUniqueViolation(err) {
+				continue
+			}
+			if err != nil {
+				continue
+			}
+		}
+
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, wh.URL, bytes.NewReader(body))
 		if err != nil {
 			continue
@@ -389,6 +441,9 @@ func DispatchEvent(ctx context.Context, eventName string, payload map[string]any
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Halo-Event", eventName)
 		req.Header.Set("X-Halo-Signature", SignPayload(wh.Secret, body))
+		if deliveryKey != "" {
+			req.Header.Set("X-Halo-Delivery", deliveryKey)
+		}
 
 		statusCode := 0
 		errText := ""
@@ -402,10 +457,19 @@ func DispatchEvent(ctx context.Context, eventName string, payload map[string]any
 				errText = fmt.Sprintf("HTTP %d", statusCode)
 			}
 		}
+		if deliveryKey != "" {
+			_, _ = db.Table("cms_webhook_deliveries").
+				WhereEq("webhook_id", wh.ID).
+				WhereEq("delivery_key", deliveryKey).
+				Update(ctx, db.Values{
+					"status_code": statusCode,
+					"error_text":  errText,
+				})
+		}
 		_, _ = db.Table("cms_webhooks").WhereEq("id", wh.ID).Update(ctx, db.Values{
 			"last_status": statusCode,
 			"last_error":  errText,
-			"updated_at":  date.Now(ctx).UTC(),
+			"updated_at":  now,
 		})
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/halowebid/halo-cms/actions/integrations"
 	mediaactions "github.com/halowebid/halo-cms/actions/media"
 	"github.com/halowebid/halo-cms/actions/posttypes"
 	siteactions "github.com/halowebid/halo-cms/actions/site"
@@ -25,8 +26,10 @@ type reviewRow struct {
 	ID         string    `db:"id"`
 	DocumentID string    `db:"document_id"`
 	Locale     string    `db:"locale"`
+	WorkflowID string    `db:"workflow_id"`
 	Stage      string    `db:"stage"`
 	Reviewer   string    `db:"reviewer"`
+	Assignee   string    `db:"assignee"`
 	Note       string    `db:"note"`
 	UpdatedAt  time.Time `db:"updated_at"`
 }
@@ -51,7 +54,13 @@ type variantRow struct {
 type revisionPayloadRow struct {
 	ID        string `db:"id"`
 	VariantID string `db:"variant_id"`
+	SchemaID  string `db:"schema_id"`
 	Payload   string `db:"payload"`
+}
+
+type typeDefinitionRow struct {
+	ID         string `db:"id"`
+	Definition string `db:"definition"`
 }
 
 type documentRow struct {
@@ -62,16 +71,29 @@ type documentRow struct {
 }
 
 func GetReview(ctx context.Context, documentID, locale string) (models.EditorialReview, error) {
+	return GetReviewForType(ctx, "", documentID, locale)
+}
+
+func GetReviewForType(ctx context.Context, typeID, documentID, locale string) (models.EditorialReview, error) {
 	row, err := db.Table("editorial_reviews").
-		Select("id", "document_id", "locale", "stage", "reviewer", "note", "updated_at").
+		Select("id", "document_id", "locale", "workflow_id", "stage", "reviewer", "assignee", "note", "updated_at").
 		WhereEq("document_id", documentID).
 		WhereEq("locale", locale).
 		First[reviewRow](ctx)
 	if db.IsNotFound(err) {
+		defaultStage := "draft"
+		workflowID := ""
+		if typeID != "" {
+			if wf, ok, wfErr := GetWorkflowForType(ctx, typeID); wfErr == nil && ok && len(wf.Stages) > 0 {
+				defaultStage = wf.Stages[0].Key
+				workflowID = wf.ID
+			}
+		}
 		return models.EditorialReview{
 			DocumentID: documentID,
 			Locale:     locale,
-			Stage:      "draft",
+			WorkflowID: workflowID,
+			Stage:      defaultStage,
 		}, nil
 	}
 	if err != nil {
@@ -81,34 +103,246 @@ func GetReview(ctx context.Context, documentID, locale string) (models.Editorial
 		ID:         row.ID,
 		DocumentID: row.DocumentID,
 		Locale:     row.Locale,
+		WorkflowID: row.WorkflowID,
 		Stage:      row.Stage,
 		Reviewer:   row.Reviewer,
+		Assignee:   row.Assignee,
 		Note:       row.Note,
 		UpdatedAt:  row.UpdatedAt.UTC().Format(time.RFC3339),
 	}, nil
 }
 
 func SetReviewStage(ctx context.Context, documentID, locale, stage, reviewer, note string) (models.EditorialReview, error) {
+	return setReviewStageInternal(ctx, "", "", documentID, locale, stage, reviewer, note, nil)
+}
+
+func SetReviewStageForType(ctx context.Context, scope models.AccessScope, typeID, documentID, locale, stage, note string) (models.EditorialReview, error) {
 	stage = strings.TrimSpace(stage)
-	if !slices.Contains(validStages, stage) {
-		return models.EditorialReview{}, &models.ValidationError{
-			Message: "Unsupported editorial workflow stage.",
-			Fields:  map[string][]string{"stage": {"Stage must be draft, in_review, approved, or changes_requested."}},
+	workflowID := ""
+	wf, hasWorkflow, err := GetWorkflowForType(ctx, typeID)
+	if err != nil {
+		return models.EditorialReview{}, err
+	}
+	if hasWorkflow {
+		workflowID = wf.ID
+		var matched *models.ReviewStage
+		for i := range wf.Stages {
+			if wf.Stages[i].Key == stage {
+				matched = &wf.Stages[i]
+				break
+			}
+		}
+		if matched == nil {
+			return models.EditorialReview{}, &models.ValidationError{
+				Message: "Unsupported editorial workflow stage.",
+				Fields:  map[string][]string{"stage": {"Select a stage from the assigned workflow."}},
+			}
+		}
+		if matched.RequirePublishRight && !scope.CanPublishContent && !scope.FullAdmin {
+			return models.EditorialReview{}, models.ErrForbidden
+		}
+	} else {
+		if !slices.Contains(validStages, stage) {
+			return models.EditorialReview{}, &models.ValidationError{
+				Message: "Unsupported editorial workflow stage.",
+				Fields:  map[string][]string{"stage": {"Stage must be draft, in_review, approved, or changes_requested."}},
+			}
+		}
+		if stage == "approved" && !scope.CanPublishContent && !scope.FullAdmin {
+			return models.EditorialReview{}, models.ErrForbidden
+		}
+	}
+	review, err := setReviewStageInternal(ctx, typeID, workflowID, documentID, locale, stage, scope.Actor, note, nil)
+	if err != nil {
+		return models.EditorialReview{}, err
+	}
+	return review, nil
+}
+
+func setReviewStageInternal(ctx context.Context, typeID, workflowID, documentID, locale, stage, reviewer, note string, validOverride []string) (models.EditorialReview, error) {
+	stage = strings.TrimSpace(stage)
+	if workflowID == "" {
+		allowed := validStages
+		if len(validOverride) > 0 {
+			allowed = validOverride
+		}
+		if !slices.Contains(allowed, stage) {
+			return models.EditorialReview{}, &models.ValidationError{
+				Message: "Unsupported editorial workflow stage.",
+				Fields:  map[string][]string{"stage": {"Stage must be draft, in_review, approved, or changes_requested."}},
+			}
 		}
 	}
 	note = strings.TrimSpace(note)
 	now := date.Now(ctx).UTC()
 
+	var result models.EditorialReview
+	var previousStage string
 	existing, err := db.Table("editorial_reviews").
-		Select("id", "document_id", "locale", "stage", "reviewer", "note", "updated_at").
+		Select("id", "document_id", "locale", "workflow_id", "stage", "reviewer", "assignee", "note", "updated_at").
+		WhereEq("document_id", documentID).
+		WhereEq("locale", locale).
+		First[reviewRow](ctx)
+	if err == nil {
+		previousStage = existing.Stage
+		if _, err := db.Table("editorial_reviews").WhereEq("id", existing.ID).Update(ctx, db.Values{
+			"workflow_id": workflowID,
+			"stage":       stage,
+			"reviewer":    reviewer,
+			"note":        note,
+			"updated_at":  now,
+		}); err != nil {
+			return models.EditorialReview{}, err
+		}
+		result = models.EditorialReview{
+			ID:         existing.ID,
+			DocumentID: documentID,
+			Locale:     locale,
+			WorkflowID: workflowID,
+			Stage:      stage,
+			Reviewer:   reviewer,
+			Assignee:   existing.Assignee,
+			Note:       note,
+			UpdatedAt:  now.Format(time.RFC3339),
+		}
+	} else if !db.IsNotFound(err) {
+		return models.EditorialReview{}, err
+	} else {
+		id, err := nanoid.New()
+		if err != nil {
+			return models.EditorialReview{}, err
+		}
+		if err := db.Table("editorial_reviews").Insert(ctx, db.Values{
+			"id":          id,
+			"document_id": documentID,
+			"locale":      locale,
+			"workflow_id": workflowID,
+			"stage":       stage,
+			"reviewer":    reviewer,
+			"assignee":    "",
+			"note":        note,
+			"created_at":  now,
+			"updated_at":  now,
+		}); err != nil {
+			return models.EditorialReview{}, err
+		}
+		result = models.EditorialReview{
+			ID:         id,
+			DocumentID: documentID,
+			Locale:     locale,
+			WorkflowID: workflowID,
+			Stage:      stage,
+			Reviewer:   reviewer,
+			Note:       note,
+			UpdatedAt:  now.Format(time.RFC3339),
+		}
+	}
+
+	if previousStage != stage {
+		integrations.DispatchEventWithOptions(ctx, "review.stage.changed", map[string]any{
+			"typeId":        typeID,
+			"documentId":    documentID,
+			"locale":        locale,
+			"workflowId":    workflowID,
+			"previousStage": previousStage,
+			"stage":         stage,
+			"assignee":      result.Assignee,
+			"actor":         reviewer,
+		}, integrations.DispatchOptions{
+			DeliveryKey: fmt.Sprintf("review:%s:%s:%s:%d", documentID, locale, stage, now.UnixNano()),
+		})
+	}
+	return result, nil
+}
+
+func ListAssignableStaff(ctx context.Context) ([]models.StaffAssignee, error) {
+	type userRow struct {
+		ID    string `db:"id"`
+		Name  string `db:"name"`
+		Email string `db:"email"`
+	}
+	rows, err := db.Table("users").Select("id", "name", "email").OrderBy("name").OrderBy("id").Get[userRow](ctx)
+	if err != nil {
+		return nil, err
+	}
+	installed, _ := models.InstalledCMS(ctx)
+	out := make([]models.StaffAssignee, 0, len(rows))
+	for _, r := range rows {
+		if installed.AdminUserID != nil && *installed.AdminUserID == r.ID {
+			out = append(out, models.StaffAssignee{Subject: r.ID, Name: r.Name, Email: r.Email})
+			continue
+		}
+		member, memberErr := models.FindPasswordMember(ctx, r.ID)
+		if db.IsNotFound(memberErr) || (memberErr == nil && member.Status == models.MemberActive) {
+			out = append(out, models.StaffAssignee{Subject: r.ID, Name: r.Name, Email: r.Email})
+		}
+	}
+	return out, nil
+}
+
+func staffSubjectExists(ctx context.Context, subject string) (bool, error) {
+	installed, err := models.InstalledCMS(ctx)
+	if err != nil && !db.IsNotFound(err) {
+		return false, err
+	}
+	if installed.AdminUserID != nil && *installed.AdminUserID == subject {
+		return true, nil
+	}
+	if installed.OIDCSubject != nil && *installed.OIDCSubject == subject {
+		return true, nil
+	}
+	exists, err := db.Table("users").WhereEq("id", subject).Exists(ctx)
+	if err != nil {
+		return false, err
+	}
+	if exists {
+		member, memberErr := models.FindPasswordMember(ctx, subject)
+		if db.IsNotFound(memberErr) {
+			return true, nil
+		}
+		if memberErr != nil {
+			return false, memberErr
+		}
+		return member.Status == models.MemberActive, nil
+	}
+	member, err := models.FindOIDCMember(ctx, subject)
+	if err == nil && member.Status == models.MemberActive {
+		return true, nil
+	}
+	if err != nil && !db.IsNotFound(err) {
+		return false, err
+	}
+	return false, nil
+}
+
+// AssignReviewer updates only the editorial assignment without changing document timestamps or publication state.
+func AssignReviewer(ctx context.Context, scope models.AccessScope, typeID, documentID, locale, assignee string) (models.EditorialReview, error) {
+	if !scope.CanManageContent && !scope.FullAdmin {
+		return models.EditorialReview{}, models.ErrForbidden
+	}
+	assignee = strings.TrimSpace(assignee)
+	if assignee != "" {
+		ok, err := staffSubjectExists(ctx, assignee)
+		if err != nil {
+			return models.EditorialReview{}, err
+		}
+		if !ok {
+			return models.EditorialReview{}, &models.ValidationError{
+				Message: "Selected reviewer was not found.",
+				Fields:  map[string][]string{"assignee": {"Choose an active staff member."}},
+			}
+		}
+	}
+
+	now := date.Now(ctx).UTC()
+	existing, err := db.Table("editorial_reviews").
+		Select("id", "document_id", "locale", "workflow_id", "stage", "reviewer", "assignee", "note", "updated_at").
 		WhereEq("document_id", documentID).
 		WhereEq("locale", locale).
 		First[reviewRow](ctx)
 	if err == nil {
 		if _, err := db.Table("editorial_reviews").WhereEq("id", existing.ID).Update(ctx, db.Values{
-			"stage":      stage,
-			"reviewer":   reviewer,
-			"note":       note,
+			"assignee":   assignee,
 			"updated_at": now,
 		}); err != nil {
 			return models.EditorialReview{}, err
@@ -117,9 +351,11 @@ func SetReviewStage(ctx context.Context, documentID, locale, stage, reviewer, no
 			ID:         existing.ID,
 			DocumentID: documentID,
 			Locale:     locale,
-			Stage:      stage,
-			Reviewer:   reviewer,
-			Note:       note,
+			WorkflowID: existing.WorkflowID,
+			Stage:      existing.Stage,
+			Reviewer:   existing.Reviewer,
+			Assignee:   assignee,
+			Note:       existing.Note,
 			UpdatedAt:  now.Format(time.RFC3339),
 		}, nil
 	}
@@ -127,6 +363,14 @@ func SetReviewStage(ctx context.Context, documentID, locale, stage, reviewer, no
 		return models.EditorialReview{}, err
 	}
 
+	defaultStage := "draft"
+	workflowID := ""
+	if typeID != "" {
+		if wf, ok, wfErr := GetWorkflowForType(ctx, typeID); wfErr == nil && ok && len(wf.Stages) > 0 {
+			defaultStage = wf.Stages[0].Key
+			workflowID = wf.ID
+		}
+	}
 	id, err := nanoid.New()
 	if err != nil {
 		return models.EditorialReview{}, err
@@ -135,9 +379,11 @@ func SetReviewStage(ctx context.Context, documentID, locale, stage, reviewer, no
 		"id":          id,
 		"document_id": documentID,
 		"locale":      locale,
-		"stage":       stage,
-		"reviewer":    reviewer,
-		"note":        note,
+		"workflow_id": workflowID,
+		"stage":       defaultStage,
+		"reviewer":    "",
+		"assignee":    assignee,
+		"note":        "",
 		"created_at":  now,
 		"updated_at":  now,
 	}); err != nil {
@@ -147,9 +393,9 @@ func SetReviewStage(ctx context.Context, documentID, locale, stage, reviewer, no
 		ID:         id,
 		DocumentID: documentID,
 		Locale:     locale,
-		Stage:      stage,
-		Reviewer:   reviewer,
-		Note:       note,
+		WorkflowID: workflowID,
+		Stage:      defaultStage,
+		Assignee:   assignee,
 		UpdatedAt:  now.Format(time.RFC3339),
 	}, nil
 }
@@ -251,6 +497,117 @@ func formatValue(val any) string {
 	}
 }
 
+func loadSchemaFields(ctx context.Context, schemaID string) []models.Field {
+	if schemaID == "" {
+		return nil
+	}
+	row, err := db.Table("type_revisions").
+		Select("id", "definition").
+		WhereEq("id", schemaID).
+		First[typeDefinitionRow](ctx)
+	if err != nil {
+		return nil
+	}
+	var def struct {
+		Fields []models.Field `json:"fields"`
+	}
+	if json.Unmarshal([]byte(row.Definition), &def) != nil {
+		return nil
+	}
+	return def.Fields
+}
+
+func diffStructuredRows(leftRaw, rightRaw any) []models.RevisionRowDiff {
+	leftList, leftOK := leftRaw.([]any)
+	rightList, rightOK := rightRaw.([]any)
+	if !leftOK && !rightOK {
+		return nil
+	}
+	type indexedRow struct {
+		idx int
+		val map[string]any
+	}
+	leftByID := map[string]indexedRow{}
+	leftOrder := make([]string, 0, len(leftList))
+	for i, item := range leftList {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		id, _ := m["id"].(string)
+		if id == "" {
+			id = fmt.Sprintf("row-%d", i)
+		}
+		leftByID[id] = indexedRow{idx: i, val: m}
+		leftOrder = append(leftOrder, id)
+	}
+	rightByID := map[string]indexedRow{}
+	rightOrder := make([]string, 0, len(rightList))
+	for i, item := range rightList {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		id, _ := m["id"].(string)
+		if id == "" {
+			id = fmt.Sprintf("row-%d", i)
+		}
+		rightByID[id] = indexedRow{idx: i, val: m}
+		rightOrder = append(rightOrder, id)
+	}
+	if len(leftByID) == 0 && len(rightByID) == 0 {
+		return nil
+	}
+
+	seen := map[string]bool{}
+	diffs := make([]models.RevisionRowDiff, 0, len(leftByID)+len(rightByID))
+	for _, id := range rightOrder {
+		seen[id] = true
+		r := rightByID[id]
+		l, existed := leftByID[id]
+		if !existed {
+			diffs = append(diffs, models.RevisionRowDiff{
+				RowID:      id,
+				Status:     "added",
+				LeftIndex:  -1,
+				RightIndex: r.idx,
+				RightValue: formatValue(r.val),
+			})
+			continue
+		}
+		lv := formatValue(l.val)
+		rv := formatValue(r.val)
+		status := "unchanged"
+		if !reflect.DeepEqual(l.val, r.val) {
+			status = "changed"
+		} else if l.idx != r.idx {
+			status = "moved"
+		}
+		diffs = append(diffs, models.RevisionRowDiff{
+			RowID:      id,
+			Status:     status,
+			LeftIndex:  l.idx,
+			RightIndex: r.idx,
+			LeftValue:  lv,
+			RightValue: rv,
+		})
+	}
+	for _, id := range leftOrder {
+		if seen[id] {
+			continue
+		}
+		l := leftByID[id]
+		diffs = append(diffs, models.RevisionRowDiff{
+			RowID:      id,
+			Status:     "removed",
+			LeftIndex:  l.idx,
+			RightIndex: -1,
+			LeftValue:  formatValue(l.val),
+		})
+	}
+	return diffs
+}
+
 func CompareRevisions(ctx context.Context, typeID, docID, leftRevID, rightRevID string) (models.RevisionDiff, error) {
 	pt, err := posttypes.Get(ctx, typeID, true)
 	if err != nil {
@@ -269,7 +626,7 @@ func CompareRevisions(ctx context.Context, typeID, docID, leftRevID, rightRevID 
 	}
 
 	leftRev, err := db.Table("content_revisions").
-		Select("id", "variant_id", "payload").
+		Select("id", "variant_id", "schema_id", "payload").
 		WhereEq("id", leftRevID).
 		First[revisionPayloadRow](ctx)
 	if db.IsNotFound(err) || (err == nil && !validVariant[leftRev.VariantID]) {
@@ -280,7 +637,7 @@ func CompareRevisions(ctx context.Context, typeID, docID, leftRevID, rightRevID 
 	}
 
 	rightRev, err := db.Table("content_revisions").
-		Select("id", "variant_id", "payload").
+		Select("id", "variant_id", "schema_id", "payload").
 		WhereEq("id", rightRevID).
 		First[revisionPayloadRow](ctx)
 	if db.IsNotFound(err) || (err == nil && !validVariant[rightRev.VariantID]) {
@@ -295,17 +652,73 @@ func CompareRevisions(ctx context.Context, typeID, docID, leftRevID, rightRevID 
 	_ = json.Unmarshal([]byte(leftRev.Payload), &leftVals)
 	_ = json.Unmarshal([]byte(rightRev.Payload), &rightVals)
 
-	diffs := make([]models.RevisionFieldDiff, 0, len(pt.Fields))
-	for _, field := range pt.Fields {
-		l := formatValue(leftVals[field.ID])
-		r := formatValue(rightVals[field.ID])
-		diffs = append(diffs, models.RevisionFieldDiff{
-			FieldKey:   field.Key,
-			Label:      field.Label,
+	leftFields := loadSchemaFields(ctx, leftRev.SchemaID)
+	rightFields := loadSchemaFields(ctx, rightRev.SchemaID)
+	if len(rightFields) == 0 {
+		rightFields = pt.Fields
+	}
+	leftByID := map[string]models.Field{}
+	for _, f := range leftFields {
+		leftByID[f.ID] = f
+	}
+	rightByID := map[string]models.Field{}
+	for _, f := range rightFields {
+		rightByID[f.ID] = f
+	}
+
+	orderedIDs := make([]string, 0, len(pt.Fields)+len(leftFields))
+	seenField := map[string]bool{}
+	for _, f := range pt.Fields {
+		if !seenField[f.ID] {
+			seenField[f.ID] = true
+			orderedIDs = append(orderedIDs, f.ID)
+		}
+	}
+	for _, f := range rightFields {
+		if !seenField[f.ID] {
+			seenField[f.ID] = true
+			orderedIDs = append(orderedIDs, f.ID)
+		}
+	}
+	for _, f := range leftFields {
+		if !seenField[f.ID] {
+			seenField[f.ID] = true
+			orderedIDs = append(orderedIDs, f.ID)
+		}
+	}
+
+	diffs := make([]models.RevisionFieldDiff, 0, len(orderedIDs))
+	for _, fieldID := range orderedIDs {
+		lf, hasLeft := leftByID[fieldID]
+		rf, hasRight := rightByID[fieldID]
+		activeField := rf
+		if !hasRight {
+			activeField = lf
+		}
+		l := formatValue(leftVals[fieldID])
+		r := formatValue(rightVals[fieldID])
+		renamed := hasLeft && hasRight && (lf.Key != rf.Key || lf.Label != rf.Label)
+		var rows []models.RevisionRowDiff
+		if activeField.Kind == "repeater" || activeField.Kind == "flexible" {
+			rows = diffStructuredRows(leftVals[fieldID], rightVals[fieldID])
+		}
+		item := models.RevisionFieldDiff{
+			FieldID:    fieldID,
+			FieldKey:   activeField.Key,
+			Label:      activeField.Label,
+			Renamed:    renamed,
 			Changed:    l != r,
 			LeftValue:  l,
 			RightValue: r,
-		})
+			Rows:       rows,
+		}
+		if renamed {
+			item.LeftKey = lf.Key
+			item.RightKey = rf.Key
+			item.LeftLabel = lf.Label
+			item.RightLabel = rf.Label
+		}
+		diffs = append(diffs, item)
 	}
 
 	return models.RevisionDiff{
@@ -368,7 +781,7 @@ func backupDocuments(ctx context.Context) ([]models.BackupDocument, error) {
 	}
 	revs, err := db.Table("content_revisions as r").
 		Join("document_variants as v", "v.draft_id", "=", "r.id").
-		Select("r.id", "r.variant_id", "r.payload").
+		Select("r.id", "r.variant_id", "r.schema_id", "r.payload").
 		Get[revisionPayloadRow](ctx)
 	if err != nil {
 		return nil, err
