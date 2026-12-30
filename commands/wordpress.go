@@ -27,9 +27,9 @@ func (*RehearseWordPress) Run(ctx context.Context, c *console.Console) error {
 	if err != nil {
 		return err
 	}
-	c.Line(fmt.Sprintf("fingerprint=%s total=%d create=%d update=%d skip=%d errors=%d",
-		report.Fingerprint, report.TotalRecords, report.CreatedCount, report.UpdatedCount, report.SkippedCount, report.ErrorCount))
-	if report.TotalRecords == 0 || report.ErrorCount > 0 {
+	c.Line(fmt.Sprintf("fingerprint=%s total=%d create=%d update=%d skip=%d errors=%d excluded=%d",
+		report.Fingerprint, report.TotalRecords, report.CreatedCount, report.UpdatedCount, report.SkippedCount, report.ErrorCount, report.ExcludedCount))
+	if report.TotalRecords == report.ExcludedCount || report.ErrorCount > 0 {
 		return errors.New("check the mapping and preview report before import")
 	}
 	return nil

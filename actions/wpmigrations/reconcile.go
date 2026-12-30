@@ -113,12 +113,17 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 		}
 	}
 
+	matched := preview.TotalRecords - preview.ExcludedCount
+	coverage := fmt.Sprintf("%d of %d matching source records still pending creation.", preview.CreatedCount, matched)
+	if matched == 0 {
+		coverage = noMatchingRecords
+	}
 	checks := []CutoverCheck{
 		{
 			Key:    "source_coverage",
 			Label:  "All mapped source records imported",
-			Passed: preview.TotalRecords > 0 && preview.CreatedCount == 0,
-			Detail: fmt.Sprintf("%d of %d source records still pending creation.", preview.CreatedCount, preview.TotalRecords),
+			Passed: matched > 0 && preview.CreatedCount == 0,
+			Detail: coverage,
 		},
 		{
 			Key:    "hash_sync",

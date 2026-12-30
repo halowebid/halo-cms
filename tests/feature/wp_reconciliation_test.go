@@ -70,6 +70,20 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	siteID := sites[0].ID
 	path := "/dashboard/migrations/wordpress/" + siteID
 
+	filtered := strings.ReplaceAll(v1, `"status": "publish"`, `"status": "live"`)
+	auth.Post(path+"/sync", url.Values{"sourceText": {filtered}}).AssertRedirect(path)
+	client.CommandArgs([]string{"wordpress:rehearse", "--", siteID}).AssertFailed().
+		AssertOutputContains("total=2 create=0 update=0 skip=2 errors=0 excluded=2")
+	filteredPlan := previewApproval(t, auth, path)
+	auth.Get(path).AssertProp("detail.lastReport.records.0.excluded", true).
+		AssertProp("detail.lastReport.records.0.diagnostics.0", "Excluded by status filter (live).")
+	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).
+		AssertSee("No source records match the mapping and status filters.")
+	auth.Post(path+"/run", filteredPlan).AssertInvalidMessage("form", "invalid content: No source records match the mapping and status filters.")
+	client.AssertDatabaseCount("documents", 0)
+	client.AssertDatabaseCount("wp_migration_records", 0)
+	auth.Post(path+"/sync", url.Values{"sourceText": {v1}}).AssertRedirect(path)
+
 	// Execute initial import.
 	approved := previewApproval(t, auth, path)
 	for _, source := range []string{
@@ -89,6 +103,9 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	if !rec1.ReadyForCutover || rec1.ExistingDocumentCount != 2 || rec1.MissingCount != 0 || rec1.HashDriftCount != 0 {
 		t.Fatalf("expected ready reconciliation after v1 import, got %+v", rec1)
 	}
+
+	client.CommandArgs([]string{"wordpress:rehearse", "--", siteID}).AssertSuccessful().
+		AssertOutputContains("total=2 create=0 update=0 skip=2 errors=0 excluded=0")
 
 	// Incremental sync: modify post #101 and add new post #103 while #102 stays unchanged.
 	v2 := `{

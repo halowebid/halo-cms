@@ -385,6 +385,9 @@ func importApprovedPlan(ctx context.Context, scope models.AccessScope, siteID, p
 	if reviewed.Mode != "dry_run" || reviewed.Fingerprint != plan.preview.Fingerprint {
 		return MigrationReport{}, stale
 	}
+	if plan.preview.TotalRecords == plan.preview.ExcludedCount {
+		return MigrationReport{}, invalid(noMatchingRecords)
+	}
 	// Consume this preview once, even if two tabs submit it together.
 	claimed, err := db.Table("wp_migration_sites").WhereEq("id", siteID).WhereEq("last_report_json", plan.site.LastReportJSON).Update(ctx, db.Values{"last_report_json": ""})
 	if err != nil {
@@ -434,6 +437,7 @@ func importApprovedPlan(ctx context.Context, scope models.AccessScope, siteID, p
 			if len(rule.IncludeStatuses) > 0 && !slices.Contains(rule.IncludeStatuses, post.Status) {
 				report.TotalRecords++
 				report.SkippedCount++
+				report.ExcludedCount++
 				report.Records = append(report.Records, PreviewRecord{
 					SourceID:      post.ID,
 					SourceType:    post.Type,
@@ -712,8 +716,10 @@ func saveRunReport(ctx context.Context, siteID, mode, actor string, report Migra
 		return err
 	}
 	status := "completed"
-	if report.ErrorCount > 0 {
-		if report.CreatedCount > 0 || report.UpdatedCount > 0 || report.SkippedCount > 0 {
+	if report.TotalRecords == report.ExcludedCount {
+		status = "failed"
+	} else if report.ErrorCount > 0 {
+		if report.CreatedCount > 0 || report.UpdatedCount > 0 || report.SkippedCount > report.ExcludedCount {
 			status = "partial"
 		} else {
 			status = "failed"

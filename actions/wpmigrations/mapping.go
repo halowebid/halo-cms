@@ -60,17 +60,20 @@ type JoinEvidence struct {
 }
 
 type MigrationReport struct {
-	Joins        []JoinEvidence  `json:"joins,omitempty"`
-	PlanID       string          `json:"planId,omitempty"`
-	Fingerprint  string          `json:"fingerprint,omitempty"`
-	Mode         string          `json:"mode"`
-	TotalRecords int             `json:"totalRecords"`
-	CreatedCount int             `json:"createdCount"`
-	UpdatedCount int             `json:"updatedCount"`
-	SkippedCount int             `json:"skippedCount"`
-	ErrorCount   int             `json:"errorCount"`
-	Records      []PreviewRecord `json:"records"`
+	Joins         []JoinEvidence  `json:"joins,omitempty"`
+	PlanID        string          `json:"planId,omitempty"`
+	Fingerprint   string          `json:"fingerprint,omitempty"`
+	Mode          string          `json:"mode"`
+	TotalRecords  int             `json:"totalRecords"`
+	CreatedCount  int             `json:"createdCount"`
+	UpdatedCount  int             `json:"updatedCount"`
+	SkippedCount  int             `json:"skippedCount"`
+	ExcludedCount int             `json:"excludedCount"`
+	ErrorCount    int             `json:"errorCount"`
+	Records       []PreviewRecord `json:"records"`
 }
+
+const noMatchingRecords = "No source records match the mapping and status filters."
 
 var nonSlugCharsRe = regexp.MustCompile(`[^a-z0-9]+`)
 
@@ -676,6 +679,7 @@ func PreviewMapping(
 			if len(rule.IncludeStatuses) > 0 && !slices.Contains(rule.IncludeStatuses, post.Status) {
 				report.TotalRecords++
 				report.SkippedCount++
+				report.ExcludedCount++
 				report.Records = append(report.Records, PreviewRecord{
 					SourceID:      post.ID,
 					SourceType:    post.Type,
