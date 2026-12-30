@@ -679,7 +679,7 @@ func BuildInventory(snap NormalizedSnapshot) MigrationInventory {
 			entry.samples = append(entry.samples, p.ID)
 		}
 		for k := range p.Meta {
-			if !strings.HasPrefix(k, "_") {
+			if !strings.HasPrefix(k, "_") || k == "_yoast_wpseo_title" || k == "_yoast_wpseo_metadesc" {
 				entry.meta[k] = true
 			}
 		}

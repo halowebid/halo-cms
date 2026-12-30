@@ -340,7 +340,7 @@ func (plan *migrationPlan) refreshPreview() error {
 		Schemas, Images                    map[string]string
 		Records                            map[string]migratedRecordRow
 		Totals                             [5]int
-	}{"wordpress-v13", row.ID, row.SnapshotJSON, row.MappingJSON, schemas, plan.images, plan.existing, [5]int{report.TotalRecords, report.CreatedCount, report.UpdatedCount, report.SkippedCount, report.ErrorCount}})
+	}{"wordpress-v14", row.ID, row.SnapshotJSON, row.MappingJSON, schemas, plan.images, plan.existing, [5]int{report.TotalRecords, report.CreatedCount, report.UpdatedCount, report.SkippedCount, report.ErrorCount}})
 	if err != nil {
 		return err
 	}

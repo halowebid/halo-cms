@@ -78,6 +78,7 @@ type MigrationReport struct {
 const noMatchingRecords = "No source records match the mapping and status filters."
 
 var nonSlugCharsRe = regexp.MustCompile(`[^a-z0-9]+`)
+var seoTemplateRe = regexp.MustCompile(`%%|%[a-zA-Z_][a-zA-Z0-9_-]*%`)
 
 func slugifyText(raw string) string {
 	s := strings.ToLower(strings.TrimSpace(raw))
@@ -223,6 +224,17 @@ func defaultTransformForField(kind string) string {
 	}
 }
 
+func seoSourceKeys(fieldKey string) (string, string) {
+	switch fieldKey {
+	case "seo_title":
+		return "_yoast_wpseo_title", "rank_math_title"
+	case "seo_description":
+		return "_yoast_wpseo_metadesc", "rank_math_description"
+	default:
+		return "", ""
+	}
+}
+
 func autoMatchFields(src InventoryPostType, tables []InventoryTable, target models.PostType) []FieldMappingRule {
 	metaSet := map[string]bool{}
 	for _, k := range src.MetaKeys {
@@ -239,6 +251,17 @@ func autoMatchFields(src InventoryPostType, tables []InventoryTable, target mode
 				DestinationFieldID: field.ID,
 				Transform:          defaultTransformForField(field.Kind),
 			})
+			continue
+		}
+		yoast, rank := seoSourceKeys(field.Key)
+		if yoast != "" {
+			if metaSet[yoast] != metaSet[rank] {
+				key := yoast
+				if metaSet[rank] {
+					key = rank
+				}
+				rules = append(rules, FieldMappingRule{SourcePath: "meta." + key, DestinationFieldID: field.ID, Transform: defaultTransformForField(field.Kind)})
+			}
 			continue
 		}
 		switch field.Key {
@@ -325,6 +348,22 @@ func transformPost(
 	out.Diagnostics = append(out.Diagnostics, mediaIssues...)
 	out.FatalError = len(mediaIssues) > 0
 
+	mapped := make(map[string]bool, len(rule.Fields))
+	for _, fr := range rule.Fields {
+		mapped[fr.DestinationFieldID] = true
+	}
+	for _, field := range target.Fields {
+		yoast, rank := seoSourceKeys(field.Key)
+		if yoast == "" || field.Kind == "computed" || mapped[field.ID] {
+			continue
+		}
+		y, yok := post.Meta[yoast]
+		r, rok := post.Meta[rank]
+		if (yok && y != nil && strings.TrimSpace(fmt.Sprint(y)) != "") || (rok && r != nil && strings.TrimSpace(fmt.Sprint(r)) != "") {
+			out.Diagnostics = append(out.Diagnostics, fmt.Sprintf("%s: choose a source mapping (Yoast %v; Rank Math %v).", field.Key, y, r))
+			out.FatalError = true
+		}
+	}
 	acf := acfRepeaterSource{postID: post.ID, meta: post.Meta, remaining: 2000}
 	for _, fr := range rule.Fields {
 		field, ok := fieldByID[fr.DestinationFieldID]
@@ -369,6 +408,15 @@ func transformPost(
 			raw, present := readSourcePath(post, fr.SourcePath)
 			if !present {
 				continue
+			}
+			yoast, _ := seoSourceKeys(field.Key)
+			if yoast != "" {
+				value, ok := raw.(string)
+				if !ok || seoTemplateRe.MatchString(value) {
+					out.Diagnostics = append(out.Diagnostics, fmt.Sprintf("%s: unsupported SEO value or template; review the source mapping.", field.Key))
+					out.FatalError = true
+					continue
+				}
 			}
 			encoded, diags, fatal := applyScalarTransform(fr.Transform, field, raw, mediaByURL)
 			out.Diagnostics = append(out.Diagnostics, diags...)

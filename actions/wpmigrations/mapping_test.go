@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/halowebid/halo-cms/models"
@@ -128,5 +129,57 @@ func TestAutoMatchAndPreviewWorkedPropertyMigration(t *testing.T) {
 	}
 	if len(transformed.RelationRefs["f_related"]) != 2 {
 		t.Fatalf("expected 2 related property source IDs, got %+v", transformed.RelationRefs["f_related"])
+	}
+}
+
+func TestReviewedSEOMapping(t *testing.T) {
+	target := models.PostType{ID: "target", Key: "posts", ActiveID: "active", DefaultLocale: "en", Fields: []models.Field{
+		{ID: "title", Key: "seo_title", Kind: "text"},
+		{ID: "description", Key: "seo_description", Kind: "textarea"},
+	}}
+	cases := []struct {
+		name      string
+		meta      map[string]any
+		wantPath  string
+		wantValue string
+		wantError bool
+	}{
+		{"yoast", map[string]any{"_yoast_wpseo_title": "Yoast"}, "meta._yoast_wpseo_title", "Yoast", false},
+		{"rank math", map[string]any{"rank_math_title": "Rank"}, "meta.rank_math_title", "Rank", false},
+		{"conflict", map[string]any{"_yoast_wpseo_title": "Yoast", "rank_math_title": "Rank"}, "", "", true},
+		{"unknown template", map[string]any{"_yoast_wpseo_title": "%%unknown%%"}, "meta._yoast_wpseo_title", "", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			post := NormalizedPost{ID: "1", Type: "post", Status: "publish", Title: "Page", Meta: tc.meta}
+			snap := NormalizedSnapshot{Posts: []NormalizedPost{post}}
+			mapping := AutoMatchMapping(BuildInventory(snap), []models.PostType{target})
+			var path string
+			for _, field := range mapping.Types[0].Fields {
+				if field.DestinationFieldID == "title" {
+					path = field.SourcePath
+				}
+			}
+			if path != tc.wantPath {
+				t.Fatalf("path = %q, want %q", path, tc.wantPath)
+			}
+			result := transformPost(snap, post, mapping.Types[0], target, nil)
+			if result.FatalError != tc.wantError {
+				t.Fatalf("fatal = %v, diagnostics: %v", result.FatalError, result.Diagnostics)
+			}
+			if tc.wantValue != "" && string(result.Values["title"]) != `"`+tc.wantValue+`"` {
+				t.Fatalf("value = %s", result.Values["title"])
+			}
+			if tc.name == "conflict" {
+				if len(result.Diagnostics) == 0 || !strings.Contains(result.Diagnostics[0], "Yoast") || !strings.Contains(result.Diagnostics[0], "Rank") {
+					t.Fatalf("missing candidates: %v", result.Diagnostics)
+				}
+				mapping.Types[0].Fields = append(mapping.Types[0].Fields, FieldMappingRule{SourcePath: "meta.rank_math_title", DestinationFieldID: "title", Transform: "copy"})
+				reviewed := transformPost(snap, post, mapping.Types[0], target, nil)
+				if reviewed.FatalError || string(reviewed.Values["title"]) != `"Rank"` {
+					t.Fatalf("explicit mapping: %+v", reviewed)
+				}
+			}
+		})
 	}
 }
