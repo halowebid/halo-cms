@@ -1,12 +1,21 @@
 import { Form, Link, usePage } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
+import { useState } from "react"
 
-import type { Entry, PostType } from "@/types/content"
+import type { Entry, PendingReleaseSummary, PostType } from "@/types/content"
 
 import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Text } from "@/components/ui/text"
+import { useEventCallback } from "@/hooks/use-event-callback"
 import { tokens } from "@/styles/tokens.stylex"
 
 export function PublishActionForm({
@@ -59,6 +68,79 @@ export function PublishActionForm({
   )
 }
 
+export function AddToReleaseForm({
+  postType,
+  entry,
+  draftId,
+  currentLocale,
+  releases,
+  returnTo,
+  disabled,
+}: {
+  postType: PostType
+  entry: Entry
+  draftId: string
+  currentLocale: string
+  releases: PendingReleaseSummary[]
+  returnTo: string
+  disabled: boolean
+}) {
+  const [releaseId, setReleaseId] = useState(() => releases[0]?.id ?? "")
+
+  const handleReleaseChange = useEventCallback((value: string | null) => {
+    setReleaseId(value ?? "")
+  })
+
+  const selectedRelease = releases.find((rel) => rel.id === releaseId)
+
+  if (!releaseId) return null
+
+  return (
+    <Form action={`/dashboard/releases/${releaseId}/items`} method="post">
+      {({ processing }) => (
+        <Box render={<div {...stylex.props(styles.row)} />}>
+          <input type="hidden" name="typeId" value={postType.id} />
+          <input type="hidden" name="documentId" value={entry.id} />
+          <input type="hidden" name="locale" value={currentLocale} />
+          <input type="hidden" name="action" value="publish" />
+          <input
+            type="hidden"
+            name="schemaRevision"
+            value={postType.activeId}
+          />
+          <input type="hidden" name="expectedDraft" value={draftId} />
+          <input
+            type="hidden"
+            name="expectedPublished"
+            value={entry.publishedId ?? ""}
+          />
+          <input type="hidden" name="returnTo" value={returnTo} />
+          <Select value={releaseId} onValueChange={handleReleaseChange}>
+            <SelectTrigger aria-label="Target release" size="sm">
+              <SelectValue>{selectedRelease?.name ?? releaseId}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              {releases.map((rel) => (
+                <SelectItem key={rel.id} value={rel.id}>
+                  {rel.name}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          <Button
+            type="submit"
+            size="sm"
+            variant="outline"
+            disabled={processing || disabled}
+          >
+            Add to release
+          </Button>
+        </Box>
+      )}
+    </Form>
+  )
+}
+
 function resolvePublishControls({
   base,
   postType,
@@ -96,6 +178,7 @@ function resolvePublishControls({
     badgeLabel,
     badgeVariant,
     previewHref: `${base}/${entry.id}/preview${localeQuery}${localeQuery ? "&" : "?"}revision=${encodeURIComponent(draftId)}`,
+    editHref: `${base}/${entry.id}/edit${localeQuery}`,
     liveHref: isPublished
       ? `/content/${postType.key}/${entry.id}${localeQuery}`
       : "",
@@ -113,6 +196,9 @@ export function PublishBar({
   draftId,
   currentLocale,
   dirty,
+  livePreviewOpen,
+  onToggleLivePreview,
+  pendingReleases,
 }: {
   base: string
   postType: PostType
@@ -120,6 +206,9 @@ export function PublishBar({
   draftId: string
   currentLocale: string
   dirty: boolean
+  livePreviewOpen?: boolean
+  onToggleLivePreview?: () => void
+  pendingReleases?: PendingReleaseSummary[]
 }) {
   const {
     props: { menuPublishContent, menuManageCMS },
@@ -152,6 +241,16 @@ export function PublishBar({
         >
           Preview draft
         </Button>
+        {onToggleLivePreview && (
+          <Button
+            type="button"
+            size="sm"
+            variant={livePreviewOpen ? "secondary" : "outline"}
+            onClick={onToggleLivePreview}
+          >
+            {livePreviewOpen ? "Hide live preview" : "Live preview"}
+          </Button>
+        )}
         {controls.liveHref && (
           <Button
             size="sm"
@@ -163,6 +262,19 @@ export function PublishBar({
         )}
       </Box>
       <Box render={<div {...stylex.props(styles.row)} />}>
+        {pendingReleases &&
+          pendingReleases.length > 0 &&
+          entry.status === "draft" && (
+            <AddToReleaseForm
+              currentLocale={currentLocale}
+              disabled={dirty}
+              draftId={draftId}
+              entry={entry}
+              postType={postType}
+              releases={pendingReleases}
+              returnTo={controls.editHref}
+            />
+          )}
         {controls.showPublish && (
           <PublishActionForm
             action={`${base}/${entry.id}/publish`}

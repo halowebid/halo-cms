@@ -19,6 +19,7 @@ export function useDraftAutosave({
   entry,
   currentLocale,
   computeDiff,
+  onSaved,
 }: {
   base: string
   postType: PostType
@@ -29,6 +30,7 @@ export function useDraftAutosave({
     values: Record<string, FieldValue>,
     baseline?: Entry,
   ) => DiffResult
+  onSaved?: (draftId: string) => void
 }) {
   const [savedValues, setSavedValues] = useState<Record<string, FieldValue>>(
     () => entry?.values ?? {},
@@ -106,6 +108,7 @@ export function useDraftAutosave({
         setOperationId(nanoid())
         setStatus("saved")
         setNote(response.savedAt)
+        onSaved?.(response.draftId)
 
         if (dueRef.current) continue
 

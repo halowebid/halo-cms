@@ -15,13 +15,19 @@ import type {
   FieldValue,
   InverseReference,
   MediaAsset,
+  PendingReleaseSummary,
   PostType,
   RelationOption,
+  RenderedDocument,
+  ReviewStage,
+  ReviewWorkflow,
+  StaffAssignee,
 } from "@/types/content"
 
 import { FormErrors } from "@/components/content-page"
 import { FieldControl } from "@/components/fields/field-control"
 import { focusInvalidInstallationField } from "@/components/installation-layout"
+import { RenderedDocumentView } from "@/components/rendered-document"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Heading } from "@/components/ui/heading"
@@ -31,6 +37,7 @@ import { UnsavedChanges } from "@/components/unsaved-changes"
 import { useDraftAutosave } from "@/hooks/use-draft-autosave"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { Workspace } from "@/layouts/workspace"
+import { fetchLivePreview } from "@/lib/editorial-api"
 import { isFieldVisible } from "@/lib/field-kinds"
 import { tokens } from "@/styles/tokens.stylex"
 
@@ -121,6 +128,10 @@ export function EntryEditor({
   revisions,
   editorialReview,
   editorialComments,
+  editorialWorkflow,
+  editorialStages,
+  assignableStaff,
+  pendingReleases,
 }: {
   postType: PostType
   entry?: Entry
@@ -131,10 +142,24 @@ export function EntryEditor({
   revisions?: EntryRevision[]
   editorialReview?: EditorialReview
   editorialComments?: EditorialComment[]
+  editorialWorkflow?: ReviewWorkflow | null
+  editorialStages?: ReviewStage[]
+  assignableStaff?: StaffAssignee[]
+  pendingReleases?: PendingReleaseSummary[]
 }) {
   const [values, setValues] = useState<Record<string, FieldValue>>(() =>
     initialEntryValues(postType, entry),
   )
+
+  const [livePreviewOpen, setLivePreviewOpen] = useState(false)
+  const [liveDoc, setLiveDoc] = useState<RenderedDocument | null>(null)
+  const [liveError, setLiveError] = useState("")
+
+  const [liveStatus, setLiveStatus] = useState<"idle" | "loading" | "ready">(
+    "idle",
+  )
+
+  const liveOpenRef = useRef(false)
 
   const valuesRef = useRef(values)
   const tabs = collectTabs(postType.fields)
@@ -146,12 +171,50 @@ export function EntryEditor({
     entry,
   )
 
+  const refreshLivePreview = useEventCallback(async (revisionId: string) => {
+    if (!entry || !revisionId) return
+    setLiveStatus("loading")
+    setLiveError("")
+    const query = new URLSearchParams({ revision: revisionId })
+
+    if (currentLocale) query.set("locale", currentLocale)
+
+    const doc = await fetchLivePreview(
+      `${base}/${entry.id}/preview/live?${query.toString()}`,
+    )
+
+    setLiveStatus("ready")
+
+    if (!doc) {
+      setLiveError("Live preview expired or unavailable. Reload to refresh.")
+
+      return
+    }
+
+    setLiveDoc(doc)
+  })
+
   const autosave = useDraftAutosave({
     base,
     postType,
     entry,
     currentLocale,
     computeDiff: entryChanges,
+    onSaved: (nextDraftId) => {
+      if (liveOpenRef.current) void refreshLivePreview(nextDraftId)
+    },
+  })
+
+  const toggleLivePreview = useEventCallback(() => {
+    const next = !liveOpenRef.current
+    liveOpenRef.current = next
+    setLivePreviewOpen(next)
+
+    if (next) void refreshLivePreview(autosave.draftId)
+  })
+
+  const handleRefreshLivePreview = useEventCallback(() => {
+    void refreshLivePreview(autosave.draftId)
   })
 
   const baselineEntry = entry
@@ -219,7 +282,18 @@ export function EntryEditor({
             dirty={dirty}
             draftId={autosave.draftId}
             entry={entry}
+            livePreviewOpen={livePreviewOpen}
+            onToggleLivePreview={toggleLivePreview}
+            pendingReleases={pendingReleases}
             postType={postType}
+          />
+        )}
+        {entry && livePreviewOpen && (
+          <LivePreviewPane
+            doc={liveDoc}
+            error={liveError}
+            loading={liveStatus === "loading"}
+            onRefresh={handleRefreshLivePreview}
           />
         )}
         {entry && autosave.status !== "idle" && (
@@ -305,12 +379,15 @@ export function EntryEditor({
         </Form>
         {entry && (
           <EntryFooterPanels
+            assignableStaff={assignableStaff}
             base={base}
             currentLocale={currentLocale}
             dirty={dirty}
             draftId={autosave.draftId}
             editorialComments={editorialComments}
             editorialReview={editorialReview}
+            editorialStages={editorialStages}
+            editorialWorkflow={editorialWorkflow}
             entry={entry}
             inverseReferences={inverseReferences}
             inverseRelations={inverseRelations}
@@ -320,6 +397,50 @@ export function EntryEditor({
         )}
       </Workspace>
     </UnsavedChanges>
+  )
+}
+
+export function LivePreviewPane({
+  doc,
+  loading,
+  error,
+  onRefresh,
+}: {
+  doc: RenderedDocument | null
+  loading: boolean
+  error: string
+  onRefresh: () => void
+}) {
+  return (
+    <Box
+      render={
+        <section
+          aria-label="Live preview"
+          {...stylex.props(styles.inversePanel)}
+        />
+      }
+    >
+      <Stack>
+        <Box render={<div {...stylex.props(styles.actions)} />}>
+          <Heading render={<h2>Live draft preview</h2>} />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={loading}
+            onClick={onRefresh}
+          >
+            {loading ? "Refreshing..." : "Refresh preview"}
+          </Button>
+        </Box>
+        {error && (
+          <Text size="small" tone="destructive" role="alert">
+            {error}
+          </Text>
+        )}
+        {doc && <RenderedDocumentView doc={doc} />}
+      </Stack>
+    </Box>
   )
 }
 
@@ -335,6 +456,9 @@ export function EntryFooterPanels({
   revisions,
   editorialReview,
   editorialComments,
+  editorialWorkflow,
+  editorialStages,
+  assignableStaff,
 }: {
   base: string
   currentLocale: string
@@ -347,6 +471,9 @@ export function EntryFooterPanels({
   revisions?: EntryRevision[]
   editorialReview?: EditorialReview
   editorialComments?: EditorialComment[]
+  editorialWorkflow?: ReviewWorkflow | null
+  editorialStages?: ReviewStage[]
+  assignableStaff?: StaffAssignee[]
 }) {
   return (
     <>
@@ -360,11 +487,14 @@ export function EntryFooterPanels({
       <Box render={<div {...stylex.props(styles.reviewGrid)} />}>
         {editorialReview && (
           <EditorialWorkflowPanel
+            assignableStaff={assignableStaff}
             base={base}
             comments={editorialComments ?? emptyComments}
             currentLocale={currentLocale}
             entryId={entry.id}
             review={editorialReview}
+            stages={editorialStages}
+            workflow={editorialWorkflow}
           />
         )}
         {inverseRelations && inverseRelations.length > 0 && (

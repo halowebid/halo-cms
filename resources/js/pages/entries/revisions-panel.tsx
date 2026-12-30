@@ -9,14 +9,25 @@ import type {
   Field,
   FieldValue,
   PostType,
+  RevisionDiff,
 } from "@/types/content"
 
 import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Heading } from "@/components/ui/heading"
+import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
+import { useEventCallback } from "@/hooks/use-event-callback"
+import { fetchRevisionDiff } from "@/lib/editorial-api"
 import { isString } from "@/lib/stylex"
 import { tokens } from "@/styles/tokens.stylex"
 
@@ -67,6 +78,13 @@ export function RevisionsPanel({
           Restoring an earlier version creates a new draft revision and leaves
           older snapshots intact.
         </Text>
+        {revisions.length >= 2 && (
+          <RevisionCompareBox
+            base={base}
+            entryId={entry.id}
+            revisions={revisions}
+          />
+        )}
         <Box render={<ul {...stylex.props(styles.list)} />}>
           {revisions.map((revision) => (
             <RevisionItem
@@ -82,6 +100,158 @@ export function RevisionsPanel({
             />
           ))}
         </Box>
+      </Stack>
+    </Box>
+  )
+}
+
+export function RevisionCompareBox({
+  base,
+  entryId,
+  revisions,
+}: {
+  base: string
+  entryId: string
+  revisions: EntryRevision[]
+}) {
+  const [leftId, setLeftId] = useState(
+    () => revisions[1]?.id ?? revisions[0]?.id ?? "",
+  )
+
+  const [rightId, setRightId] = useState(() => revisions[0]?.id ?? "")
+  const [diff, setDiff] = useState<RevisionDiff | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState("")
+
+  const handleLeft = useEventCallback((value: string | null) => {
+    setLeftId(value ?? "")
+  })
+
+  const handleRight = useEventCallback((value: string | null) => {
+    setRightId(value ?? "")
+  })
+
+  const compare = useEventCallback(async () => {
+    if (!leftId || !rightId) return
+    setLoading(true)
+    setError("")
+
+    const body = await fetchRevisionDiff(
+      `${base}/${entryId}/revisions/compare?left=${encodeURIComponent(leftId)}&right=${encodeURIComponent(rightId)}`,
+    )
+
+    setLoading(false)
+
+    if (!body) {
+      setError("Could not compare the selected revisions.")
+
+      return
+    }
+
+    setDiff(body)
+  })
+
+  const handleCompareClick = useEventCallback(() => {
+    void compare()
+  })
+
+  const labelMap = new Map<string, string>()
+
+  for (const rev of revisions) {
+    const tag = rev.current
+      ? "Current"
+      : (originLabels.get(rev.origin) ?? rev.origin)
+
+    labelMap.set(rev.id, `${tag} · ${rev.createdAt}`)
+  }
+
+  return (
+    <Box render={<div {...stylex.props(styles.compareBox)} />}>
+      <Stack>
+        <Box render={<div {...stylex.props(styles.row)} />}>
+          <Stack>
+            <Label htmlFor={`rev-left-${entryId}`}>Base revision</Label>
+            <Select value={leftId} onValueChange={handleLeft}>
+              <SelectTrigger id={`rev-left-${entryId}`}>
+                <SelectValue>{labelMap.get(leftId) ?? leftId}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {revisions.map((rev) => (
+                  <SelectItem key={rev.id} value={rev.id}>
+                    {labelMap.get(rev.id)}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </Stack>
+          <Stack>
+            <Label htmlFor={`rev-right-${entryId}`}>Target revision</Label>
+            <Select value={rightId} onValueChange={handleRight}>
+              <SelectTrigger id={`rev-right-${entryId}`}>
+                <SelectValue>{labelMap.get(rightId) ?? rightId}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {revisions.map((rev) => (
+                  <SelectItem key={rev.id} value={rev.id}>
+                    {labelMap.get(rev.id)}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </Stack>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={loading || !leftId || !rightId}
+            onClick={handleCompareClick}
+          >
+            {loading ? "Comparing..." : "Compare revisions"}
+          </Button>
+        </Box>
+        {error && (
+          <Text size="small" tone="destructive" role="alert">
+            {error}
+          </Text>
+        )}
+        {diff && (
+          <Stack>
+            {diff.fields.map((field) => (
+              <Box
+                key={field.fieldId ?? field.fieldKey}
+                render={<div {...stylex.props(styles.diffRow)} />}
+              >
+                <Box render={<div {...stylex.props(styles.row)} />}>
+                  <strong>{field.label || field.fieldKey}</strong>
+                  {field.renamed && (
+                    <Badge variant="outline">
+                      Renamed from {field.leftLabel ?? field.leftKey ?? ""}
+                    </Badge>
+                  )}
+                  <Badge variant={field.changed ? "default" : "secondary"}>
+                    {field.changed ? "Changed" : "Unchanged"}
+                  </Badge>
+                </Box>
+                <Text size="small" tone="muted">
+                  {field.leftValue || "(empty)"} {" -> "}{" "}
+                  {field.rightValue || "(empty)"}
+                </Text>
+                {field.rows && field.rows.length > 0 && (
+                  <Stack>
+                    {field.rows.map((row) => (
+                      <Text key={row.rowId} size="small" tone="muted">
+                        Row {row.rowId}: {row.status}
+                        {row.status === "moved"
+                          ? ` (${row.leftIndex + 1} -> ${row.rightIndex + 1})`
+                          : ""}
+                      </Text>
+                    ))}
+                  </Stack>
+                )}
+              </Box>
+            ))}
+          </Stack>
+        )}
       </Stack>
     </Box>
   )
@@ -215,6 +385,20 @@ const styles = stylex.create({
     padding: "1rem",
     minInlineSize: 0,
     overflowWrap: "anywhere",
+  },
+  compareBox: {
+    borderColor: tokens["--border"],
+    borderRadius: tokens["--radius"],
+    borderStyle: "solid",
+    borderWidth: 1,
+    padding: `calc(${tokens["--spacing"]} * 3)`,
+  },
+  diffRow: {
+    borderColor: tokens["--border"],
+    borderRadius: tokens["--radius-sm"],
+    borderStyle: "solid",
+    borderWidth: 1,
+    padding: `calc(${tokens["--spacing"]} * 2)`,
   },
   list: {
     display: "grid",

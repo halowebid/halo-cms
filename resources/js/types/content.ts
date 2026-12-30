@@ -454,10 +454,110 @@ export interface EditorialReview {
   id: string
   documentId: string
   locale: string
+  workflowId?: string
   stage: string
   reviewer: string
+  assignee?: string
   note: string
   updatedAt: string
+}
+
+export interface ReviewStage {
+  key: string
+  name: string
+  color: string
+  requirePublishRight: boolean
+}
+
+export interface ReviewWorkflow {
+  id: string
+  name: string
+  requiredPublishStage: string
+  stages: ReviewStage[]
+  typeIds: string[]
+  updatedAt?: string
+}
+
+export interface StaffAssignee {
+  subject: string
+  name: string
+  email: string
+}
+
+export interface PendingReleaseSummary {
+  id: string
+  name: string
+  mode: string
+}
+
+export interface ReleaseItem {
+  id: string
+  releaseId: string
+  typeId: string
+  typeKey?: string
+  typeLabel?: string
+  documentId: string
+  documentTitle?: string
+  locale: string
+  action: "publish" | "unpublish"
+  unpublishMode: string
+  schemaRevision: string
+  expectedDraft: string
+  expectedPublished: string
+  outcome: string
+  outcomeDetail?: string
+  ready: boolean
+  readinessReason?: string
+}
+
+export interface Release {
+  id: string
+  name: string
+  mode: "all_required" | "allow_partial"
+  status: "pending" | "running" | "done" | "partial" | "failed"
+  readiness: "empty" | "ready" | "blocked"
+  scheduledAt?: string
+  timezone: string
+  groupNotifications: boolean
+  failureReason?: string
+  publishedCount: number
+  unpublishedCount: number
+  skippedCount: number
+  creator: string
+  executedBy?: string
+  executedAt?: string
+  updatedAt: string
+  items: ReleaseItem[]
+}
+
+export interface RevisionRowDiff {
+  rowId: string
+  status: "added" | "removed" | "moved" | "changed" | "unchanged"
+  leftIndex: number
+  rightIndex: number
+  leftValue?: string
+  rightValue?: string
+}
+
+export interface RevisionFieldDiff {
+  fieldId?: string
+  fieldKey: string
+  leftKey?: string
+  rightKey?: string
+  label: string
+  leftLabel?: string
+  rightLabel?: string
+  renamed?: boolean
+  changed: boolean
+  leftValue: string
+  rightValue: string
+  rows?: RevisionRowDiff[]
+}
+
+export interface RevisionDiff {
+  leftRevisionId: string
+  rightRevisionId: string
+  fields: RevisionFieldDiff[]
 }
 
 export interface EditorialComment {

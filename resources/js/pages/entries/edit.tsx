@@ -5,8 +5,12 @@ import type {
   EntryRevision,
   InverseReference,
   MediaAsset,
+  PendingReleaseSummary,
   PostType,
   RelationOption,
+  ReviewStage,
+  ReviewWorkflow,
+  StaffAssignee,
 } from "@/types/content"
 
 import type { InverseRelation } from "./inverse-relations-panel"
@@ -23,6 +27,10 @@ export function EditEntry({
   revisions,
   editorialReview,
   editorialComments,
+  editorialWorkflow,
+  editorialStages,
+  assignableStaff,
+  pendingReleases,
 }: {
   postType: PostType
   entry: Entry
@@ -33,6 +41,10 @@ export function EditEntry({
   revisions?: EntryRevision[]
   editorialReview?: EditorialReview
   editorialComments?: EditorialComment[]
+  editorialWorkflow?: ReviewWorkflow | null
+  editorialStages?: ReviewStage[]
+  assignableStaff?: StaffAssignee[]
+  pendingReleases?: PendingReleaseSummary[]
 }) {
   return (
     <EntryEditor
@@ -46,6 +58,10 @@ export function EditEntry({
       revisions={revisions}
       editorialReview={editorialReview}
       editorialComments={editorialComments}
+      editorialWorkflow={editorialWorkflow}
+      editorialStages={editorialStages}
+      assignableStaff={assignableStaff}
+      pendingReleases={pendingReleases}
     />
   )
 }
