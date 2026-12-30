@@ -11,6 +11,7 @@ import (
 	"github.com/halowebid/halo-cms/handlers/forms"
 	"github.com/halowebid/halo-cms/handlers/integrations"
 	"github.com/halowebid/halo-cms/handlers/media"
+	"github.com/halowebid/halo-cms/handlers/plugins"
 	"github.com/halowebid/halo-cms/handlers/posttypeexports"
 	"github.com/halowebid/halo-cms/handlers/posttypes"
 	"github.com/halowebid/halo-cms/handlers/readiness"
@@ -139,6 +140,11 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Post("/dashboard/integrations/webhooks", integrations.StoreWebhook).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Patch("/dashboard/integrations/webhooks/{webhook}", integrations.UpdateWebhook).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Delete("/dashboard/integrations/webhooks/{webhook}", integrations.DestroyWebhook).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Get("/dashboard/plugins", plugins.Index).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/plugins", plugins.Store).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/plugins/{plugin}/capabilities", plugins.Approve).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Patch("/dashboard/plugins/{plugin}", plugins.Update).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Delete("/dashboard/plugins/{plugin}", plugins.Destroy).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/settings", accounts.ShowSiteSettings)
 	route.Post("/dashboard/settings", accounts.UpdateSiteSettings).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/users", accounts.ShowUsers)
