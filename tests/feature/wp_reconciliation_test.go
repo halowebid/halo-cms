@@ -357,6 +357,7 @@ func testCutoverReviewers(t *testing.T, client, admin *laraveltest.Client, path,
 	start["fallbackRef"] = "different-router"
 	admin.PostJSON(drill, start).AssertStatus(409)
 	admin.Get(drill).AssertOK().AssertJSONPath("fallbackRef", "fixture-router-v1").AssertJSONPath("roundId", round.ID)
+	reviewers["editorial"].Get(drill + "/ledger").AssertForbidden()
 	reviewers["editorial"].Get(drill).AssertForbidden()
-
+	checkRehearsalLedger(t, admin, client.NewBrowser(), drill)
 }

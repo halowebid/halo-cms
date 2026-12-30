@@ -55,3 +55,15 @@ func ShowRehearsal(r *web.Request) *web.Response {
 	}
 	return web.JSON(row)
 }
+
+func ShowLedger(r *web.Request) *web.Response {
+	row, err := wp.LoadRehearsal(r, r.PathValue("site"), r.PathValue("round"))
+	if err != nil {
+		return failure(err)
+	}
+	ledger, err := row.Ledger(r)
+	if err != nil {
+		return failure(err)
+	}
+	return web.JSON(ledger)
+}
