@@ -5,6 +5,7 @@ import (
 	"github.com/halowebid/halo-cms/handlers/acfimports"
 	"github.com/halowebid/halo-cms/handlers/activations"
 	"github.com/halowebid/halo-cms/handlers/analytics"
+	"github.com/halowebid/halo-cms/handlers/authoring"
 	"github.com/halowebid/halo-cms/handlers/dashboard"
 	"github.com/halowebid/halo-cms/handlers/editorial"
 	"github.com/halowebid/halo-cms/handlers/entries"
@@ -66,7 +67,21 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Post("/dashboard/content/{type}/{document}/review", editorial.UpdateReview).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/assignee", editorial.AssignReviewer).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/comments", editorial.StoreComment).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/content/{type}/{document}/anchored-comments", authoring.StoreAnchoredComment).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Patch("/dashboard/content/{type}/{document}/comments/{comment}", editorial.ResolveComment).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Get("/dashboard/content/{type}/{document}/suggestions", authoring.IndexSuggestions).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/content/{type}/{document}/suggestions", authoring.StoreSuggestion).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Patch("/dashboard/content/{type}/{document}/suggestions/{suggestion}", authoring.ResolveSuggestion).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/content/{type}/{document}/collab/join", authoring.JoinCollab).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Get("/dashboard/content/{type}/{document}/collab/presence", authoring.Presence).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/content/{type}/{document}/collab/heartbeat", authoring.Heartbeat).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/content/{type}/{document}/collab/revoke", authoring.RevokeCollab).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/content/{type}/{document}/collab/merge", authoring.MergeCollab).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Get("/dashboard/synced-blocks", authoring.IndexSyncedBlocks).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/synced-blocks", authoring.StoreSyncedBlock).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Patch("/dashboard/synced-blocks/{block}", authoring.UpdateSyncedBlock).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/synced-blocks/{block}/publish", authoring.PublishSyncedBlock).Middleware(web.MiddlewareFunc(accounts.RequirePublishContent))
+	route.Post("/dashboard/synced-blocks/{block}/detach", authoring.DetachSyncedBlock).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Get("/dashboard/content/{type}/{document}/revisions/compare", editorial.CompareRevisions).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Get("/dashboard/releases", releases.Index).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/releases", releases.Store).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))

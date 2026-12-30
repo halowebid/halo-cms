@@ -38,6 +38,10 @@ type commentRow struct {
 	ID         string    `db:"id"`
 	DocumentID string    `db:"document_id"`
 	Locale     string    `db:"locale"`
+	FieldID    string    `db:"field_id"`
+	AnchorID   string    `db:"anchor_id"`
+	QuoteText  *string   `db:"quote_text"`
+	Placed     bool      `db:"placed"`
 	Author     string    `db:"author"`
 	Body       string    `db:"body"`
 	Resolved   bool      `db:"resolved"`
@@ -402,7 +406,7 @@ func AssignReviewer(ctx context.Context, scope models.AccessScope, typeID, docum
 
 func ListComments(ctx context.Context, documentID, locale string) ([]models.EditorialComment, error) {
 	rows, err := db.Table("editorial_comments").
-		Select("id", "document_id", "locale", "author", "body", "resolved", "created_at").
+		Select("id", "document_id", "locale", "field_id", "anchor_id", "quote_text", "placed", "author", "body", "resolved", "created_at").
 		WhereEq("document_id", documentID).
 		WhereEq("locale", locale).
 		OrderBy("created_at").OrderBy("id").
@@ -412,10 +416,18 @@ func ListComments(ctx context.Context, documentID, locale string) ([]models.Edit
 	}
 	out := make([]models.EditorialComment, 0, len(rows))
 	for _, r := range rows {
+		q := ""
+		if r.QuoteText != nil {
+			q = *r.QuoteText
+		}
 		out = append(out, models.EditorialComment{
 			ID:         r.ID,
 			DocumentID: r.DocumentID,
 			Locale:     r.Locale,
+			FieldID:    r.FieldID,
+			AnchorID:   r.AnchorID,
+			QuoteText:  q,
+			Placed:     r.Placed,
 			Author:     r.Author,
 			Body:       r.Body,
 			Resolved:   r.Resolved,
@@ -454,6 +466,7 @@ func AddComment(ctx context.Context, documentID, locale, author, body string) (m
 		ID:         id,
 		DocumentID: documentID,
 		Locale:     locale,
+		Placed:     true,
 		Author:     author,
 		Body:       body,
 		Resolved:   false,

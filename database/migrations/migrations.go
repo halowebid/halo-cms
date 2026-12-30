@@ -70,4 +70,8 @@ var All = []db.Migration{
 	{Name: "2026_12_31_000000_add_webhook_scope_and_headers", Run: addWebhookScopeAndHeaders},
 	{Name: "2026_12_31_000001_create_plugin_packages", Run: createPluginPackages},
 	{Name: "2026_12_31_000002_create_email_templates", Run: createEmailTemplates},
+	{Name: "2026_12_31_000003_create_synced_blocks", Run: createSyncedBlocks},
+	{Name: "2026_12_31_000004_create_editorial_suggestions", Run: createEditorialSuggestions},
+	{Name: "2026_12_31_000005_add_comment_anchors", Run: addCommentAnchors},
+	{Name: "2026_12_31_000006_create_collab_sessions", Run: createCollabSessions},
 }

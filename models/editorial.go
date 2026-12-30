@@ -38,6 +38,10 @@ type EditorialComment struct {
 	ID         string `json:"id"`
 	DocumentID string `json:"documentId"`
 	Locale     string `json:"locale"`
+	FieldID    string `json:"fieldId,omitempty"`
+	AnchorID   string `json:"anchorId,omitempty"`
+	QuoteText  string `json:"quoteText,omitempty"`
+	Placed     bool   `json:"placed"`
 	Author     string `json:"author"`
 	Body       string `json:"body"`
 	Resolved   bool   `json:"resolved"`
