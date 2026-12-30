@@ -118,14 +118,14 @@ func freshSetupDatabase(t *testing.T, token string) *laraveltest.Client {
 	return openSetupDatabase(t, token, filepath.Join(t.TempDir(), "cms.sqlite"))
 }
 
-func openSetupDatabase(t *testing.T, token, path string) *laraveltest.Client {
+func openSetupDatabase(t *testing.T, token, path string, options ...laraveltest.Option) *laraveltest.Client {
 	t.Helper()
-	return laraveltest.New(t, bootstrap.Options(), laraveltest.Env(map[string]string{
+	return laraveltest.New(t, bootstrap.Options(), append(options, laraveltest.Env(map[string]string{
 		"APP_ENV": "testing", "APP_URL": setupOrigin, "APP_DEBUG": "false",
 		"DATABASE_URL": "sqlite:" + path,
 		"SETUP_TOKEN":  token, "SESSION_DRIVER": "database", "CACHE_STORE": "database",
 		"OTEL_SDK_DISABLED": "true",
-	}))
+	}))...)
 }
 
 func assertSetupTable(t *testing.T, client *laraveltest.Client, want bool) {
