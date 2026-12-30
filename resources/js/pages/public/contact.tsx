@@ -85,8 +85,10 @@ export function ContactForm({ revision }: { revision: ContactRevision }) {
       setStatus(
         "This form or message changed. Copy your message and reload before sending again.",
       )
+    } else if (result === 413) {
+      setStatus("Select a PNG image no larger than 128 KiB.")
     } else if (result === 422) {
-      setStatus("Check the required fields and try again.")
+      setStatus("Check the required fields and any attached image.")
     } else {
       setStatus("Receipt not confirmed. Retry without changing your message.")
     }
@@ -147,6 +149,20 @@ export function ContactForm({ revision }: { revision: ContactRevision }) {
             />
           </>
         )}
+        {revision.attachments === "png" && (
+          <>
+            <Label htmlFor="attachment">
+              Private PNG (optional, up to 128 KiB and 2048 × 2048 pixels)
+            </Label>
+            <Input
+              id="attachment"
+              type="file"
+              name="attachment"
+              accept="image/png"
+              disabled={sending}
+            />
+          </>
+        )}
         <Button type="submit" disabled={sending}>
           Send message
         </Button>
@@ -158,6 +174,25 @@ export function ContactForm({ revision }: { revision: ContactRevision }) {
 
 async function sendInquiry(values: FormData, version: number, key: string) {
   try {
+    const file = values.get("attachment")
+    let attachment: string | undefined
+
+    if (file instanceof File && file.name) {
+      if (
+        file.size === 0 ||
+        file.size > 128 * 1024 ||
+        file.type !== "image/png"
+      )
+        return 413
+
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      let binary = ""
+
+      for (const byte of bytes) binary += String.fromCharCode(byte)
+
+      attachment = btoa(binary)
+    }
+
     const response = await fetch("/forms/contact/inquiries", {
       method: "POST",
       redirect: "error",
@@ -168,6 +203,7 @@ async function sendInquiry(values: FormData, version: number, key: string) {
       },
       body: JSON.stringify({
         version,
+        attachment,
         key,
         email: values.get("email") ?? undefined,
         message: values.get("message"),

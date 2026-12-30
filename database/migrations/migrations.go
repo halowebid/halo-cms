@@ -47,4 +47,6 @@ var All = []db.Migration{
 	{Name: "2026_12_19_000000_create_contact_inquiry_exports", Run: createContactInquiryExports},
 	{Name: "2026_12_20_000000_add_contact_notification_status", Run: addContactNotificationStatus},
 	{Name: "2026_12_21_000000_add_contact_field_rules", Run: addContactFieldRules},
+	{Name: "2026_12_22_000000_add_contact_attachment_policy", Run: addContactAttachmentPolicy},
+	{Name: "2026_12_22_000001_add_private_contact_attachments", Run: addPrivateContactAttachments},
 }

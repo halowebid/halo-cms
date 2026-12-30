@@ -468,6 +468,7 @@ export interface EditorialComment {
 }
 
 export interface ContactRevision {
+  attachments: "" | "off" | "png"
   emailOptional: boolean
   messageOptional: boolean
   emailWhenMessage: string

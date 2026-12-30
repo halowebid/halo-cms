@@ -117,6 +117,7 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Get("/contact", forms.Contact).Middleware(middleware.ThrottlePerMinute(60).WithBucket("contact-page"))
 	route.Get("/dashboard/forms/contact", forms.Inbox).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/forms/contact/revisions", forms.Publish).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Get("/dashboard/forms/contact/inquiries/{inquiry}/attachment", forms.Download).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/forms/contact/inquiries/{inquiry}/status", forms.UpdateStatus).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/forms/contact/inquiries/{inquiry}/expiry", forms.Expire).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/forms/contact/inquiries/{inquiry}/export.json", forms.Export).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))

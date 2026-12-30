@@ -1,6 +1,7 @@
 package forms
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -21,6 +22,7 @@ type labels forms.Publication
 
 func (f *labels) Rules() validation.Rules {
 	return validation.For(f,
+		rule.Field(&f.Attachments, rule.In("png", "off")),
 		rule.Field(&f.WordPressPreview, rule.Max(8192)),
 		rule.Field(&f.EmailLabel, rule.Required, rule.Max(100)),
 		rule.Field(&f.MessageLabel, rule.Required, rule.Max(100)),
@@ -60,6 +62,7 @@ type inquiry forms.Inquiry
 
 func (f *inquiry) Rules() validation.Rules {
 	return validation.For(f,
+		rule.Field(&f.Attachment, rule.Max(174764)),
 		rule.Field(&f.Version, rule.Required, rule.Min(1)),
 		rule.Field(&f.Key, rule.Required, rule.Regex(`^[a-f0-9]{32}$`)),
 		rule.Field(&f.Email, rule.When(f.Email != "", rule.Email), rule.Max(254)),
@@ -76,7 +79,7 @@ func submit(r *web.Request) *web.Response {
 	}
 	for key := range fields {
 		switch key {
-		case "version", "key", "email", "message":
+		case "version", "key", "email", "message", "attachment":
 		default:
 			return web.Abort(http.StatusUnprocessableEntity)
 		}
@@ -196,4 +199,15 @@ func Export(r *web.Request) *web.Response {
 		return failure(err)
 	}
 	return web.JSON(row).WithHeader("Content-Disposition", `attachment; filename="contact-inquiry.json"`)
+}
+
+func Download(r *web.Request) *web.Response {
+	data, err := forms.Attachment(r, r.PathValue("inquiry"))
+	if db.IsNotFound(err) {
+		return web.Abort(http.StatusNotFound)
+	}
+	if err != nil {
+		return failure(err)
+	}
+	return web.Attachment("inquiry.png", bytes.NewReader(data)).WithHeader("Content-Type", "image/png").WithHeader("X-Content-Type-Options", "nosniff")
 }

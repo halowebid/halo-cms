@@ -11,6 +11,7 @@ import {
 } from "@/components/installation-layout"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Heading } from "@/components/ui/heading"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -27,6 +28,7 @@ interface ReceivedInquiry extends Pick<
   id: string
   email: string
   message: string
+  hasAttachment: boolean
   status: keyof typeof statuses
   canExpire: boolean
 }
@@ -82,6 +84,15 @@ export function ContactInbox({
                   {revision.emailWhenMessage}”.
                 </Text>
               )}
+              <Label htmlFor="attachments">
+                <Checkbox
+                  id="attachments"
+                  name="attachments"
+                  value="png"
+                  defaultChecked={revision.attachments === "png"}
+                />{" "}
+                Allow one private PNG image per inquiry (128 KiB maximum)
+              </Label>
               <Label htmlFor="wordpressPreview">
                 Reviewed WordPress form preview (optional)
               </Label>
@@ -130,6 +141,19 @@ export function ContactInbox({
                 <Text>
                   {item.messageLabel}: {item.message}
                 </Text>
+                {item.hasAttachment && (
+                  <Button
+                    variant="outline"
+                    render={
+                      <a
+                        href={`/dashboard/forms/contact/inquiries/${item.id}/attachment`}
+                        download
+                      >
+                        Download private PNG
+                      </a>
+                    }
+                  />
+                )}
                 <InquiryActions item={item} />
               </Stack>
             </Box>
