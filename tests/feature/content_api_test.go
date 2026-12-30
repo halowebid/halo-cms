@@ -62,7 +62,7 @@ func TestContentRESTAPITokensAndSignedWebhooks(t *testing.T) {
 	})
 
 	// Unauthenticated REST API calls return 401 JSON.
-	client.Get("/api/v1/types").AssertStatus(http.StatusUnauthorized)
+	client.Get("/api/v1/types").AssertStatus(http.StatusUnauthorized).AssertHeader("Cache-Control", "no-store")
 
 	// Issue a read-only token scoped only to content:read.
 	tok, rawToken, err := integrations.CreateToken(client.Context(), "CI Reader", []string{"content:read"}, admin.ID)
@@ -73,7 +73,7 @@ func TestContentRESTAPITokensAndSignedWebhooks(t *testing.T) {
 
 	// Content tokens cannot read menus; the removed taxonomy endpoint returns 404.
 	bearer.Get("/api/v1/types").AssertOK().AssertSee(`"articles"`)
-	bearer.Get("/api/v1/menus").AssertStatus(http.StatusForbidden)
+	bearer.Get("/api/v1/menus").AssertStatus(http.StatusForbidden).AssertHeader("Cache-Control", "no-store")
 	bearer.Get("/api/v1/taxonomies").AssertStatus(http.StatusNotFound)
 
 	menuToken, rawMenuToken, err := integrations.CreateToken(client.Context(), "Menu Reader", []string{"menus:read", "taxonomies:read"}, admin.ID)
@@ -95,7 +95,7 @@ func TestContentRESTAPITokensAndSignedWebhooks(t *testing.T) {
 		"schemaRevision": {pt.CandidateID}, "expectedDraft": {draftID},
 	}).AssertRedirect("/dashboard/content/" + pt.ID + "/" + docID + "/edit")
 
-	bearer.Get("/api/v1/content/articles").AssertOK().AssertSee(`"API Hello"`)
+	bearer.Get("/api/v1/content/articles").AssertOK().AssertHeader("Cache-Control", "no-store").AssertSee(`"API Hello"`)
 	bearer.Get("/api/v1/content/articles/api-hello").AssertOK().AssertSee(`"API Hello"`).AssertDontSee(`"termIds"`)
 	client.Get("/content/articles/api-hello").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Equals("document.title", "API Hello").Missing("terms").Etc()
@@ -146,7 +146,7 @@ func TestContentRESTAPITokensAndSignedWebhooks(t *testing.T) {
 	}
 
 	// Render admin integrations page cleanly.
-	auth.Get("/dashboard/integrations").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+	auth.Get("/dashboard/integrations").AssertOK().AssertHeader("Cache-Control", "no-store").AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("webhooks.0.name", func(v string) bool { return v == "Build Hook" }).Etc()
 	})
 }
