@@ -43,11 +43,6 @@ type docStatusRow struct {
 	Status string `db:"status"`
 }
 
-type pubVariantRow struct {
-	DocumentID  string `db:"document_id"`
-	PublishedID string `db:"published_id"`
-}
-
 func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, error) {
 	plan, err := loadPlan(ctx, siteID)
 	if errors.Is(err, models.ErrInvalid) {
@@ -72,17 +67,12 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 	for _, d := range docs {
 		existingDocs[d.ID] = d
 	}
-	variants, err := db.Table("document_variants").Select("document_id", "published_id").Get[pubVariantRow](ctx)
-	if err != nil {
-		return ReconciliationReport{}, err
-	}
 	publishedDocs := map[string]bool{}
-	for _, v := range variants {
-		if v.PublishedID != "" {
-			publishedDocs[v.DocumentID] = true
+	for _, record := range records {
+		if record.PublishedID != "" {
+			publishedDocs[record.DocumentID] = true
 		}
 	}
-
 	existingCount := 0
 	publishedCount := 0
 	orphanedCount := 0
@@ -108,7 +98,7 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 			active[redirect.SourcePath] = redirect.TargetURL
 		}
 	}
-	expected := plan.legacyRedirects()
+	expected, pendingPublication := plan.cutoverRequirements()
 	legacyMatched := 0
 	for _, redirect := range expected {
 		if active[redirect.SourcePath] == redirect.TargetURL {
@@ -122,6 +112,12 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 		coverage = noMatchingRecords
 	}
 	checks := []CutoverCheck{
+		{
+			Key:    "publication",
+			Label:  "Public source revisions are live in each mapped locale",
+			Passed: pendingPublication == 0,
+			Detail: fmt.Sprintf("%d public source records need publication.", pendingPublication),
+		},
 		{
 			Key:    "legacy_redirects",
 			Label:  "Legacy URLs have the expected permanent redirects",
@@ -246,8 +242,7 @@ func SyncSnapshot(ctx context.Context, siteID string, rawSource []byte) (Migrati
 	return inv, nil
 }
 
-func (plan migrationPlan) legacyRedirects() []siteactions.CreateRedirectInput {
-	var redirects []siteactions.CreateRedirectInput
+func (plan migrationPlan) cutoverRequirements() (redirects []siteactions.CreateRedirectInput, pendingPublication int) {
 	for _, rule := range plan.mapping.Types {
 		target := plan.targets[rule.TargetTypeID]
 		if target.Key == "" || (len(rule.IncludeStatuses) > 0 && !slices.Contains(rule.IncludeStatuses, "publish")) {
@@ -256,6 +251,11 @@ func (plan migrationPlan) legacyRedirects() []siteactions.CreateRedirectInput {
 		for _, post := range plan.snapshot.Posts {
 			if post.Type != rule.SourcePostType || post.Status != "publish" {
 				continue
+			}
+			locale := migrationLocale(target, post)
+			record := plan.existing[recordKey(post.Type, post.ID, locale)]
+			if record.PublishedID == "" || record.PublishedID != record.LastDraftID {
+				pendingPublication++
 			}
 			source := legacyPathFor(plan.snapshot.PermalinkStructure, post)
 			destination := "/content/" + target.Key + "/" + strings.Trim(post.Slug, "/")
@@ -268,7 +268,7 @@ func (plan migrationPlan) legacyRedirects() []siteactions.CreateRedirectInput {
 			})
 		}
 	}
-	return redirects
+	return redirects, pendingPublication
 }
 
 func GenerateLegacyRedirects(ctx context.Context, siteID string) (int, error) {
@@ -285,7 +285,8 @@ func GenerateLegacyRedirects(ctx context.Context, siteID string) (int, error) {
 		existing[redirect.SourcePath] = true
 	}
 	created := 0
-	for _, redirect := range plan.legacyRedirects() {
+	expected, _ := plan.cutoverRequirements()
+	for _, redirect := range expected {
 		if existing[redirect.SourcePath] {
 			continue
 		}

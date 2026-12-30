@@ -99,6 +99,28 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).
 		AssertSee(`"key":"legacy_redirects"`).AssertSee(`"legacyRedirectsCreated":0`)
 	auth.Post(path+"/redirects", url.Values{}).AssertRedirect(path)
+	publishImports := func(count int) {
+		t.Helper()
+		workspace := "/dashboard/content/" + pt.ID
+		var drafts []models.Entry
+		auth.Get(workspace).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Where("entries", func(entries []models.Entry) bool {
+				drafts = entries
+				return len(entries) == count
+			}).Etc()
+		})
+		for _, draft := range drafts {
+			if draft.PublishedID == draft.DraftID {
+				continue
+			}
+			auth.Post(workspace+"/"+draft.ID+"/publish", url.Values{
+				"schemaRevision": {pt.CandidateID}, "expectedDraft": {draft.DraftID},
+			}).AssertValid().AssertRedirect(workspace + "/" + draft.ID + "/edit")
+		}
+	}
+	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).
+		AssertSee(`"key":"publication"`).AssertSee(`"publishedDocumentCount":0`)
+	publishImports(2)
 	rec1, err := wpactions.ReconcileSite(client.Context(), siteID)
 	if err != nil {
 		t.Fatalf("reconcile v1: %v", err)
@@ -149,6 +171,11 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	// Generate legacy WordPress 301 redirects.
 	auth.Post("/dashboard/migrations/wordpress/"+siteID+"/redirects", url.Values{}).
 		AssertRedirect("/dashboard/migrations/wordpress/" + siteID)
+
+	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).
+		AssertSee("2 public source records need publication")
+	publishImports(3)
+	client.Get("/content/post/first-post").AssertOK().AssertProp("document.title", "First Post v2 Updated")
 
 	redirects, err := siteactions.ListRedirects(client.Context())
 	if err != nil || len(redirects) != 3 {
@@ -203,5 +230,4 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	auth.Delete("/dashboard/redirects/" + rule.ID).AssertValid()
 	auth.Post("/dashboard/redirects", url.Values{"sourcePath": {rule.SourcePath}, "targetUrl": {"/unrelated"}, "statusCode": {"301"}}).AssertValid()
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).AssertSee(`"legacyRedirectsCreated":2`)
-
 }

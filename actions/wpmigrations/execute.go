@@ -63,6 +63,7 @@ type migratedRecordRow struct {
 	LastHash       string `db:"last_hash"`
 	LastDraftID    string `db:"last_draft_id"`
 	CurrentDraftID string `db:"-"`
+	PublishedID    string `db:"-"`
 }
 
 func (r siteRow) toModel() models.WPMigrationSite {
@@ -255,24 +256,26 @@ func loadExistingRecords(ctx context.Context, siteID string) (map[string]migrate
 		return nil, err
 	}
 	type draftRow struct {
-		RecordID string `db:"id"`
-		DraftID  string `db:"draft_id"`
+		RecordID    string `db:"id"`
+		DraftID     string `db:"draft_id"`
+		PublishedID string `db:"published_id"`
 	}
 	drafts, err := db.Table("wp_migration_records").
 		Join("document_variants", "document_variants.document_id", "=", "wp_migration_records.document_id").
 		WhereColumn("document_variants.locale", "=", "wp_migration_records.locale").
 		WhereEq("wp_migration_records.site_id", siteID).
-		Select("wp_migration_records.id", "document_variants.draft_id").Get[draftRow](ctx)
+		Select("wp_migration_records.id", "document_variants.draft_id", "document_variants.published_id").Get[draftRow](ctx)
 	if err != nil {
 		return nil, err
 	}
-	byID := make(map[string]string, len(drafts))
+	byID := make(map[string]draftRow, len(drafts))
 	for _, draft := range drafts {
-		byID[draft.RecordID] = draft.DraftID
+		byID[draft.RecordID] = draft
 	}
 	out := make(map[string]migratedRecordRow, len(rows))
 	for _, r := range rows {
-		r.CurrentDraftID = byID[r.ID]
+		r.CurrentDraftID = byID[r.ID].DraftID
+		r.PublishedID = byID[r.ID].PublishedID
 		out[recordKey(r.SourceType, r.SourceID, r.Locale)] = r
 	}
 	return out, nil
