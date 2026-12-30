@@ -498,15 +498,26 @@ func ListPublishedPaths(ctx context.Context) ([]string, error) {
 		if pt.ActiveID == "" {
 			continue
 		}
-		_, items, err := entries.ListPublishedByType(ctx, pt.Key, "")
+		pt, err = posttypes.Get(ctx, pt.ID, true)
 		if err != nil {
-			continue
+			return nil, err
 		}
-		if len(items) > 0 {
-			paths = append(paths, "/content/"+pt.Key)
+		locales := pt.Locales
+		if len(locales) == 0 {
+			locales = []string{""}
 		}
-		for _, item := range items {
-			paths = append(paths, "/content/"+pt.Key+"/"+item.Slug)
+		for _, locale := range locales {
+			slugs, err := entries.PublishedSlugs(ctx, pt, locale)
+			if err != nil {
+				return nil, err
+			}
+			collection := "/content/" + url.PathEscape(pt.Key)
+			if len(slugs) > 0 {
+				paths = append(paths, LocalizedPath(collection, locale, pt.DefaultLocale))
+			}
+			for _, slug := range slugs {
+				paths = append(paths, LocalizedPath(collection+"/"+url.PathEscape(slug), locale, pt.DefaultLocale))
+			}
 		}
 	}
 	return paths, nil

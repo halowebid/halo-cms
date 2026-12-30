@@ -16,6 +16,7 @@ export function PublicCollectionPage({
   headerMenu,
   footerMenu,
   canonicalUrl,
+  alternates,
   locale,
 }: {
   postType: PostType
@@ -23,6 +24,7 @@ export function PublicCollectionPage({
   headerMenu?: SiteMenu | null
   footerMenu?: SiteMenu | null
   canonicalUrl?: string
+  alternates?: { locale: string; url: string }[]
   locale?: string
 }) {
   const localeQuery = locale ? `?locale=${encodeURIComponent(locale)}` : ""
@@ -32,6 +34,7 @@ export function PublicCollectionPage({
       title={postType.plural}
       description={`Published ${postType.plural.toLowerCase()}.`}
       canonicalUrl={canonicalUrl}
+      alternates={alternates}
       headerMenu={headerMenu}
       footerMenu={footerMenu}
     >

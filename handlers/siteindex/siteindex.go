@@ -11,16 +11,18 @@ import (
 
 func Robots(r *web.Request) *web.Response {
 	base := strings.TrimRight(config.From(r).App.URL, "/")
-	return web.Text("User-agent: *\nDisallow: /api/\nDisallow: /dashboard/\nSitemap: " + base + "/sitemap.xml\n")
+	return web.Text("User-agent: *\nDisallow: /api/\nDisallow: /auth/\nDisallow: /dashboard\nSitemap: " + base + "/sitemap.xml\n")
 }
 
 func Sitemap(r *web.Request) *web.Response {
 	base := strings.TrimRight(config.From(r).App.URL, "/")
 	urls := []string{base + "/"}
-	if published, err := siteactions.ListPublishedPaths(r); err == nil {
-		for _, path := range published {
-			urls = append(urls, base+path)
-		}
+	published, err := siteactions.ListPublishedPaths(r)
+	if err != nil {
+		return web.Abort(500)
+	}
+	for _, path := range published {
+		urls = append(urls, base+path)
 	}
 	var builder strings.Builder
 	builder.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n")

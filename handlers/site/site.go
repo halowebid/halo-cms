@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/halowebid/halo-cms/actions/entries"
@@ -155,12 +156,17 @@ func PublicCollection(r *web.Request) *web.Response {
 	headerMenu, _ := siteactions.PublishedMenu(r, "header", query.Locale)
 	footerMenu, _ := siteactions.PublishedMenu(r, "footer", query.Locale)
 	base := strings.TrimRight(config.From(r).App.URL, "/")
+	alternates, err := siteactions.PublishedAlternates(r, pt, "", base)
+	if err != nil {
+		return failure(err)
+	}
 	return inertia.Render("public/collection", inertia.Props{
 		"postType":     pt,
 		"items":        items,
 		"headerMenu":   headerMenu,
 		"footerMenu":   footerMenu,
-		"canonicalUrl": base + "/content/" + pt.Key,
+		"canonicalUrl": base + siteactions.LocalizedPath("/content/"+url.PathEscape(pt.Key), query.Locale, pt.DefaultLocale),
+		"alternates":   alternates,
 		"locale":       query.Locale,
 	})
 }
@@ -182,11 +188,20 @@ func PublicEntry(r *web.Request) *web.Response {
 	headerMenu, _ := siteactions.PublishedMenu(r, "header", query.Locale)
 	footerMenu, _ := siteactions.PublishedMenu(r, "footer", query.Locale)
 	base := strings.TrimRight(config.From(r).App.URL, "/")
+	pt, _, err := entries.ListPublishedByType(r, typeKey, doc.Locale)
+	if err != nil {
+		return failure(err)
+	}
+	alternates, err := siteactions.PublishedAlternates(r, pt, doc.DocumentID, base)
+	if err != nil {
+		return failure(err)
+	}
 	return inertia.Render("public/entry", inertia.Props{
 		"document":     doc,
 		"headerMenu":   headerMenu,
 		"footerMenu":   footerMenu,
-		"canonicalUrl": base + "/content/" + doc.TypeKey + "/" + doc.Slug,
+		"canonicalUrl": base + siteactions.LocalizedPath("/content/"+url.PathEscape(doc.TypeKey)+"/"+url.PathEscape(doc.Slug), doc.Locale, pt.DefaultLocale),
+		"alternates":   alternates,
 	})
 }
 

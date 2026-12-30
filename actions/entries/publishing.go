@@ -602,19 +602,38 @@ func ListPublishedByType(ctx context.Context, typeKey, requestedLocale string) (
 	if err != nil {
 		return models.PostType{}, nil, err
 	}
+	items, err := publishedSummaries(ctx, pt, requestedLocale, 100)
+	return pt, items, err
+}
+
+func PublishedSlugs(ctx context.Context, pt models.PostType, locale string) ([]string, error) {
+	items, err := publishedSummaries(ctx, pt, locale, 0)
+	if err != nil {
+		return nil, err
+	}
+	slugs := make([]string, len(items))
+	for i, item := range items {
+		slugs[i] = item.Slug
+	}
+	return slugs, nil
+}
+
+func publishedSummaries(ctx context.Context, pt models.PostType, requestedLocale string, limit int) ([]PublishedSummary, error) {
 	locale, isDefault, err := resolveLocale(pt, requestedLocale)
 	if err != nil {
-		return models.PostType{}, nil, err
+		return nil, err
 	}
 	defLocale := defaultLocaleFor(pt)
-	docs, err := db.Table("documents").
+	query := db.Table("documents").
 		WhereEq("type_id", pt.ID).
 		WhereEq("status", "draft").
-		OrderByDesc("updated_at").OrderBy("id").
-		Limit(100).
-		Get[document](ctx)
+		OrderByDesc("updated_at").OrderBy("id")
+	if limit > 0 {
+		query = query.Limit(limit)
+	}
+	docs, err := query.Get[document](ctx)
 	if err != nil {
-		return models.PostType{}, nil, err
+		return nil, err
 	}
 	items := []PublishedSummary{}
 	for _, doc := range docs {
@@ -649,7 +668,7 @@ func ListPublishedByType(ctx context.Context, typeKey, requestedLocale string) (
 			Description: descriptionFor(pt.Fields, vals),
 		})
 	}
-	return pt, items, nil
+	return items, nil
 }
 
 func GetPublishedBySlug(ctx context.Context, typeKey, slugOrID, requestedLocale string) (RenderedDocument, error) {

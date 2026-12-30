@@ -38,6 +38,7 @@ export function PublicSiteLayout({
   title,
   description,
   canonicalUrl,
+  alternates,
   headerMenu,
   footerMenu,
   children,
@@ -45,6 +46,7 @@ export function PublicSiteLayout({
   title: string
   description?: string
   canonicalUrl?: string
+  alternates?: { locale: string; url: string }[]
   headerMenu?: SiteMenu | null
   footerMenu?: SiteMenu | null
   children: ReactNode
@@ -61,6 +63,14 @@ export function PublicSiteLayout({
       <Head title={fullTitle}>
         {description && <meta name="description" content={description} />}
         {canonicalUrl && <link rel="canonical" href={canonicalUrl} />}
+        {alternates?.map((alternate) => (
+          <link
+            key={alternate.locale}
+            rel="alternate"
+            hrefLang={alternate.locale}
+            href={alternate.url}
+          />
+        ))}
         <meta property="og:title" content={fullTitle} />
         {description && (
           <meta property="og:description" content={description} />

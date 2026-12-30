@@ -15,11 +15,13 @@ export function PublicEntryPage({
   headerMenu,
   footerMenu,
   canonicalUrl,
+  alternates,
 }: {
   document: RenderedDocument
   headerMenu?: SiteMenu | null
   footerMenu?: SiteMenu | null
   canonicalUrl?: string
+  alternates?: { locale: string; url: string }[]
 }) {
   const collectionHref = `/content/${document.typeKey}`
 
@@ -28,6 +30,7 @@ export function PublicEntryPage({
       title={document.seoTitle ?? (document.title || "Untitled")}
       description={document.seoDescription ?? document.description}
       canonicalUrl={canonicalUrl}
+      alternates={alternates}
       headerMenu={headerMenu}
       footerMenu={footerMenu}
     >
