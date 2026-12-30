@@ -192,4 +192,21 @@ func TestPublicWebsiteMenusRedirectsAndSitemap(t *testing.T) {
 		"sourcePath": {"/content/articles/hello-public-world"}, "targetUrl": {"/2024/01/hello-world"}, "statusCode": {"301"},
 	}).AssertInvalid("targetUrl")
 	client.AssertDatabaseCount("site_redirects", 4)
+
+	document := "/dashboard/content/" + pt.ID + "/" + docID
+	var privateDraft string
+	auth.Get(document + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entry.draftId", func(id string) bool {
+			privateDraft = id
+			return id != "" && id != draftID
+		}).Etc()
+	})
+	auth.Post(document+"/unpublish", url.Values{
+		"schemaRevision": {pt.CandidateID}, "expectedDraft": {privateDraft}, "mode": {"keep_draft"},
+	}).AssertValid().AssertRedirect(document + "/edit")
+	client.Get("/content/articles/hello-public-world").AssertStatus(http.StatusNotFound).AssertDontSee("Secret Draft Title")
+	client.Get("/content/articles").AssertOK().AssertPropMissing("items.0")
+	client.Get("/sitemap.xml").AssertOK().AssertDontSee("hello-public-world")
+	auth.Get(document+"/edit").AssertOK().AssertProp("entry.draftId", privateDraft).
+		AssertProp("entry.values."+ids["title"], "Secret Draft Title")
 }
