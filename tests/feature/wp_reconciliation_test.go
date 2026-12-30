@@ -205,6 +205,11 @@ func TestWordPressReconciliationIncrementalSyncAndCutoverRedirects(t *testing.T)
 	auth.Patch("/dashboard/redirects/"+rule.ID, url.Values{"enabled": {"true"}}).AssertValid()
 	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":true`)
 
+	draftSource := strings.Replace(v2, `"status": "publish"`, `"status": "draft"`, 1)
+	auth.Post(path+"/sync", url.Values{"sourceText": {draftSource}}).AssertValid().AssertRedirect(path)
+	auth.Get(path + "/reconciliation.json").AssertOK().AssertSee(`"readyForCutover":false`).AssertSee(`1 published destination records lack a public source`)
+	client.Get("/content/post/first-post").AssertOK()
+
 	// An incomplete export must not remove a previously imported document.
 	partial := strings.Replace(v2, `"id": 103`, `"id": 104`, 1)
 	partial = strings.Replace(partial, `"type": "post", "status": "publish", "slug": "third-post"`, `"type": "attachment", "status": "inherit", "slug": "third-post"`, 1)

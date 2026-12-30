@@ -98,7 +98,7 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 			active[redirect.SourcePath] = redirect.TargetURL
 		}
 	}
-	expected, pendingPublication := plan.cutoverRequirements()
+	expected, pendingPublication, unexpectedPublic := plan.cutoverRequirements()
 	legacyMatched := 0
 	for _, redirect := range expected {
 		if active[redirect.SourcePath] == redirect.TargetURL {
@@ -112,6 +112,7 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 		coverage = noMatchingRecords
 	}
 	checks := []CutoverCheck{
+		{Key: "visibility", Label: "Only public source records are published", Passed: unexpectedPublic == 0, Detail: fmt.Sprintf("%d published destination records lack a public source. Review withdrawals before cutover.", unexpectedPublic)},
 		{
 			Key:    "publication",
 			Label:  "Public source revisions are live in each mapped locale",
@@ -242,7 +243,8 @@ func SyncSnapshot(ctx context.Context, siteID string, rawSource []byte) (Migrati
 	return inv, nil
 }
 
-func (plan migrationPlan) cutoverRequirements() (redirects []siteactions.CreateRedirectInput, pendingPublication int) {
+func (plan migrationPlan) cutoverRequirements() (redirects []siteactions.CreateRedirectInput, pendingPublication, unexpectedPublic int) {
+	public := make(map[string]bool)
 	for _, rule := range plan.mapping.Types {
 		target := plan.targets[rule.TargetTypeID]
 		if target.Key == "" || (len(rule.IncludeStatuses) > 0 && !slices.Contains(rule.IncludeStatuses, "publish")) {
@@ -254,7 +256,9 @@ func (plan migrationPlan) cutoverRequirements() (redirects []siteactions.CreateR
 				continue
 			}
 			locale := migrationLocale(target, post)
-			record := plan.existing[recordKey(post.Type, post.ID, locale)]
+			key := recordKey(post.Type, post.ID, locale)
+			public[key] = true
+			record := plan.existing[key]
 			if record.PublishedID == "" || record.PublishedID != record.LastDraftID {
 				pendingPublication++
 			}
@@ -269,7 +273,12 @@ func (plan migrationPlan) cutoverRequirements() (redirects []siteactions.CreateR
 			})
 		}
 	}
-	return redirects, pendingPublication
+	for key, record := range plan.existing {
+		if record.PublishedID != "" && !public[key] {
+			unexpectedPublic++
+		}
+	}
+	return redirects, pendingPublication, unexpectedPublic
 }
 
 func GenerateLegacyRedirects(ctx context.Context, siteID string) (int, error) {
@@ -286,7 +295,7 @@ func GenerateLegacyRedirects(ctx context.Context, siteID string) (int, error) {
 		existing[redirect.SourcePath] = true
 	}
 	created := 0
-	expected, _ := plan.cutoverRequirements()
+	expected, _, _ := plan.cutoverRequirements()
 	for _, redirect := range expected {
 		if existing[redirect.SourcePath] {
 			continue
