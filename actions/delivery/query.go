@@ -987,6 +987,14 @@ func evalRelationFilter(ctx context.Context, caller Caller, f models.Field, raw 
 		}
 	}
 	for _, id := range ids {
+		liveTarget, existsErr := db.Table("documents").
+			WhereEq("id", id).
+			WhereEq("type_id", targetPT.ID).
+			WhereEq("status", "draft").
+			Exists(ctx)
+		if existsErr != nil || !liveTarget {
+			continue
+		}
 		vals, _, ok, err := loadVariantValues(ctx, targetPT, id, targetLocale, targetIsDefault, wantDraft)
 		if err != nil || !ok {
 			continue
