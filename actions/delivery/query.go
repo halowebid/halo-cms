@@ -237,12 +237,24 @@ func loadVariantValues(ctx context.Context, pt models.PostType, docID, locale st
 			if sharedRevID != "" {
 				sharedRev, sErr := db.Table("content_revisions").Select("id", "payload").WhereEq("id", sharedRevID).First[revRow](ctx)
 				if sErr == nil {
-					sharedVals := map[string]any{}
-					if json.Unmarshal([]byte(sharedRev.Payload), &sharedVals) == nil {
-						for _, f := range pt.Fields {
-							if !f.Localized {
-								if sv, ok := sharedVals[f.ID]; ok {
-									vals[f.ID] = sv
+					sharedRaw := map[string]json.RawMessage{}
+					if json.Unmarshal([]byte(sharedRev.Payload), &sharedRaw) == nil {
+						var fallbackRaw map[string]json.RawMessage
+						if wantDraft && v.SharedPublishedID != "" && v.SharedPublishedID != sharedRevID {
+							if fbRev, fbErr := db.Table("content_revisions").Select("id", "payload").WhereEq("id", v.SharedPublishedID).First[revRow](ctx); fbErr == nil {
+								_ = json.Unmarshal([]byte(fbRev.Payload), &fallbackRaw)
+							}
+						}
+						syncedRaw, syncErr := entries.ResolveSharedValuesForLocale(ctx, pt, locale, defV.ID, sharedRaw, fallbackRaw, !wantDraft)
+						if syncErr == nil {
+							for _, f := range pt.Fields {
+								if !f.Localized {
+									if rawVal, ok := syncedRaw[f.ID]; ok {
+										var decoded any
+										if json.Unmarshal(rawVal, &decoded) == nil {
+											vals[f.ID] = decoded
+										}
+									}
 								}
 							}
 						}

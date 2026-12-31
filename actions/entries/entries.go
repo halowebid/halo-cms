@@ -247,14 +247,21 @@ func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessSc
 			Values:           filterReadableValues(pt, scope, defValues),
 		}, nil
 	}
-	merged := mergeSharedAndLocalized(pt.Fields, defValues, nil)
 	locVariant, err := findVariant(ctx, row.ID, locale)
 	if err == nil {
 		locValues, loadErr := loadValues(ctx, locVariant)
 		if loadErr != nil {
 			return models.Entry{}, loadErr
 		}
-		merged = mergeSharedAndLocalized(pt.Fields, defValues, locValues)
+		var fallbackShared map[string]json.RawMessage
+		if locVariant.SharedPublishedID != "" {
+			fallbackShared, _ = loadRevisionValues(ctx, defVariant.ID, locVariant.SharedPublishedID)
+		}
+		syncedShared, syncErr := ResolveSharedValuesForLocale(ctx, pt, locale, defVariant.ID, defValues, fallbackShared, false)
+		if syncErr != nil {
+			return models.Entry{}, syncErr
+		}
+		merged := mergeSharedAndLocalized(pt.Fields, syncedShared, locValues)
 		return models.Entry{
 			ID:               row.ID,
 			Title:            row.Title,
@@ -270,6 +277,11 @@ func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessSc
 	if err != models.ErrNotFound {
 		return models.Entry{}, err
 	}
+	syncedShared, syncErr := ResolveSharedValuesForLocale(ctx, pt, locale, defVariant.ID, defValues, nil, false)
+	if syncErr != nil {
+		return models.Entry{}, syncErr
+	}
+	merged := mergeSharedAndLocalized(pt.Fields, syncedShared, nil)
 	return models.Entry{
 		ID:               row.ID,
 		Title:            row.Title,
