@@ -17,17 +17,18 @@ import (
 )
 
 type input struct {
-	StarterKey    string `json:"starterKey"`
-	ACFGroupKey   string `json:"acfGroupKey"`
-	Label         string `json:"label"`
-	Plural        string `json:"plural"`
-	Key           string `json:"key"`
-	Kind          string `json:"kind"`
-	LocalesJSON   string `json:"localesJson"`
-	DefaultLocale string `json:"defaultLocale"`
-	FieldsJSON    string `json:"fieldsJson"`
-	CandidateID   string `json:"candidateId"`
-	ActiveID      string `json:"activeId"`
+	StarterKey     string `json:"starterKey"`
+	ACFGroupKey    string `json:"acfGroupKey"`
+	Label          string `json:"label"`
+	Plural         string `json:"plural"`
+	Key            string `json:"key"`
+	Kind           string `json:"kind"`
+	DraftsDisabled bool   `json:"draftsDisabled"`
+	LocalesJSON    string `json:"localesJson"`
+	DefaultLocale  string `json:"defaultLocale"`
+	FieldsJSON     string `json:"fieldsJson"`
+	CandidateID    string `json:"candidateId"`
+	ActiveID       string `json:"activeId"`
 }
 
 func (f *input) Rules() validation.Rules {
@@ -152,7 +153,7 @@ func save(r *web.Request, id string) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if !rules.ContentFields(r, "starterKey", "acfGroupKey", "label", "plural", "key", "kind", "localesJson", "defaultLocale", "fieldsJson", "candidateId", "activeId") {
+	if !rules.ContentFields(r, "starterKey", "acfGroupKey", "label", "plural", "key", "kind", "draftsDisabled", "localesJson", "defaultLocale", "fieldsJson", "candidateId", "activeId") {
 		return web.Invalid("form", "Submit only the listed fields, once each.")
 	}
 	var locales []string
@@ -167,7 +168,7 @@ func save(r *web.Request, id string) *web.Response {
 	}
 	postType := models.PostType{
 		ACFGroupKey: form.ACFGroupKey, Label: form.Label, Plural: form.Plural, Key: form.Key, Kind: form.Kind,
-		Locales: locales, DefaultLocale: form.DefaultLocale,
+		DraftsDisabled: form.DraftsDisabled, Locales: locales, DefaultLocale: form.DefaultLocale,
 		Fields: fields, CandidateID: form.CandidateID, ActiveID: form.ActiveID,
 	}
 	id, err = posttypes.Save(r, accounts.Actor(r), id, postType, form.StarterKey)

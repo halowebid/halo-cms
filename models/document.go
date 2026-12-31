@@ -10,6 +10,8 @@ type Entry struct {
 	AvailableLocales []string                   `json:"availableLocales,omitempty"`
 	DraftID          string                     `json:"draftId"`
 	PublishedID      string                     `json:"publishedId,omitempty"`
+	PublishedAt      string                     `json:"publishedAt,omitempty"`
+	FirstPublishedAt string                     `json:"firstPublishedAt,omitempty"`
 	PublicationState string                     `json:"publicationState,omitempty"`
 	Values           map[string]json.RawMessage `json:"values"`
 }

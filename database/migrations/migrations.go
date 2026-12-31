@@ -85,4 +85,5 @@ var All = []db.Migration{
 	{Name: "2026_12_31_000015_create_staff_tokens", Run: createStaffTokens},
 	{Name: "2026_12_31_000016_add_token_owner_subject", Run: addTokenOwnerSubject},
 	{Name: "2026_12_31_000017_add_role_locale_and_condition_grants", Run: addRoleLocaleAndConditionGrants},
+	{Name: "2026_12_31_000018_add_variant_publication_timestamps", Run: addVariantPublicationTimestamps},
 }

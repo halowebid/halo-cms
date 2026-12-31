@@ -222,23 +222,29 @@ func PublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID st
 			}
 		}
 	}
+	now := date.Now(ctx).UTC()
+	pubUpdate := db.Values{
+		"published_id":        v.DraftID,
+		"shared_published_id": sharedPublishedID,
+		"published_at":        now,
+		"version":             v.Version + 1,
+	}
+	if v.FirstPublishedAt == nil {
+		pubUpdate["first_published_at"] = now
+	}
 	count, err := db.Table("document_variants").
 		WhereEq("id", v.ID).
 		WhereEq("draft_id", v.DraftID).
 		WhereEq("published_id", v.PublishedID).
 		WhereEq("version", v.Version).
-		Update(ctx, db.Values{
-			"published_id":        v.DraftID,
-			"shared_published_id": sharedPublishedID,
-			"version":             v.Version + 1,
-		})
+		Update(ctx, pubUpdate)
 	if err != nil {
 		return err
 	}
 	if count != 1 {
 		return conflict("The draft has changed.")
 	}
-	_, err = db.Table("documents").WhereEq("id", docID).Update(ctx, db.Values{"updated_at": date.Now(ctx).UTC()})
+	_, err = db.Table("documents").WhereEq("id", docID).Update(ctx, db.Values{"updated_at": now})
 	return err
 }
 
@@ -426,6 +432,7 @@ func UnpublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID,
 			"draft_id":            nextDraftID,
 			"published_id":        "",
 			"shared_published_id": "",
+			"published_at":        nil,
 			"version":             v.Version + 1,
 		})
 	if err != nil {

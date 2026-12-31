@@ -9,6 +9,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/models"
@@ -34,12 +35,21 @@ type document struct {
 }
 
 type variant struct {
-	ID                string `db:"id"`
-	Locale            string `db:"locale"`
-	DraftID           string `db:"draft_id"`
-	PublishedID       string `db:"published_id"`
-	SharedPublishedID string `db:"shared_published_id"`
-	Version           int    `db:"version"`
+	ID                string     `db:"id"`
+	Locale            string     `db:"locale"`
+	DraftID           string     `db:"draft_id"`
+	PublishedID       string     `db:"published_id"`
+	SharedPublishedID string     `db:"shared_published_id"`
+	PublishedAt       *time.Time `db:"published_at"`
+	FirstPublishedAt  *time.Time `db:"first_published_at"`
+	Version           int        `db:"version"`
+}
+
+func formatOptionalTime(ts *time.Time) string {
+	if ts == nil {
+		return ""
+	}
+	return ts.UTC().Format(time.RFC3339Nano)
 }
 
 func publicationState(draftID, publishedID string) string {
@@ -135,6 +145,8 @@ func List(ctx context.Context, scope models.AccessScope, typeID, search, status 
 			Locale:           defLocale,
 			DraftID:          v.DraftID,
 			PublishedID:      v.PublishedID,
+			PublishedAt:      formatOptionalTime(v.PublishedAt),
+			FirstPublishedAt: formatOptionalTime(v.FirstPublishedAt),
 			PublicationState: publicationState(v.DraftID, v.PublishedID),
 			Values:           map[string]json.RawMessage{},
 		})
@@ -243,6 +255,8 @@ func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessSc
 			AvailableLocales: available,
 			DraftID:          defVariant.DraftID,
 			PublishedID:      defVariant.PublishedID,
+			PublishedAt:      formatOptionalTime(defVariant.PublishedAt),
+			FirstPublishedAt: formatOptionalTime(defVariant.FirstPublishedAt),
 			PublicationState: publicationState(defVariant.DraftID, defVariant.PublishedID),
 			Values:           filterReadableValues(pt, scope, defValues),
 		}, nil
@@ -270,6 +284,8 @@ func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessSc
 			AvailableLocales: available,
 			DraftID:          locVariant.DraftID,
 			PublishedID:      locVariant.PublishedID,
+			PublishedAt:      formatOptionalTime(locVariant.PublishedAt),
+			FirstPublishedAt: formatOptionalTime(locVariant.FirstPublishedAt),
 			PublicationState: publicationState(locVariant.DraftID, locVariant.PublishedID),
 			Values:           filterReadableValues(pt, scope, merged),
 		}, nil
@@ -577,7 +593,10 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 				return invalid("Entry status has changed.")
 			}
 			if operation == "trash" {
-				if _, err := db.Table("document_variants").WhereEq("document_id", id).Update(ctx, db.Values{"published_id": ""}); err != nil {
+				if _, err := db.Table("document_variants").WhereEq("document_id", id).Update(ctx, db.Values{
+					"published_id": "",
+					"published_at": nil,
+				}); err != nil {
 					return err
 				}
 				if _, err := db.Table("field_unique_claims").WhereEq("document_id", id).Delete(ctx); err != nil {
@@ -643,7 +662,21 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			if err := writeRevisionReferences(ctx, revisionID, row.ID, refs, mediaRefs); err != nil {
 				return err
 			}
-			count, err := db.Table("document_variants").WhereEq("id", v.ID).WhereEq("draft_id", v.DraftID).WhereEq("version", v.Version).Update(ctx, db.Values{"draft_id": revisionID, "version": v.Version + 1})
+			variantUpdate := db.Values{"draft_id": revisionID, "version": v.Version + 1}
+			if pt.DraftsDisabled {
+				// On draft-disabled types, every save is immediately live/current (D08).
+				variantUpdate["published_id"] = revisionID
+				variantUpdate["published_at"] = now
+				if v.FirstPublishedAt == nil {
+					variantUpdate["first_published_at"] = now
+				}
+				if !isDefault {
+					if defV, defErr := findVariant(ctx, row.ID, defLocale); defErr == nil && defV.DraftID != "" {
+						variantUpdate["shared_published_id"] = defV.DraftID
+					}
+				}
+			}
+			count, err := db.Table("document_variants").WhereEq("id", v.ID).WhereEq("draft_id", v.DraftID).WhereEq("version", v.Version).Update(ctx, variantUpdate)
 			if err != nil {
 				return err
 			}
