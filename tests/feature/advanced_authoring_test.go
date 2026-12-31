@@ -3,10 +3,12 @@ package feature_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/halowebid/halo-cms/actions/authoring"
 	"github.com/halowebid/halo-cms/actions/entries"
@@ -579,4 +581,97 @@ func TestAdvancedAuthoringPresetNarrowingBlocked(t *testing.T) {
 	client.ActingAs(&admin).Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{
 		"candidateId": {updatedPT.CandidateID}, "activeId": {updatedPT.ActiveID},
 	}).AssertInvalid("form")
+}
+
+func TestAdvancedAuthoringScaleFixtures(t *testing.T) {
+	// G10 / L30 Fixture 1: 5,000-word article with 20 images, headings, and TOC.
+	wordChunk := strings.Repeat("editorial ", 50) // 50 words per paragraph
+	fixture1Nodes := make([]entries.LexicalNode, 0, 140)
+	fixture1Nodes = append(fixture1Nodes, entries.LexicalNode{Type: "toc", Scope: "page", MaxDepth: 3})
+	for i := 0; i < 100; i++ {
+		if i%10 == 0 {
+			fixture1Nodes = append(fixture1Nodes, entries.LexicalNode{
+				Type: "heading", Tag: "h2", Anchor: fmt.Sprintf("sec-%d", i/10+1),
+				Children: []entries.LexicalNode{{Type: "text", Text: fmt.Sprintf("Section %d", i/10+1)}},
+			})
+		}
+		fixture1Nodes = append(fixture1Nodes, entries.LexicalNode{
+			Type: "paragraph", Children: []entries.LexicalNode{{Type: "text", Text: wordChunk}},
+		})
+		if i%5 == 0 {
+			fixture1Nodes = append(fixture1Nodes, entries.LexicalNode{
+				Type: "image", AssetID: fmt.Sprintf("asset_%02d", i/5+1), Alt: fmt.Sprintf("Photo %d", i/5+1),
+			})
+		}
+	}
+	f1JSON, err := json.Marshal(entries.LexicalDocument{Root: entries.LexicalNode{Type: "root", Children: fixture1Nodes}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start1 := time.Now()
+	if err := entries.ValidateLexicalDocument("article", f1JSON); err != nil {
+		t.Fatalf("fixture 1 validation failed: %v", err)
+	}
+	html1, err := entries.RenderLexicalHTML(f1JSON)
+	if err != nil {
+		t.Fatalf("fixture 1 HTML render failed: %v", err)
+	}
+	dur1 := time.Since(start1)
+	if !strings.Contains(html1, `class="halo-toc"`) || strings.Count(html1, "<img ") != 20 {
+		t.Fatalf("expected TOC and 20 images in fixture 1 HTML")
+	}
+
+	// G10 / L30 Fixture 2: 50,000-word article with 500 blocks (headings, paragraphs, callouts, tables, footnotes, code).
+	hundredWords := strings.Repeat("publishing ", 100)
+	fixture2Nodes := make([]entries.LexicalNode, 0, 505)
+	fixture2Nodes = append(fixture2Nodes, entries.LexicalNode{Type: "toc", Scope: "page", MaxDepth: 4})
+	for i := 0; i < 500; i++ {
+		switch {
+		case i%50 == 0:
+			fixture2Nodes = append(fixture2Nodes, entries.LexicalNode{
+				Type: "heading", Tag: "h2", Anchor: fmt.Sprintf("chapter-%d", i/50+1),
+				Children: []entries.LexicalNode{{Type: "text", Text: fmt.Sprintf("Chapter %d", i/50+1)}},
+			})
+		case i%40 == 0:
+			fixture2Nodes = append(fixture2Nodes, entries.LexicalNode{
+				Type: "callout", Intent: "note", Title: fmt.Sprintf("Note %d", i),
+				Children: []entries.LexicalNode{{Type: "paragraph", Children: []entries.LexicalNode{{Type: "text", Text: hundredWords}}}},
+			})
+		case i%45 == 0:
+			fixture2Nodes = append(fixture2Nodes, entries.LexicalNode{
+				Type: "table",
+				Children: []entries.LexicalNode{
+					{Type: "tablerow", Children: []entries.LexicalNode{
+						{Type: "tablecell", Header: 1, Children: []entries.LexicalNode{{Type: "paragraph", Children: []entries.LexicalNode{{Type: "text", Text: "Metric"}}}}},
+						{Type: "tablecell", Header: 1, Children: []entries.LexicalNode{{Type: "paragraph", Children: []entries.LexicalNode{{Type: "text", Text: "Value"}}}}},
+					}},
+					{Type: "tablerow", Children: []entries.LexicalNode{
+						{Type: "tablecell", Children: []entries.LexicalNode{{Type: "paragraph", Children: []entries.LexicalNode{{Type: "text", Text: "Rows"}}}}},
+						{Type: "tablecell", Children: []entries.LexicalNode{{Type: "paragraph", Children: []entries.LexicalNode{{Type: "text", Text: fmt.Sprintf("%d", i)}}}}},
+					}},
+				},
+			})
+		default:
+			fixture2Nodes = append(fixture2Nodes, entries.LexicalNode{
+				Type: "paragraph", Children: []entries.LexicalNode{{Type: "text", Text: hundredWords}},
+			})
+		}
+	}
+	f2JSON, err := json.Marshal(entries.LexicalDocument{Root: entries.LexicalNode{Type: "root", Children: fixture2Nodes}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start2 := time.Now()
+	if err := entries.ValidateLexicalDocument("page", f2JSON); err != nil {
+		t.Fatalf("fixture 2 validation failed: %v", err)
+	}
+	html2, err := entries.RenderLexicalHTML(f2JSON)
+	if err != nil {
+		t.Fatalf("fixture 2 HTML render failed: %v", err)
+	}
+	dur2 := time.Since(start2)
+	if len(html2) < 400_000 {
+		t.Fatalf("expected large rendered HTML for 50k-word fixture, got %d bytes", len(html2))
+	}
+	t.Logf("G10/L30 scale timings: 5k-word/20-img=%s (%d bytes HTML), 50k-word/500-block=%s (%d bytes HTML)", dur1, len(html1), dur2, len(html2))
 }

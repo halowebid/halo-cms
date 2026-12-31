@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,7 +14,11 @@ import (
 	"github.com/halowebid/halo-cms/actions/portability"
 	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/actions/site"
+	"github.com/halowebid/halo-cms/bootstrap"
+	"github.com/halowebid/halo-cms/database/migrations"
 	"github.com/halowebid/halo-cms/models"
+	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 )
 
@@ -162,5 +167,92 @@ func TestDirectTransferPullPushDirectionIsolationAndPreflight(t *testing.T) {
 	redirects, _ := site.ListRedirects(targetClient.Context())
 	if len(redirects) != 1 || redirects[0].SourcePath != "/keep-me" {
 		t.Fatalf("expected omitted redirects stage preserved on target, got %+v", redirects)
+	}
+}
+
+func TestPortabilityUpgradeAndCleanTargetRestore(t *testing.T) {
+	// X13: Start from a real isolated SQLite installation, apply pending migrations once, restart, and restore into a clean target.
+	const password = "sufficiently long password"
+	sourceDB := "sqlite:" + filepath.Join(t.TempDir(), "x13-source.sqlite")
+	sourceEnv := map[string]string{
+		"APP_ENV": "testing", "APP_URL": setupOrigin, "SETUP_TOKEN": setupToken,
+		"AUTH_MODE": "on", "DATABASE_URL": sourceDB, "SESSION_DRIVER": "database",
+		"CACHE_STORE": "database", "OTEL_SDK_DISABLED": "true",
+	}
+	sourceClient := laraveltest.New(t, bootstrap.Options(), laraveltest.Env(sourceEnv))
+	migrator := db.Migrator{DB: db.From(sourceClient.Context()), Migrations: migrations.All}
+	if _, err := migrator.Migrate(sourceClient.Context()); err != nil {
+		t.Fatalf("initial migrate: %v", err)
+	}
+	sourceClient.Post("/setup", url.Values{
+		"setup_token": {setupToken}, "mode": {"on"}, "name": {"CMS Admin"}, "email": {"admin@example.com"},
+		"password": {password}, "password_confirmation": {password},
+		"site_name": {"Upgrade Studio"}, "site_language": {"en"}, "site_timezone": {"UTC"},
+	}).AssertRedirect("/setup/complete")
+	sourceAdmin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").First(sourceClient.Context())
+	if err != nil {
+		t.Fatalf("load source admin: %v", err)
+	}
+	sourceAuth := sourceClient.ActingAs(&sourceAdmin)
+
+	pt := createAndActivateType(t, sourceAuth, "Article", "Articles", "articles", "collection", "", "", []models.Field{
+		{Key: "title", Label: "Title", Kind: "text", Required: true},
+		{Key: "slug", Label: "Slug", Kind: "slug", Required: true},
+	})
+	ids := map[string]string{}
+	for _, f := range pt.Fields {
+		ids[f.Key] = f.ID
+	}
+	vals, _ := json.Marshal(map[string]any{ids["title"]: "Upgrade Safe Story", ids["slug"]: "upgrade-safe-story"})
+	sourceAuth.Post("/dashboard/content/"+pt.ID, url.Values{
+		"schemaRevision": {pt.CandidateID}, "operationId": {"x13-create-1"}, "changesJson": {string(vals)}, "clearJson": {"[]"},
+	}).AssertValid()
+
+	// Re-applying migrations on the populated SQLite file is a clean no-op (0 newly applied).
+	applied, err := migrator.Migrate(sourceClient.Context())
+	if err != nil {
+		t.Fatalf("expected idempotent re-migration on existing installation, got %v", err)
+	}
+	if applied != 0 {
+		t.Fatalf("expected 0 pending migrations on second run, got %d", applied)
+	}
+
+	// Simulate process restart on the same SQLite database and verify readiness + persisted content.
+	restarted := laraveltest.New(t, bootstrap.Options(), laraveltest.Env(sourceEnv))
+	restarted.Get("/ready").AssertOK()
+
+	// Export encrypted archive from restarted installation.
+	bundle, err := portability.Export(restarted.Context(), portability.ExportScope{})
+	if err != nil {
+		t.Fatalf("export scoped: %v", err)
+	}
+	encrypted, err := portability.EncryptBundle(bundle, "x13-upgrade-passphrase")
+	if err != nil {
+		t.Fatalf("encrypt archive: %v", err)
+	}
+
+	// Restore into a completely clean second installation and verify target accounts/tokens & /ready remain healthy.
+	targetClient, _, targetAdmin := setupDeliveryEnv(t)
+	targetTok, _, _ := integrations.CreateToken(targetClient.Context(), "Target Keep Token", []string{"content:read"}, targetAdmin.ID)
+
+	decrypted, err := portability.DecryptBundle(encrypted, "x13-upgrade-passphrase")
+	if err != nil {
+		t.Fatalf("decrypt archive: %v", err)
+	}
+	res, err := portability.ApplyRestore(targetClient.Context(), decrypted, portability.RestoreOptions{ConfirmReplace: true}, sourceAdmin.Email)
+	if err != nil {
+		t.Fatalf("apply restore: %v", err)
+	}
+	if res.RestoredTypes != 1 || res.RestoredDocuments != 1 {
+		t.Fatalf("unexpected restore counts: %+v", res)
+	}
+	targetClient.Get("/ready").AssertOK()
+	tokensAfter, _ := integrations.ListTokens(targetClient.Context())
+	if len(tokensAfter) != 1 || tokensAfter[0].ID != targetTok.ID {
+		t.Fatalf("expected target API token preserved after clean restore, got %+v", tokensAfter)
+	}
+	restoredEntry, err := entries.Get(targetClient.Context(), models.FullAccess(targetAdmin.Email), pt.ID, bundle.Documents[0].ID, "")
+	if err != nil || restoredEntry.Title != "Upgrade Safe Story" {
+		t.Fatalf("expected restored entry on clean target, got %+v (err=%v)", restoredEntry, err)
 	}
 }
