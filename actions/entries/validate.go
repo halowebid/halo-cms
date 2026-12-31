@@ -338,7 +338,7 @@ func validateRepeaterValue(field models.Field, raw json.RawMessage, path string,
 	seenIDs := map[string]bool{}
 	for i := range rows {
 		row := &rows[i]
-		if row.ID == "" || len(row.ID) > 64 || seenIDs[row.ID] {
+		if row.ID == "" || strings.TrimSpace(row.ID) != row.ID || len(row.ID) > 64 || seenIDs[row.ID] {
 			fieldErrs.Add(path, "Each repeater row must have a unique ID.")
 			return nil, nil
 		}
@@ -382,7 +382,7 @@ func validateFlexibleValue(field models.Field, raw json.RawMessage, path string,
 	seenIDs := map[string]bool{}
 	for i := range blocks {
 		block := &blocks[i]
-		if block.ID == "" || len(block.ID) > 64 || seenIDs[block.ID] {
+		if block.ID == "" || strings.TrimSpace(block.ID) != block.ID || len(block.ID) > 64 || seenIDs[block.ID] {
 			fieldErrs.Add(path, "Each layout block must have a unique ID.")
 			return nil, nil
 		}
