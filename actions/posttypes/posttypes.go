@@ -1075,6 +1075,15 @@ func Activate(ctx context.Context, actor, id, candidateID, activeID string, link
 		if err := checkActiveDefinition(ctx, activeID, candidate); err != nil {
 			return err
 		}
+		if activeID != "" {
+			activeDef, _, err := loadRevision(ctx, id, activeID)
+			if err != nil {
+				return err
+			}
+			if err := checkRichTextPresetNarrowing(ctx, id, activeDef, candidate); err != nil {
+				return err
+			}
+		}
 		targets := map[string]bool{}
 		var collect func([]models.Field)
 		collect = func(fields []models.Field) {

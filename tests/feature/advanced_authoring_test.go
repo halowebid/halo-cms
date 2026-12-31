@@ -513,3 +513,70 @@ func TestAdvancedAuthoringCommentsSuggestionsAndCollaboration(t *testing.T) {
 		t.Fatalf("expected revoked session to disappear from active presence, got %s", presenceAfter.Body)
 	}
 }
+
+func TestAdvancedAuthoringPresetNarrowingBlocked(t *testing.T) {
+	const password = "sufficiently long password"
+	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}), laraveltest.FakeDisk())
+	client.Post("/setup", url.Values{
+		"setup_token": {setupToken}, "mode": {"on"}, "name": {"CMS Admin"}, "email": {"admin@example.com"},
+		"password": {password}, "password_confirmation": {password},
+		"site_name": {"Editorial"}, "site_language": {"en"}, "site_timezone": {"UTC"},
+	}).AssertRedirect("/setup/complete")
+	admin, _ := model.Query[models.User]().WhereEq("email", "admin@example.com").First(client.Context())
+
+	fieldsJSON, _ := json.Marshal([]models.Field{
+		{Key: "title", Label: "Title", Kind: "text", Required: true},
+		{Key: "body", Label: "Body", Kind: "richtext", Required: true, Constraints: &models.Constraints{EditorPreset: "article"}},
+	})
+	client.ActingAs(&admin).Post(postTypesPath, url.Values{
+		"label": {"Article"}, "plural": {"Articles"}, "key": {"articles"}, "kind": {"collection"}, "fieldsJson": {string(fieldsJSON)},
+	}).AssertValid()
+
+	var pt models.PostType
+	client.ActingAs(&admin).Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { pt = value; return value.ID != "" }).Etc()
+	})
+	client.ActingAs(&admin).Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{
+		"candidateId": {pt.CandidateID}, "activeId": {""},
+	}).AssertValid()
+
+	ids := map[string]string{}
+	for _, f := range pt.Fields {
+		ids[f.Key] = f.ID
+	}
+
+	// Save a record containing an article-only callout node.
+	articleBody := entries.LexicalDocument{Root: entries.LexicalNode{
+		Type: "root",
+		Children: []entries.LexicalNode{
+			{Type: "callout", Intent: "note", Title: "Gallery note", Children: []entries.LexicalNode{
+				{Type: "paragraph", Children: []entries.LexicalNode{{Type: "text", Text: "Existing rich content"}}},
+			}},
+		},
+	}}
+	changes, _ := json.Marshal(map[string]any{ids["title"]: "Rich Article", ids["body"]: articleBody})
+	client.ActingAs(&admin).Post("/dashboard/content/"+pt.ID, url.Values{
+		"schemaRevision": {pt.CandidateID}, "operationId": {"l01Create000000000001"}, "changesJson": {string(changes)}, "clearJson": {"[]"},
+	}).AssertValid()
+
+	// Narrow candidate preset from article -> compact; save candidate succeeds, activation is BLOCKED with affected record details (L01)!
+	narrowedFields := append([]models.Field(nil), pt.Fields...)
+	for i := range narrowedFields {
+		if narrowedFields[i].Key == "body" {
+			narrowedFields[i].Constraints = &models.Constraints{EditorPreset: "compact"}
+		}
+	}
+	narrowedJSON, _ := json.Marshal(narrowedFields)
+	client.ActingAs(&admin).Patch(postTypesPath+"/"+pt.ID, url.Values{
+		"label": {"Article"}, "plural": {"Articles"}, "key": {"articles"}, "kind": {"collection"},
+		"candidateId": {pt.CandidateID}, "activeId": {pt.CandidateID}, "fieldsJson": {string(narrowedJSON)},
+	}).AssertValid()
+
+	var updatedPT models.PostType
+	client.ActingAs(&admin).Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types.0", func(value models.PostType) bool { updatedPT = value; return value.ID != "" }).Etc()
+	})
+	client.ActingAs(&admin).Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{
+		"candidateId": {updatedPT.CandidateID}, "activeId": {updatedPT.ActiveID},
+	}).AssertInvalid("form")
+}
