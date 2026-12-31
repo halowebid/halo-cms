@@ -6,6 +6,7 @@ import (
 	"html"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -591,6 +592,8 @@ type renderState struct {
 	footnoteByID  map[string]int
 	footnotes     []renderedFootnote
 	resolveSynced func(blockID, pinnedRevision string) (json.RawMessage, error)
+	activeSynced  []string
+	cycleErr      error
 }
 
 func plainTextOf(node LexicalNode) string {
@@ -684,6 +687,9 @@ func RenderLexicalHTMLWithResolver(raw json.RawMessage, resolver func(blockID, p
 	var b strings.Builder
 	for _, child := range doc.Root.Children {
 		renderLexicalNode(&b, child, st)
+		if st.cycleErr != nil {
+			return "", st.cycleErr
+		}
 	}
 	if len(st.footnotes) > 0 {
 		b.WriteString(`<section class="halo-footnotes" aria-label="Footnotes"><ol>`)
@@ -895,15 +901,28 @@ func renderLexicalNode(b *strings.Builder, node LexicalNode, st *renderState) {
 		b.WriteString(`<a href="` + html.EscapeString(fallbackURL) + `" rel="noopener noreferrer">` + html.EscapeString(title) + `</a>`)
 		b.WriteString(`</figure>`)
 	case "syncedblock":
+		if st.cycleErr != nil {
+			return
+		}
 		if st.resolveSynced != nil {
+			if slices.Contains(st.activeSynced, node.BlockID) {
+				cyclePath := append(slices.Clone(st.activeSynced), node.BlockID)
+				st.cycleErr = invalid("Circular synced block reference detected: " + strings.Join(cyclePath, " -> "))
+				return
+			}
 			if resolved, err := st.resolveSynced(node.BlockID, node.PinnedRevision); err == nil && len(resolved) > 0 {
 				var nested LexicalDocument
 				if json.Unmarshal(resolved, &nested) == nil && nested.Root.Type == "root" {
+					st.activeSynced = append(st.activeSynced, node.BlockID)
 					b.WriteString(`<div class="halo-synced-block" data-block-id="` + html.EscapeString(node.BlockID) + `" data-pinned-revision="` + html.EscapeString(node.PinnedRevision) + `">`)
 					for _, child := range nested.Root.Children {
 						renderLexicalNode(b, child, st)
+						if st.cycleErr != nil {
+							break
+						}
 					}
 					b.WriteString(`</div>`)
+					st.activeSynced = st.activeSynced[:len(st.activeSynced)-1]
 					return
 				}
 			}
