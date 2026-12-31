@@ -2,8 +2,11 @@ package entries
 
 import (
 	"encoding/json"
+	"fmt"
 	"html"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -19,12 +22,23 @@ type GutenbergConversionResult struct {
 }
 
 var (
-	wpDelimiter = regexp.MustCompile(`^(/?)wp:([a-z0-9-]+(?:/[a-z0-9-]+)?)(?:\s+(\{[\s\S]*\}))?\s*(/?)$`)
-	htmlTagRe   = regexp.MustCompile(`<(/?)([a-zA-Z0-9]+)([^>]*)>`)
-	attrRe      = regexp.MustCompile(`([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>` + "`" + `]+))`)
+	wpDelimiter        = regexp.MustCompile(`^(/?)wp:([a-z0-9-]+(?:/[a-z0-9-]+)?)(?:\s+(\{[\s\S]*\}))?\s*(/?)$`)
+	htmlTagRe          = regexp.MustCompile(`<(/?)([a-zA-Z0-9]+)([^>]*)>`)
+	attrRe             = regexp.MustCompile(`([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>` + "`" + `]+))`)
+	wpCommentStripRe   = regexp.MustCompile(`<!--\s*/?wp:[^>]*-->`)
+	unsafeElementRe    = regexp.MustCompile(`(?is)<(script|style|iframe|object|embed)\b[^>]*>[\s\S]*?</(?:script|style|iframe|object|embed)\s*>|<(?:script|style|iframe|object|embed)\b[^>]*/?>`)
+	eventHandlerAttrRe = regexp.MustCompile(`(?i)\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>` + "`" + `]+)`)
+	unsafeStyleAttrRe  = regexp.MustCompile(`(?i)\s+style\s*=\s*(?:"[^"]*(?:expression\s*\(|javascript:|url\s*\()[^"]*"|'[^']*(?:expression\s*\(|javascript:|url\s*\()[^']*')`)
+	wpShortcodeRe      = regexp.MustCompile(`\[([a-zA-Z][a-zA-Z0-9_-]{2,})(?:\s+[^\]]+)?\s*/?\]`)
 )
 
 func ConvertGutenbergToLexical(source string, mediaByURL map[string]string) GutenbergConversionResult {
+	return ConvertGutenbergToLexicalWithPatterns(source, mediaByURL, nil)
+}
+
+// ConvertGutenbergToLexicalWithPatterns converts Gutenberg block markup and classic HTML into Lexical JSON,
+// resolving synced reusable block patterns (core/block) while detecting circular references (G12).
+func ConvertGutenbergToLexicalWithPatterns(source string, mediaByURL map[string]string, patterns map[string]string) GutenbergConversionResult {
 	res := GutenbergConversionResult{
 		Document: LexicalDocument{
 			Root: LexicalNode{
@@ -36,7 +50,7 @@ func ConvertGutenbergToLexical(source string, mediaByURL map[string]string) Gute
 		Diagnostics: []GutenbergDiagnostic{},
 	}
 
-	convertBlocks(source, mediaByURL, &res)
+	convertBlocks(source, mediaByURL, patterns, nil, &res)
 
 	if len(res.Document.Root.Children) == 0 {
 		res.Document.Root.Children = append(res.Document.Root.Children, LexicalNode{
@@ -55,7 +69,7 @@ func normalizeWPBlockName(raw string) string {
 	return "core/" + raw
 }
 
-func convertBlocks(source string, mediaByURL map[string]string, res *GutenbergConversionResult) {
+func convertBlocks(source string, mediaByURL map[string]string, patterns map[string]string, patternStack []string, res *GutenbergConversionResult) {
 	var stack []string
 	var leaf, attrs string
 	cursor := 0
@@ -86,7 +100,7 @@ func convertBlocks(source string, mediaByURL map[string]string, res *GutenbergCo
 			if len(stack) > 0 {
 				continue
 			}
-			convertWPBlock(leaf, attrs, source[cursor:start], mediaByURL, res)
+			convertWPBlock(leaf, attrs, source[cursor:start], mediaByURL, patterns, patternStack, res)
 			cursor = pos
 			continue
 		}
@@ -95,7 +109,7 @@ func convertBlocks(source string, mediaByURL map[string]string, res *GutenbergCo
 			cursor = pos
 			leaf, attrs = name, parts[3]
 			if parts[4] != "" {
-				convertWPBlock(name, attrs, "", mediaByURL, res)
+				convertWPBlock(name, attrs, "", mediaByURL, patterns, patternStack, res)
 			}
 		}
 		if parts[4] == "" {
@@ -121,69 +135,159 @@ func truncateSample(s string) string {
 	return trimmed
 }
 
-func convertWPBlock(blockName, attrsJSON, innerHTML string, mediaByURL map[string]string, res *GutenbergConversionResult) {
+func stripUnsafeHTML(raw string, res *GutenbergConversionResult) string {
+	cleaned := raw
+	stripped := false
+	if unsafeElementRe.MatchString(cleaned) {
+		cleaned = unsafeElementRe.ReplaceAllString(cleaned, "")
+		stripped = true
+	}
+	if eventHandlerAttrRe.MatchString(cleaned) {
+		cleaned = eventHandlerAttrRe.ReplaceAllString(cleaned, "")
+		stripped = true
+	}
+	if unsafeStyleAttrRe.MatchString(cleaned) {
+		cleaned = unsafeStyleAttrRe.ReplaceAllString(cleaned, "")
+		stripped = true
+	}
+	if stripped {
+		res.Diagnostics = append(res.Diagnostics, GutenbergDiagnostic{
+			BlockName: "raw-html",
+			Reason:    "Stripped unsafe HTML markup (script, style, event handler, or unsafe style attribute).",
+		})
+	}
+	return cleaned
+}
+
+func detectShortcodes(raw string, res *GutenbergConversionResult) {
+	for _, match := range wpShortcodeRe.FindAllStringSubmatch(raw, -1) {
+		tag := strings.TrimSpace(match[1])
+		if tag == "" {
+			continue
+		}
+		res.Diagnostics = append(res.Diagnostics, GutenbergDiagnostic{
+			BlockName: "shortcode",
+			Reason:    fmt.Sprintf("Unsupported WordPress shortcode [%s] requires replacement or reviewed exclusion.", tag),
+			RawSample: truncateSample(match[0]),
+		})
+	}
+}
+
+func convertWPBlock(blockName, attrsJSON, innerHTML string, mediaByURL map[string]string, patterns map[string]string, patternStack []string, res *GutenbergConversionResult) {
 	attrs := map[string]any{}
 	if attrsJSON != "" {
 		_ = json.Unmarshal([]byte(attrsJSON), &attrs)
 	}
 	switch blockName {
 	case "core/group", "core/columns", "core/column":
-		convertBlocks(innerHTML, mediaByURL, res)
-	case "core/paragraph":
-		body := extractTagInner(innerHTML, "p")
-		if body == "" {
-			body = strings.TrimSpace(innerHTML)
+		convertBlocks(innerHTML, mediaByURL, patterns, patternStack, res)
+	case "core/block":
+		ref := ""
+		switch v := attrs["ref"].(type) {
+		case float64:
+			ref = strconv.Itoa(int(v))
+		case string:
+			ref = strings.TrimSpace(v)
 		}
+		if ref == "" {
+			res.Diagnostics = append(res.Diagnostics, GutenbergDiagnostic{
+				BlockName: "core/block",
+				Reason:    "Synced pattern block is missing a ref identifier.",
+			})
+			return
+		}
+		if slices.Contains(patternStack, ref) {
+			chain := append(append([]string{}, patternStack...), ref)
+			res.Diagnostics = append(res.Diagnostics, GutenbergDiagnostic{
+				BlockName: "core/block",
+				Reason:    fmt.Sprintf("Circular synced pattern reference detected: %s.", strings.Join(chain, " -> ")),
+			})
+			return
+		}
+		patSource, ok := patterns[ref]
+		if !ok {
+			res.Diagnostics = append(res.Diagnostics, GutenbergDiagnostic{
+				BlockName: "core/block",
+				Reason:    fmt.Sprintf("Referenced synced pattern %s is missing and requires manual review.", ref),
+			})
+			return
+		}
+		convertBlocks(patSource, mediaByURL, patterns, append(patternStack, ref), res)
+	case "core/paragraph":
+		safeHTML := stripUnsafeHTML(innerHTML, res)
+		body := extractTagInner(safeHTML, "p")
+		if body == "" {
+			body = strings.TrimSpace(safeHTML)
+		}
+		detectShortcodes(body, res)
 		res.Document.Root.Children = append(res.Document.Root.Children, LexicalNode{
 			Type:     "paragraph",
 			Version:  1,
 			Children: parseInlineHTML(body),
 		})
 	case "core/heading":
+		safeHTML := stripUnsafeHTML(innerHTML, res)
 		tag := "h2"
 		if level, ok := attrs["level"].(float64); ok && level >= 1 && level <= 6 {
 			tag = "h" + string(rune('0'+int(level)))
-		} else if detected := detectHeadingTag(innerHTML); detected != "" {
+		} else if detected := detectHeadingTag(safeHTML); detected != "" {
 			tag = detected
 		}
-		body := extractTagInner(innerHTML, tag)
+		headingAttrs := findFirstTagAttrs(safeHTML, tag)
+		anchor := strings.TrimSpace(headingAttrs["id"])
+		if anchor != "" && !stableIDPattern.MatchString(anchor) {
+			anchor = ""
+		}
+		body := extractTagInner(safeHTML, tag)
 		if body == "" {
-			body = stripBlockWrapper(innerHTML)
+			body = stripBlockWrapper(safeHTML)
 		}
 		res.Document.Root.Children = append(res.Document.Root.Children, LexicalNode{
 			Type:     "heading",
 			Tag:      tag,
+			Anchor:   anchor,
 			Version:  1,
 			Children: parseInlineHTML(body),
 		})
 	case "core/list":
-		listType := "bullet"
-		if ordered, ok := attrs["ordered"].(bool); ok && ordered {
-			listType = "number"
-		} else if strings.Contains(strings.ToLower(innerHTML), "<ol") {
-			listType = "number"
+		safeHTML := stripUnsafeHTML(wpCommentStripRe.ReplaceAllString(innerHTML, ""), res)
+		ordered := false
+		if v, ok := attrs["ordered"].(bool); ok && v {
+			ordered = true
+		} else if strings.Contains(strings.ToLower(safeHTML), "<ol") {
+			ordered = true
 		}
-		items := extractAllTagInners(innerHTML, "li")
-		listChildren := make([]LexicalNode, 0, len(items))
-		for _, item := range items {
-			listChildren = append(listChildren, LexicalNode{
-				Type:     "listitem",
-				Version:  1,
-				Children: parseInlineHTML(item),
-			})
+		startVal := 0
+		if v, ok := attrs["start"].(float64); ok && v >= 1 {
+			startVal = int(v)
 		}
-		res.Document.Root.Children = append(res.Document.Root.Children, LexicalNode{
-			Type:     "list",
-			ListType: listType,
-			Version:  1,
-			Children: listChildren,
-		})
+		if ordered {
+			olAttrs := findFirstTagAttrs(safeHTML, "ol")
+			if startVal == 0 && olAttrs["start"] != "" {
+				if n, err := strconv.Atoi(strings.TrimSpace(olAttrs["start"])); err == nil && n >= 1 {
+					startVal = n
+				}
+			}
+			reversed, _ := attrs["reversed"].(bool)
+			if reversed || strings.Contains(strings.ToLower(safeHTML), " reversed") {
+				res.Diagnostics = append(res.Diagnostics, GutenbergDiagnostic{
+					BlockName: "core/list",
+					Reason:    "Reversed ordered list numbering is unsupported and requires editorial review.",
+				})
+			}
+		}
+		listNode := parseHTMLList(safeHTML, ordered, startVal)
+		if len(listNode.Children) > 0 {
+			res.Document.Root.Children = append(res.Document.Root.Children, listNode)
+		}
 	case "core/quote":
-		inner := extractTagInner(innerHTML, "blockquote")
+		safeHTML := stripUnsafeHTML(innerHTML, res)
+		inner := extractTagInner(safeHTML, "blockquote")
 		if inner == "" {
-			inner = innerHTML
+			inner = safeHTML
 		}
 		paragraphs := extractAllTagInners(inner, "p")
+		cite := strings.TrimSpace(extractTagInner(inner, "cite"))
 		var children []LexicalNode
 		if len(paragraphs) > 0 {
 			for i, p := range paragraphs {
@@ -193,10 +297,48 @@ func convertWPBlock(blockName, attrsJSON, innerHTML string, mediaByURL map[strin
 				children = append(children, parseInlineHTML(p)...)
 			}
 		} else {
-			children = parseInlineHTML(inner)
+			withoutCite := inner
+			if cite != "" {
+				withoutCite = strings.Replace(inner, "<cite>"+cite+"</cite>", "", 1)
+			}
+			children = parseInlineHTML(withoutCite)
+		}
+		if cite != "" {
+			if len(children) > 0 {
+				children = append(children, LexicalNode{Type: "linebreak", Version: 1})
+			}
+			for _, cn := range parseInlineHTML(cite) {
+				if cn.Type == "text" {
+					if bits, ok := cn.Format.(int); ok {
+						cn.Format = bits | 2
+					} else {
+						cn.Format = 2
+					}
+				}
+				children = append(children, cn)
+			}
 		}
 		res.Document.Root.Children = append(res.Document.Root.Children, LexicalNode{
 			Type:     "quote",
+			Version:  1,
+			Children: children,
+		})
+	case "core/verse":
+		safeHTML := stripUnsafeHTML(innerHTML, res)
+		body := extractTagInner(safeHTML, "pre")
+		if body == "" {
+			body = strings.TrimSpace(safeHTML)
+		}
+		lines := strings.Split(body, "\n")
+		var children []LexicalNode
+		for i, line := range lines {
+			if i > 0 {
+				children = append(children, LexicalNode{Type: "linebreak", Version: 1})
+			}
+			children = append(children, parseInlineHTML(line)...)
+		}
+		res.Document.Root.Children = append(res.Document.Root.Children, LexicalNode{
+			Type:     "paragraph",
 			Version:  1,
 			Children: children,
 		})
@@ -212,7 +354,8 @@ func convertWPBlock(blockName, attrsJSON, innerHTML string, mediaByURL map[strin
 			Children: []LexicalNode{{Type: "code-highlight", Version: 1, Text: codeText}},
 		})
 	case "core/table":
-		rows := parseHTMLTableRows(innerHTML)
+		safeHTML := stripUnsafeHTML(innerHTML, res)
+		rows := parseHTMLTableRows(safeHTML)
 		if len(rows) > 0 {
 			res.Document.Root.Children = append(res.Document.Root.Children, LexicalNode{
 				Type:     "table",
@@ -227,6 +370,12 @@ func convertWPBlock(blockName, attrsJSON, innerHTML string, mediaByURL map[strin
 			Type:    "horizontalrule",
 			Version: 1,
 		})
+	case "core/shortcode":
+		res.Diagnostics = append(res.Diagnostics, GutenbergDiagnostic{
+			BlockName: "core/shortcode",
+			Reason:    "WordPress shortcode requires replacement or reviewed exclusion.",
+			RawSample: truncateSample(innerHTML),
+		})
 	default:
 		res.Diagnostics = append(res.Diagnostics, GutenbergDiagnostic{
 			BlockName: blockName,
@@ -236,7 +385,144 @@ func convertWPBlock(blockName, attrsJSON, innerHTML string, mediaByURL map[strin
 	}
 }
 
+func parseHTMLList(raw string, ordered bool, start int) LexicalNode {
+	listType := "bullet"
+	if ordered {
+		listType = "number"
+	}
+	listInner := raw
+	if ordered {
+		if inner := extractTagInner(raw, "ol"); inner != "" {
+			listInner = inner
+		}
+	} else {
+		if inner := extractTagInner(raw, "ul"); inner != "" {
+			listInner = inner
+		}
+	}
+	items := extractTopLevelTagInners(listInner, "li")
+	listChildren := make([]LexicalNode, 0, len(items))
+	for _, item := range items {
+		itemChildren := parseListItemChildren(item)
+		listChildren = append(listChildren, LexicalNode{
+			Type:     "listitem",
+			Version:  1,
+			Children: itemChildren,
+		})
+	}
+	node := LexicalNode{
+		Type:     "list",
+		ListType: listType,
+		Version:  1,
+		Children: listChildren,
+	}
+	if ordered && start > 1 {
+		node.Start = start
+	}
+	return node
+}
+
+func parseListItemChildren(itemHTML string) []LexicalNode {
+	var children []LexicalNode
+	pos := 0
+	for pos < len(itemHTML) {
+		m := htmlTagRe.FindStringSubmatchIndex(itemHTML[pos:])
+		if m == nil {
+			children = append(children, parseInlineHTML(itemHTML[pos:])...)
+			break
+		}
+		closing := itemHTML[pos+m[2]:pos+m[3]] == "/"
+		tag := strings.ToLower(itemHTML[pos+m[4] : pos+m[5]])
+		if !closing && (tag == "ul" || tag == "ol") {
+			if m[0] > 0 {
+				children = append(children, parseInlineHTML(itemHTML[pos:pos+m[0]])...)
+			}
+			innerStart := pos + m[1]
+			closeIdx := findTagClose(itemHTML[innerStart:], tag)
+			if closeIdx < 0 {
+				break
+			}
+			subOrdered := tag == "ol"
+			subStart := 0
+			if subOrdered {
+				if rawStart := parseAttrs(itemHTML[pos+m[6] : pos+m[7]])["start"]; rawStart != "" {
+					if n, err := strconv.Atoi(strings.TrimSpace(rawStart)); err == nil && n >= 1 {
+						subStart = n
+					}
+				}
+			}
+			subList := parseHTMLList(itemHTML[innerStart:innerStart+closeIdx], subOrdered, subStart)
+			if len(subList.Children) > 0 {
+				children = append(children, subList)
+			}
+			pos = innerStart + closeIdx + len(tag) + 3
+			continue
+		}
+		// Advance past this non-list tag while preserving inline parsing on the surrounding segment.
+		nextNested := findNextListTagOffset(itemHTML[pos:])
+		if nextNested < 0 {
+			children = append(children, parseInlineHTML(itemHTML[pos:])...)
+			break
+		}
+		children = append(children, parseInlineHTML(itemHTML[pos:pos+nextNested])...)
+		pos += nextNested
+	}
+	return children
+}
+
+func findNextListTagOffset(s string) int {
+	pos := 0
+	for pos < len(s) {
+		m := htmlTagRe.FindStringSubmatchIndex(s[pos:])
+		if m == nil {
+			return -1
+		}
+		closing := s[pos+m[2]:pos+m[3]] == "/"
+		tag := strings.ToLower(s[pos+m[4] : pos+m[5]])
+		if !closing && (tag == "ul" || tag == "ol") {
+			return pos + m[0]
+		}
+		pos += m[1]
+	}
+	return -1
+}
+
+func extractTopLevelTagInners(raw, tag string) []string {
+	var result []string
+	pos := 0
+	for pos < len(raw) {
+		m := htmlTagRe.FindStringSubmatchIndex(raw[pos:])
+		if m == nil {
+			break
+		}
+		closing := raw[pos+m[2]:pos+m[3]] == "/"
+		name := strings.ToLower(raw[pos+m[4] : pos+m[5]])
+		if !closing && (name == "ul" || name == "ol") && tag == "li" {
+			innerStart := pos + m[1]
+			closeIdx := findTagClose(raw[innerStart:], name)
+			if closeIdx < 0 {
+				break
+			}
+			pos = innerStart + closeIdx + len(name) + 3
+			continue
+		}
+		if closing || name != tag {
+			pos += m[1]
+			continue
+		}
+		innerStart := pos + m[1]
+		closeIdx := findTagClose(raw[innerStart:], tag)
+		if closeIdx < 0 {
+			break
+		}
+		result = append(result, raw[innerStart:innerStart+closeIdx])
+		pos = innerStart + closeIdx + len(tag) + 3
+	}
+	return result
+}
+
 func convertClassicHTML(raw string, mediaByURL map[string]string, res *GutenbergConversionResult) {
+	raw = stripUnsafeHTML(raw, res)
 	cursor := 0
 	for _, tag := range htmlTagRe.FindAllStringSubmatchIndex(raw, -1) {
 		if tag[0] < cursor {
@@ -266,6 +552,9 @@ func convertClassicHTML(raw string, mediaByURL map[string]string, res *Gutenberg
 
 func appendClassicText(raw string, res *GutenbergConversionResult) {
 	trimmed := strings.TrimSpace(raw)
+	if trimmed != "" {
+		detectShortcodes(trimmed, res)
+	}
 	nodes := parseInlineHTML(trimmed)
 	if len(nodes) > 0 {
 		res.Document.Root.Children = append(res.Document.Root.Children, LexicalNode{

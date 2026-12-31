@@ -39,6 +39,7 @@ type LexicalNode struct {
 	Tag            string        `json:"tag,omitempty"`
 	Anchor         string        `json:"anchor,omitempty"`
 	ListType       string        `json:"listType,omitempty"`
+	Start          int           `json:"start,omitempty"`
 	URL            string        `json:"url,omitempty"`
 	Language       string        `json:"language,omitempty"`
 	AssetID        string        `json:"assetId,omitempty"`
@@ -240,6 +241,9 @@ func validateLexicalNode(node LexicalNode, preset string, depth int, count *int,
 	case "list":
 		if node.ListType != "bullet" && node.ListType != "number" && node.ListType != "check" {
 			return "List nodes must use bullet, number, or check listType."
+		}
+		if node.Start < 0 {
+			return "List start number must be non-negative."
 		}
 		if len(node.Children) == 0 {
 			return "List nodes must contain at least one list item."
@@ -731,7 +735,11 @@ func renderLexicalNode(b *strings.Builder, node LexicalNode, st *renderState) {
 		if node.ListType == "number" {
 			tag = "ol"
 		}
-		b.WriteString("<" + tag + ">")
+		if node.ListType == "number" && node.Start > 1 {
+			b.WriteString(`<ol start="` + strconv.Itoa(node.Start) + `">`)
+		} else {
+			b.WriteString("<" + tag + ">")
+		}
 		for _, child := range node.Children {
 			renderLexicalNode(b, child, st)
 		}

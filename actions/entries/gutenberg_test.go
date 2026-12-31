@@ -165,3 +165,120 @@ func TestGutenbergMixedClassicPlacements(t *testing.T) {
 		t.Fatalf("lost mixed content: %+v", nodes)
 	}
 }
+
+func TestGutenbergNestedListsStartNumberingQuoteCiteVerseAndAnchorsG06G07G10(t *testing.T) {
+	source := `
+<!-- wp:heading {"level":2} -->
+<h2 id="overview-section">Overview Section</h2>
+<!-- /wp:heading -->
+
+<!-- wp:list {"ordered":true,"start":4} -->
+<ol start="4">
+  <li>Fourth item<ul><li>Nested bullet A</li><li>Nested bullet B</li></ul></li>
+  <li>Fifth item</li>
+</ol>
+<!-- /wp:list -->
+
+<!-- wp:quote -->
+<blockquote class="wp-block-quote"><p>First quote paragraph.</p><p>Second quote paragraph.</p><cite>Ada Lovelace</cite></blockquote>
+<!-- /wp:quote -->
+
+<!-- wp:verse -->
+<pre class="wp-block-verse">Line one
+Line two with <em>emphasis</em></pre>
+<!-- /wp:verse -->
+
+<!-- wp:code -->
+<pre class="wp-block-code"><code>&lt;script&gt;alert("inert")&lt;/script&gt;</code></pre>
+<!-- /wp:code -->
+`
+	result := ConvertGutenbergToLexical(source, nil)
+	if len(result.Diagnostics) != 0 {
+		t.Fatalf("unexpected diagnostics: %+v", result.Diagnostics)
+	}
+	encoded, err := json.Marshal(result.Document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	field := models.Field{Key: "body", Kind: "richtext", Constraints: &models.Constraints{EditorPreset: "article"}}
+	if _, msg := validateRichTextValue(field, encoded); msg != "" {
+		t.Fatalf("converted Lexical JSON failed article validation: %s", msg)
+	}
+	rendered, err := RenderLexicalHTML(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`<h2 id="overview-section">Overview Section</h2>`,
+		`<ol start="4"><li>Fourth item<ul><li>Nested bullet A</li><li>Nested bullet B</li></ul></li><li>Fifth item</li></ol>`,
+		`<blockquote>First quote paragraph.<br>Second quote paragraph.<br><em>Ada Lovelace</em></blockquote>`,
+		`<p>Line one<br>Line two with <em>emphasis</em></p>`,
+		`<pre><code>&lt;script&gt;alert(&#34;inert&#34;)&lt;/script&gt;</code></pre>`,
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Fatalf("expected rendered HTML to contain %q, got %s", want, rendered)
+		}
+	}
+	if strings.Contains(rendered, "<script>") {
+		t.Fatalf("G07: escaped script in code block must remain inert HTML: %s", rendered)
+	}
+}
+
+func TestGutenbergSyncedPatternCycleShortcodesDynamicBlocksAndXSSStrippingG12G13G14(t *testing.T) {
+	// G12: Synced pattern expansion + circular pattern cycle detection (10 -> 20 -> 10).
+	patterns := map[string]string{
+		"10": `<!-- wp:paragraph --><p>From pattern 10</p><!-- /wp:paragraph --><!-- wp:block {"ref":20} /-->`,
+		"20": `<!-- wp:paragraph --><p>From pattern 20</p><!-- /wp:paragraph --><!-- wp:block {"ref":10} /-->`,
+	}
+	cycleSource := `<!-- wp:block {"ref":10} /-->`
+	cycleRes := ConvertGutenbergToLexicalWithPatterns(cycleSource, nil, patterns)
+	foundCycleDiag := false
+	for _, d := range cycleRes.Diagnostics {
+		if d.BlockName == "core/block" && strings.Contains(d.Reason, "10 -> 20 -> 10") {
+			foundCycleDiag = true
+		}
+	}
+	if !foundCycleDiag {
+		t.Fatalf("G12: expected cycle dependency path diagnostic (10 -> 20 -> 10), got %+v", cycleRes.Diagnostics)
+	}
+
+	// G13: Self-closing dynamic query, form shortcode, and unknown plugin block must produce 3 diagnostics.
+	g13Source := `
+<!-- wp:query {"queryId":1} /-->
+<!-- wp:shortcode -->[contact-form-7 id="99"]<!-- /wp:shortcode -->
+<!-- wp:acme/pricing-widget {"plan":"pro"} /-->
+`
+	g13Res := ConvertGutenbergToLexical(g13Source, nil)
+	if len(g13Res.Diagnostics) != 3 {
+		t.Fatalf("G13: expected 3 diagnostics for query, shortcode, and unknown block, got %d: %+v", len(g13Res.Diagnostics), g13Res.Diagnostics)
+	}
+
+	// G14: Strip script tags, event handlers, and unsafe styles while preserving safe prose.
+	g14Source := `<p onclick="evil()" style="color:expression(alert(1))">Safe prose</p><script>window.pwn=1</script><style>body{display:none}</style><p>Trailing prose</p>[gravityform id="7"]`
+	g14Res := ConvertGutenbergToLexical(g14Source, nil)
+	encoded, _ := json.Marshal(g14Res.Document)
+	rendered, err := RenderLexicalHTML(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"<script", "window.pwn", "onclick", "expression(", "display:none"} {
+		if strings.Contains(rendered, forbidden) {
+			t.Fatalf("G14: unsafe content %q survived sanitization in rendered HTML: %s", forbidden, rendered)
+		}
+	}
+	if !strings.Contains(rendered, "Safe prose") || !strings.Contains(rendered, "Trailing prose") {
+		t.Fatalf("G14: safe prose must be preserved: %s", rendered)
+	}
+	hasRawHTMLDiag, hasShortcodeDiag := false, false
+	for _, d := range g14Res.Diagnostics {
+		if d.BlockName == "raw-html" {
+			hasRawHTMLDiag = true
+		}
+		if d.BlockName == "shortcode" {
+			hasShortcodeDiag = true
+		}
+	}
+	if !hasRawHTMLDiag || !hasShortcodeDiag {
+		t.Fatalf("G14/G13: expected raw-html and inline shortcode diagnostics, got %+v", g14Res.Diagnostics)
+	}
+}
