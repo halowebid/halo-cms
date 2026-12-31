@@ -23,12 +23,14 @@ func translationPosts(snap NormalizedSnapshot, mapping MigrationMapping, target 
 	posts := []NormalizedPost{}
 	index := map[string]int{}
 	issues := map[string][]string{}
+	duplicateIDs := map[string]bool{}
 	for _, post := range snap.Posts {
 		if post.Type != sourceType {
 			continue
 		}
 		if _, exists := index[post.ID]; exists {
-			issues[post.ID] = append(issues[post.ID], "Duplicate source post ID.")
+			duplicateIDs[post.ID] = true
+			issues[post.ID] = []string{"Duplicate source post ID."}
 		}
 		index[post.ID] = len(posts)
 		posts = append(posts, post)
@@ -101,6 +103,9 @@ func translationPosts(snap NormalizedSnapshot, mapping MigrationMapping, target 
 			if !exists {
 				failures = append(failures, "Translation group contains a missing or different-type post "+member.PostID+".")
 				continue
+			}
+			if duplicateIDs[member.PostID] {
+				failures = append(failures, "Translation group contains a duplicate source post ID: "+member.PostID+".")
 			}
 			if len(membership[member.PostID]) != 1 {
 				failures = append(failures, "Translation member belongs to multiple groups: "+member.PostID+".")
