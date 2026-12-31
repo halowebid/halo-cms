@@ -663,6 +663,71 @@ func PermanentDelete(r *web.Request) *web.Response {
 	return web.NoContent().WithHeader("Cache-Control", "no-store")
 }
 
+func DuplicatePlan(r *web.Request) *web.Response {
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	plan, err := entries.InspectDuplication(r, scope, r.PathValue("type"), r.PathValue("document"), r.URL.Query().Get("locale"))
+	if err != nil {
+		return failure(err)
+	}
+	return web.JSON(plan).WithHeader("Cache-Control", "no-store")
+}
+
+type guidedDuplicateForm struct {
+	Locale        string `json:"locale"`
+	Auto          bool   `json:"auto"`
+	OverridesJSON string `json:"overridesJson"`
+	ClearCSV      string `json:"clearCsv"`
+	OperationID   string `json:"operationId"`
+}
+
+func (f *guidedDuplicateForm) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Locale, rule.Max(64)),
+		rule.Field(&f.OverridesJSON, rule.Max(65536)),
+		rule.Field(&f.ClearCSV, rule.Max(2048)),
+		rule.Field(&f.OperationID, rule.Max(128)),
+	)
+}
+
+func GuidedDuplicate(r *web.Request) *web.Response {
+	form, err := r.Validate[guidedDuplicateForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	overrides := map[string]json.RawMessage{}
+	if strings.TrimSpace(form.OverridesJSON) != "" {
+		if err := json.Unmarshal([]byte(form.OverridesJSON), &overrides); err != nil {
+			return web.Invalid("overridesJson", "Submit valid JSON object for overrides.")
+		}
+	}
+	var clearFields []string
+	if strings.TrimSpace(form.ClearCSV) != "" {
+		for _, p := range strings.Split(form.ClearCSV, ",") {
+			if k := strings.TrimSpace(p); k != "" {
+				clearFields = append(clearFields, k)
+			}
+		}
+	}
+	newID, err := entries.GuidedDuplicate(r, scope, r.PathValue("type"), r.PathValue("document"), entries.GuidedDuplicateInput{
+		Locale:      form.Locale,
+		Auto:        form.Auto,
+		Overrides:   overrides,
+		ClearFields: clearFields,
+		OperationID: form.OperationID,
+	})
+	if err != nil {
+		return failure(err)
+	}
+	return web.JSON(map[string]any{"documentId": newID}).WithStatus(http.StatusCreated).WithHeader("Cache-Control", "no-store")
+}
+
 func Autosave(r *web.Request) *web.Response {
 	form, err := r.Validate[input]()
 	if err != nil {

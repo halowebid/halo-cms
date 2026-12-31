@@ -67,6 +67,8 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Patch("/dashboard/content/{type}/{document}", entries.Update).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/autosave", entries.Autosave).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/duplicates", entries.Duplicate).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Get("/dashboard/content/{type}/{document}/duplicate-plan", entries.DuplicatePlan).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/content/{type}/{document}/guided-duplicate", entries.GuidedDuplicate).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/trash", entries.Trash).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/restore", entries.Restore).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Delete("/dashboard/content/{type}/{document}/permanent", entries.PermanentDelete).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
