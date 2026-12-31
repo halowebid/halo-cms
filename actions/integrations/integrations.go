@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/halowebid/halo-cms/actions/observability"
 	"github.com/halowebid/halo-cms/models"
 	nanoid "github.com/matoous/go-nanoid/v2"
 	"go.laravel.com/date"
@@ -957,17 +958,39 @@ func DispatchEventWithOptions(ctx context.Context, eventName string, payload map
 		if deliveryKey != "" {
 			req.Header.Set("X-Halo-Delivery", deliveryKey)
 		}
+		if reqID := observability.RequestID(ctx); reqID != "" {
+			req.Header.Set("X-Request-ID", reqID)
+		}
+		if tp := observability.TraceParent(ctx); tp != "" {
+			req.Header.Set("traceparent", tp)
+		}
 
 		statusCode := 0
 		errText := ""
 		resp, err := client.Do(req)
 		if err != nil {
 			errText = fmt.Sprintf("delivery failed: %v", err)
+			observability.ReportError(ctx, "webhooks", eventName, err, map[string]any{
+				"webhookId":   wh.ID,
+				"webhookName": wh.Name,
+				"targetUrl":   wh.URL,
+				"headers":     customHeaders,
+				"secret":      wh.Secret,
+				"deliveryKey": deliveryKey,
+			})
 		} else {
 			statusCode = resp.StatusCode
 			_ = resp.Body.Close()
 			if statusCode >= 400 {
 				errText = fmt.Sprintf("HTTP %d", statusCode)
+				observability.ReportError(ctx, "webhooks", eventName, fmt.Errorf("webhook %s failed with HTTP %d", wh.Name, statusCode), map[string]any{
+					"webhookId":   wh.ID,
+					"webhookName": wh.Name,
+					"statusCode":  statusCode,
+					"headers":     customHeaders,
+					"secret":      wh.Secret,
+					"deliveryKey": deliveryKey,
+				})
 			}
 		}
 		if deliveryKey != "" {

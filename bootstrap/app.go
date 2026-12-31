@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/halowebid/halo-cms/actions/forms"
+	"github.com/halowebid/halo-cms/actions/observability"
 	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/commands"
 	"github.com/halowebid/halo-cms/database/migrations"
@@ -41,6 +42,7 @@ func Options() laravel.Options {
 			}
 			app.Services(notifications)
 			app.Services(analytics.New(app.Env(), nil))
+			app.Services(observability.NewFromEnv(app.Env()))
 			return accounts.Validate(app.Env())
 		},
 		Routes: laravel.Routes{
@@ -100,8 +102,17 @@ func share(r *web.Request) (inertia.Props, error) {
 
 func protectResponse(r *web.Request, next web.Next) *web.Response {
 	nonce := rand.Text()
-	res := next(r.WithContext(vite.WithCSPNonce(r.Context(), nonce)))
-	res.WithHeader("X-Frame-Options", "DENY").
+	reqID := observability.SanitizeRequestID(r.Header.Get("X-Request-ID"))
+	traceParent := observability.SanitizeTraceParent(r.Header.Get("traceparent"))
+	ctx := vite.WithCSPNonce(r.Context(), nonce)
+	ctx = observability.WithRequestID(ctx, reqID)
+	ctx = observability.WithTraceParent(ctx, traceParent)
+	if rep := laravel.ServicesOf[*observability.Reporter](r); rep != nil {
+		ctx = observability.WithReporter(ctx, rep)
+	}
+	res := next(r.WithContext(ctx))
+	res.WithHeader("X-Request-ID", reqID).
+		WithHeader("X-Frame-Options", "DENY").
 		WithHeader("Referrer-Policy", "strict-origin-when-cross-origin").
 		WithHeader("Permissions-Policy", "camera=(), geolocation=(), microphone=(), payment=(), usb=()")
 	if r.URL.Path == "/dashboard" || strings.HasPrefix(r.URL.Path, "/dashboard/") || strings.HasPrefix(r.URL.Path, "/api/") {
