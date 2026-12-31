@@ -135,6 +135,9 @@ func checkHandlers(dir string, manifest models.PluginManifest) []diagnostic {
 	for i, action := range manifest.Contributes.DocumentActions {
 		declared[fmt.Sprintf("contributes.documentActions[%d].handler", i)] = strings.TrimSpace(action.Handler)
 	}
+	for i, node := range manifest.Contributes.Nodes {
+		declared[fmt.Sprintf("contributes.nodes[%d].historicalReader", i)] = node.HistoricalReader
+	}
 	entry := manifest.Entries.Server
 	if entry == "" && len(declared) == 0 {
 		return nil
@@ -153,7 +156,7 @@ func checkHandlers(dir string, manifest models.PluginManifest) []diagnostic {
 	}
 	for _, name := range exports {
 		if !names[name] {
-			issues = append(issues, diagnostic{entry, "entries.server", "Undeclared export: " + name, "Remove the export or declare its route or document action."})
+			issues = append(issues, diagnostic{entry, "entries.server", "Undeclared export: " + name, "Remove the export or declare its route, document action or historical reader."})
 		}
 	}
 	return issues
