@@ -14,6 +14,7 @@ import (
 	"github.com/halowebid/halo-cms/actions/integrations"
 	"github.com/halowebid/halo-cms/actions/posttypes"
 	relactions "github.com/halowebid/halo-cms/actions/releases"
+	siteactions "github.com/halowebid/halo-cms/actions/site"
 	"github.com/halowebid/halo-cms/handlers/accounts"
 	"github.com/halowebid/halo-cms/models"
 	"github.com/halowebid/halo-cms/rules"
@@ -445,6 +446,16 @@ func Publish(r *web.Request) *web.Response {
 	}
 	typeID := r.PathValue("type")
 	docID := r.PathValue("document")
+	var prevSlug, prevTypeKey, prevDefLocale string
+	if form.ExpectedPublished != "" {
+		if pt, ptErr := posttypes.Get(r, typeID, true); ptErr == nil {
+			prevTypeKey = pt.Key
+			prevDefLocale = pt.DefaultLocale
+			if oldDoc, oldErr := entries.GetPublishedBySlug(r, pt.Key, docID, form.Locale); oldErr == nil {
+				prevSlug = oldDoc.Slug
+			}
+		}
+	}
 	if err := entries.Publish(r, scope, typeID, docID, entries.PublicationInput{
 		ExpectedPublished: form.ExpectedPublished,
 		Input: entries.Input{
@@ -454,6 +465,13 @@ func Publish(r *web.Request) *web.Response {
 		},
 	}); err != nil {
 		return failure(err)
+	}
+	if prevSlug != "" && prevTypeKey != "" {
+		if newDoc, newErr := entries.GetPublishedBySlug(r, prevTypeKey, docID, form.Locale); newErr == nil && newDoc.Slug != "" && newDoc.Slug != prevSlug {
+			oldPublicPath := siteactions.LocalizedPath("/content/"+url.PathEscape(prevTypeKey)+"/"+url.PathEscape(prevSlug), form.Locale, prevDefLocale)
+			newPublicPath := siteactions.LocalizedPath("/content/"+url.PathEscape(prevTypeKey)+"/"+url.PathEscape(newDoc.Slug), form.Locale, prevDefLocale)
+			_ = siteactions.RecordSlugRedirect(r, oldPublicPath, newPublicPath)
+		}
 	}
 	payload := map[string]any{
 		"typeId":     typeID,

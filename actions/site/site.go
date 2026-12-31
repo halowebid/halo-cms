@@ -436,6 +436,60 @@ func CreateRedirect(ctx context.Context, in CreateRedirectInput) (models.SiteRed
 	}, nil
 }
 
+// RecordSlugRedirect creates or updates a single-hop 301 redirect from oldPath to newPath and
+// collapses any existing redirects pointing to oldPath so multi-rename chains always resolve in one hop (B15).
+func RecordSlugRedirect(ctx context.Context, oldPath, newPath string) error {
+	oldNorm := NormalizePath(oldPath)
+	newNorm := NormalizePath(newPath)
+	if oldNorm == "" || newNorm == "" || oldNorm == newNorm || oldNorm == "/" {
+		return nil
+	}
+	if strings.HasPrefix(oldNorm, "/dashboard") || strings.HasPrefix(oldNorm, "/auth") || strings.HasPrefix(oldNorm, "/setup") || strings.HasPrefix(oldNorm, "/api") {
+		return nil
+	}
+	now := date.Now(ctx).UTC()
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		// Remove any redirect originating at the newly active path so reverting a slug never loops.
+		if _, err := db.Table("site_redirects").WhereEq("source_path", newNorm).Delete(ctx); err != nil {
+			return err
+		}
+		// Collapse chains: any prior redirect targeting oldNorm now points directly to newNorm.
+		if _, err := db.Table("site_redirects").
+			WhereEq("target_url", oldNorm).
+			Update(ctx, db.Values{"target_url": newNorm, "updated_at": now}); err != nil {
+			return err
+		}
+		exists, err := db.Table("site_redirects").WhereEq("source_path", oldNorm).Exists(ctx)
+		if err != nil {
+			return err
+		}
+		if exists {
+			_, err = db.Table("site_redirects").WhereEq("source_path", oldNorm).Update(ctx, db.Values{
+				"target_url":  newNorm,
+				"status_code": http.StatusMovedPermanently,
+				"enabled":     true,
+				"updated_at":  now,
+			})
+			return err
+		}
+		id, err := nanoid.New()
+		if err != nil {
+			return err
+		}
+		return db.Table("site_redirects").Insert(ctx, db.Values{
+			"id":          id,
+			"source_path": oldNorm,
+			"target_url":  newNorm,
+			"status_code": http.StatusMovedPermanently,
+			"enabled":     true,
+			"hits":        0,
+			"notes":       "Automatic slug change redirect",
+			"created_at":  now,
+			"updated_at":  now,
+		})
+	})
+}
+
 func ToggleRedirect(ctx context.Context, id string, enabled bool) error {
 	exists, err := db.Table("site_redirects").WhereEq("id", id).Exists(ctx)
 	if err != nil {
