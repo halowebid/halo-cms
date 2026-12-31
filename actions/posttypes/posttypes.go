@@ -109,13 +109,24 @@ func NavigationForScope(ctx context.Context, scope models.AccessScope) ([]Naviga
 }
 
 func List(ctx context.Context) ([]models.PostType, error) {
+	return listRevisions(ctx, false)
+}
+
+func ListActive(ctx context.Context) ([]models.PostType, error) {
+	return listRevisions(ctx, true)
+}
+
+func listRevisions(ctx context.Context, active bool) ([]models.PostType, error) {
 	rows, err := db.Table("post_types").OrderBy("type_key").Get[typeRow](ctx)
 	if err != nil {
 		return nil, err
 	}
 	result := make([]models.PostType, 0, len(rows))
 	for _, row := range rows {
-		value, err := fromRow(ctx, row, false)
+		if active && row.ActiveID == "" {
+			continue
+		}
+		value, err := fromRow(ctx, row, active)
 		if err != nil {
 			return nil, err
 		}

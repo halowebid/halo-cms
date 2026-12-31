@@ -10,7 +10,7 @@ import (
 )
 
 func GenerateOpenAPI(ctx context.Context, publicOnly bool) ([]byte, error) {
-	allTypes, err := posttypes.List(ctx)
+	allTypes, err := posttypes.ListActive(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -54,9 +54,6 @@ func GenerateOpenAPI(ctx context.Context, publicOnly bool) ([]byte, error) {
 	}
 
 	for _, pt := range allTypes {
-		if pt.ActiveID == "" {
-			continue
-		}
 		policy, hasPolicy, err := GetPolicy(ctx, pt.ID)
 		if err != nil {
 			return nil, err

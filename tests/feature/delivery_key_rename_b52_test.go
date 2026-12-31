@@ -8,6 +8,7 @@ import (
 
 	"github.com/halowebid/halo-cms/actions/delivery"
 	"github.com/halowebid/halo-cms/actions/integrations"
+	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/models"
 )
 
@@ -55,4 +56,47 @@ func TestDeliveryKeyRenameB52(t *testing.T) {
 	client.Get("/api/openapi.json").AssertOK().AssertSee(`"title"`).AssertDontSee(`"headline"`)
 	client.PostJSON("/api/graphql", map[string]string{"query": `query { __schema { types { name key fields } } }`}).AssertOK().AssertSee(`"title"`).AssertDontSee(`"headline"`)
 	api.Get(path).AssertOK().AssertSee(`"title":"Original"`).AssertSee(`"summary":"Keep"`).AssertDontSee(`"headline"`)
+}
+
+func TestDeliveryKeyRenameB52PublishedSchemaUsesActiveRevision(t *testing.T) {
+	client, auth, admin := setupDeliveryEnv(t)
+	pt := createAndActivateType(t, auth, "Article", "Articles", "articles", "collection", "", "", []models.Field{{Key: "title", Label: "Title", Kind: "text"}})
+	if _, err := delivery.SavePolicy(client.Context(), delivery.PolicyInput{TypeID: pt.ID, PublicRead: true, AllowedFields: []string{"title"}, KeyAliases: map[string]string{"headline": "title"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := delivery.SaveSettings(client.Context(), delivery.SettingsInput{GraphQLEnabled: true, OpenAPIPublic: true, MaxPageSize: 25, MaxDepth: 4, MaxQueryCost: 40}); err != nil {
+		t.Fatal(err)
+	}
+	fields := append([]models.Field(nil), pt.Fields...)
+	fields = append(fields, models.Field{Key: "headline", Label: "Headline", Kind: "text"})
+	raw, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth.Patch(postTypesPath+"/"+pt.ID, url.Values{"label": {"Article"}, "plural": {"Articles"}, "key": {"articles"}, "kind": {"collection"}, "candidateId": {pt.CandidateID}, "activeId": {pt.CandidateID}, "fieldsJson": {string(raw)}}).AssertValid()
+	client.Get("/api/openapi.json").AssertOK().AssertSee(`"title"`).AssertDontSee(`"headline"`)
+
+	_, token, err := integrations.CreateTokenWithOptions(client.Context(), integrations.TokenOptions{
+		Name: "Schema writer", Audience: models.TokenAudienceContent,
+		Grants: map[string][]string{"articles": {"read", "create", "publish"}}, Creator: admin.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := delivery.SavePolicy(client.Context(), delivery.PolicyInput{TypeID: pt.ID, GraphQLEnabled: true, KeyAliases: map[string]string{"headline": "title"}}); err != nil {
+		t.Fatal(err)
+	}
+	client.WithHeader("Authorization", "Bearer "+token).PostJSON("/api/graphql", map[string]string{"query": `query { __schema { types { name key fields } } }`}).AssertOK().AssertSee(`"title"`).AssertDontSee(`"headline"`)
+	candidate, err := posttypes.Get(client.Context(), pt.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth.Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{"candidateId": {candidate.CandidateID}, "activeId": {pt.CandidateID}}).AssertValid()
+	client.WithHeader("Authorization", "Bearer "+token).PostJSON("/api/v2/articles", map[string]map[string]string{
+		"data": {"title": "Title value", "headline": "Headline value"},
+	}).AssertStatus(http.StatusCreated).AssertSee(`"title":"Title value"`)
+	if _, err := delivery.SavePolicy(client.Context(), delivery.PolicyInput{TypeID: pt.ID, PublicRead: true, AllowedFields: []string{"title", "headline"}}); err != nil {
+		t.Fatal(err)
+	}
+	client.Get("/api/v2/articles").AssertOK().AssertSee(`"title":"Title value"`).AssertSee(`"headline":"Headline value"`)
 }

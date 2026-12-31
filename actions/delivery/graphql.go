@@ -71,15 +71,13 @@ func ExecuteGraphQL(ctx context.Context, caller Caller, req GraphQLRequest) (Gra
 		}}}, nil
 	}
 
-	allTypes, err := posttypes.List(ctx)
+	allTypes, err := posttypes.ListActive(ctx)
 	if err != nil {
 		return GraphQLResponse{}, err
 	}
 	activeByKey := map[string]models.PostType{}
 	for _, pt := range allTypes {
-		if pt.ActiveID != "" {
-			activeByKey[pt.Key] = pt
-		}
+		activeByKey[pt.Key] = pt
 	}
 
 	data := map[string]any{}
