@@ -46,6 +46,9 @@ var allowedGrantActions = []string{"read", "read_draft", "create", "update", "de
 var allowedEvents = []string{
 	"content.published",
 	"content.unpublished",
+	"entry.create",
+	"entry.update",
+	"entry.discard",
 	"entry.publish",
 	"entry.unpublish",
 	"review.stage.changed",

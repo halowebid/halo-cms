@@ -525,6 +525,11 @@ func Discard(r *web.Request) *web.Response {
 	}); err != nil {
 		return failure(err)
 	}
+	payload := map[string]any{"typeId": typeID, "documentId": docID, "locale": form.Locale}
+	if pt, ptErr := posttypes.Get(r, typeID, true); ptErr == nil {
+		payload["typeKey"] = pt.Key
+	}
+	integrations.DispatchEvent(r, "entry.discard", payload, nil)
 	path := "/dashboard/content/" + typeID + "/" + docID + "/edit"
 	if form.Locale != "" {
 		path += "?locale=" + form.Locale
@@ -913,6 +918,13 @@ func write(r *web.Request, operation string) *web.Response {
 	})
 	if err != nil {
 		return failure(err)
+	}
+	if operation == "create" || operation == "update" {
+		payload := map[string]any{"typeId": typeID, "documentId": id, "locale": form.Locale}
+		if pt, ptErr := posttypes.Get(r, typeID, true); ptErr == nil {
+			payload["typeKey"] = pt.Key
+		}
+		integrations.DispatchEvent(r, "entry."+operation, payload, nil)
 	}
 	path := "/dashboard/content/" + typeID
 	if operation != "trash" && operation != "restore" {
