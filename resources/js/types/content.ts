@@ -142,7 +142,9 @@ export interface Entry {
   status: "draft" | "in_trash"
   locale?: string
   availableLocales?: string[]
+  trashedLocales?: string[]
   draftId: string
+  trashedDraftId?: string
   publishedId?: string
   publicationState?: "draft" | "published" | "modified"
   values: Record<string, FieldValue>

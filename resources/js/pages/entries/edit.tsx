@@ -15,7 +15,7 @@ import type {
 
 import type { InverseRelation } from "./inverse-relations-panel"
 
-import { EntryEditor } from "./editor"
+import { EntryEditor, TrashedTranslation } from "./editor"
 
 export function EditEntry({
   postType,
@@ -46,6 +46,16 @@ export function EditEntry({
   assignableStaff?: StaffAssignee[]
   pendingReleases?: PendingReleaseSummary[]
 }) {
+  if (entry.trashedDraftId) {
+    return (
+      <TrashedTranslation
+        postType={postType}
+        entry={entry}
+        currentLocale={entry.locale ?? ""}
+      />
+    )
+  }
+
   return (
     <EntryEditor
       key={`${entry.id}-${entry.locale ?? ""}-${entry.draftId}`}

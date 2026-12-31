@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 
-import { Form, Link } from "@inertiajs/react"
+import { Form, Link, usePage } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 import { ArrowLeftIcon, SaveIcon } from "lucide-react"
 import { nanoid } from "nanoid"
@@ -119,6 +119,22 @@ function entryEditHref(base: string, entry?: Entry, locale?: string): string {
     : `${base}/${entry.id}/edit`
 }
 
+interface EntryEditorProps {
+  postType: PostType
+  entry?: Entry
+  relationOptions?: Record<string, RelationOption[]>
+  mediaAssets?: MediaAsset[]
+  inverseReferences?: InverseReference[]
+  inverseRelations?: InverseRelation[]
+  revisions?: EntryRevision[]
+  editorialReview?: EditorialReview
+  editorialComments?: EditorialComment[]
+  editorialWorkflow?: ReviewWorkflow | null
+  editorialStages?: ReviewStage[]
+  assignableStaff?: StaffAssignee[]
+  pendingReleases?: PendingReleaseSummary[]
+}
+
 export function EntryEditor({
   postType,
   entry,
@@ -133,21 +149,7 @@ export function EntryEditor({
   editorialStages,
   assignableStaff,
   pendingReleases,
-}: {
-  postType: PostType
-  entry?: Entry
-  relationOptions?: Record<string, RelationOption[]>
-  mediaAssets?: MediaAsset[]
-  inverseReferences?: InverseReference[]
-  inverseRelations?: InverseRelation[]
-  revisions?: EntryRevision[]
-  editorialReview?: EditorialReview
-  editorialComments?: EditorialComment[]
-  editorialWorkflow?: ReviewWorkflow | null
-  editorialStages?: ReviewStage[]
-  assignableStaff?: StaffAssignee[]
-  pendingReleases?: PendingReleaseSummary[]
-}) {
+}: EntryEditorProps) {
   const [values, setValues] = useState<Record<string, FieldValue>>(() =>
     initialEntryValues(postType, entry),
   )
@@ -277,17 +279,27 @@ export function EntryEditor({
         }
       >
         {entry && (
-          <PublishBar
-            base={base}
-            currentLocale={currentLocale}
-            dirty={dirty}
-            draftId={autosave.draftId}
-            entry={entry}
-            livePreviewOpen={livePreviewOpen}
-            onToggleLivePreview={toggleLivePreview}
-            pendingReleases={pendingReleases}
-            postType={postType}
-          />
+          <>
+            <PublishBar
+              base={base}
+              currentLocale={currentLocale}
+              dirty={dirty}
+              draftId={autosave.draftId}
+              entry={entry}
+              livePreviewOpen={livePreviewOpen}
+              onToggleLivePreview={toggleLivePreview}
+              pendingReleases={pendingReleases}
+              postType={postType}
+            />
+            <TranslationAction
+              base={base}
+              postType={postType}
+              entry={entry}
+              locale={currentLocale}
+              draftId={autosave.draftId}
+              disabled={dirty || autosave.status === "saving"}
+            />
+          </>
         )}
         {entry && livePreviewOpen && (
           <LivePreviewPane
@@ -399,6 +411,128 @@ export function EntryEditor({
         )}
       </Workspace>
     </UnsavedChanges>
+  )
+}
+
+export function TrashedTranslation({
+  postType,
+  entry,
+  currentLocale,
+}: {
+  postType: PostType
+  entry: Entry
+  currentLocale: string
+}) {
+  const base = `/dashboard/content/${postType.id}`
+
+  return (
+    <Workspace
+      narrow
+      title={`Edit ${postType.label}`}
+      actions={
+        <EntryHeader
+          base={base}
+          postType={postType}
+          entry={entry}
+          currentLocale={currentLocale}
+        />
+      }
+    >
+      <Stack>
+        <Heading render={<h2>Translation in trash</h2>} />
+        <Text>This translation is not publicly available.</Text>
+        <TranslationAction
+          base={base}
+          postType={postType}
+          entry={entry}
+          locale={currentLocale}
+          draftId={entry.trashedDraftId ?? ""}
+          restore
+          disabled={entry.status !== "draft"}
+        />
+        <Button
+          variant="outline"
+          render={
+            <Link href={entryEditHref(base, entry, postType.defaultLocale)} />
+          }
+        >
+          Back to default translation
+        </Button>
+      </Stack>
+    </Workspace>
+  )
+}
+
+export function TranslationAction({
+  base,
+  postType,
+  entry,
+  locale,
+  draftId,
+  restore = false,
+  disabled,
+}: {
+  base: string
+  postType: PostType
+  entry: Entry
+  locale: string
+  draftId: string
+  restore?: boolean
+  disabled: boolean
+}) {
+  const {
+    props: { menuManageContent, menuPublishContent },
+  } = usePage<{ menuManageContent: boolean; menuPublishContent: boolean }>()
+
+  const confirmTrash = useEventCallback(
+    () =>
+      restore ||
+      window.confirm(
+        "Move this translation to trash? It will be removed from public access with no fallback to the default language.",
+      ),
+  )
+
+  if (!menuManageContent || !draftId || !locale) return null
+
+  if (
+    !restore &&
+    (!menuPublishContent ||
+      locale === postType.defaultLocale ||
+      entry.status !== "draft")
+  )
+    return null
+
+  return (
+    <Form
+      action={`${base}/${entry.id}/${restore ? "restore-translation" : "trash-translation"}`}
+      method="post"
+      onBefore={confirmTrash}
+    >
+      {({ errors, processing }) => (
+        <Stack>
+          <FormErrors errors={errors} />
+          <input type="hidden" name="locale" value={locale} />
+          <input
+            type="hidden"
+            name="schemaRevision"
+            value={postType.activeId}
+          />
+          <input type="hidden" name="expectedDraft" value={draftId} />
+          <input
+            type="hidden"
+            name="expectedPublished"
+            value={restore ? "" : (entry.publishedId ?? "")}
+          />
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={disabled || processing}
+          >
+            {restore ? "Restore translation" : "Move translation to trash"}
+          </Button>
+        </Stack>
+      )}
+    </Form>
   )
 }
 
@@ -678,6 +812,7 @@ export function LocaleSwitcher({
   currentLocale: string
 }) {
   const available = new Set(entry.availableLocales ?? [])
+  const trashed = new Set(entry.trashedLocales ?? [])
 
   return (
     <Box
@@ -688,7 +823,16 @@ export function LocaleSwitcher({
       {(postType.locales ?? []).map((code) => {
         const isDefault = code === postType.defaultLocale
         const hasDraft = available.has(code)
-        const suffix = isDefault ? " (default)" : hasDraft ? "" : " (new)"
+
+        const isTrashed = trashed.has(code)
+
+        const suffix = isDefault
+          ? " (default)"
+          : isTrashed
+            ? " (in trash)"
+            : hasDraft
+              ? ""
+              : " (new)"
 
         return (
           <Button
