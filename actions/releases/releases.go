@@ -672,6 +672,180 @@ func Execute(ctx context.Context, scope models.AccessScope, releaseID string, ht
 	return executeRelease(ctx, scope, releaseID, false, httpClient)
 }
 
+// RetrySkipped re-attempts only skipped or failed items in a partial or failed release (D17).
+// Already published/unpublished items are never re-executed or re-dispatched.
+func RetrySkipped(ctx context.Context, scope models.AccessScope, releaseID string, refreshExpected bool, httpClient *http.Client) (models.Release, error) {
+	if !scope.CanPublishContent && !scope.FullAdmin {
+		return models.Release{}, models.ErrForbidden
+	}
+	rel, err := Get(ctx, scope, releaseID)
+	if err != nil {
+		return models.Release{}, err
+	}
+	if rel.Status != models.ReleaseStatusPartial && rel.Status != models.ReleaseStatusFailed {
+		return models.Release{}, fmt.Errorf("%w: only partial or failed releases can retry skipped items", models.ErrConflict)
+	}
+
+	now := date.Now(ctx).UTC()
+	claimed, err := db.Table("editorial_releases").
+		WhereEq("id", releaseID).
+		WhereIn("status", []string{models.ReleaseStatusPartial, models.ReleaseStatusFailed}).
+		Update(ctx, db.Values{
+			"status":     models.ReleaseStatusRunning,
+			"updated_at": now,
+		})
+	if err != nil {
+		return models.Release{}, err
+	}
+	if claimed != 1 {
+		return models.Release{}, fmt.Errorf("%w: this release is already running or completed", models.ErrConflict)
+	}
+
+	itemRows, err := db.Table("editorial_release_items").
+		Select(
+			"id", "release_id", "type_id", "document_id", "locale", "action",
+			"unpublish_mode", "schema_revision", "expected_draft", "expected_published",
+			"outcome", "outcome_detail",
+		).
+		WhereEq("release_id", releaseID).
+		OrderBy("created_at").OrderBy("id").
+		Get[itemRow](ctx)
+	if err != nil {
+		return models.Release{}, err
+	}
+
+	publishedCount := 0
+	unpublishedCount := 0
+	skippedCount := 0
+	var events []executedEntryEvent
+
+	for _, item := range itemRows {
+		if item.Outcome == models.ReleaseOutcomePublished {
+			publishedCount++
+			continue
+		}
+		if item.Outcome == models.ReleaseOutcomeUnpublished {
+			unpublishedCount++
+			continue
+		}
+
+		if refreshExpected {
+			if pt, ptErr := posttypes.Get(ctx, item.TypeID, true); ptErr == nil {
+				item.SchemaRevision = pt.ActiveID
+			}
+			if v, vErr := db.Table("document_variants").
+				Select("id", "document_id", "locale", "draft_id", "published_id").
+				WhereEq("document_id", item.DocumentID).
+				WhereEq("locale", item.Locale).
+				First[variantLookupRow](ctx); vErr == nil {
+				item.ExpectedDraft = v.DraftID
+				item.ExpectedPublished = v.PublishedID
+				_, _ = db.Table("editorial_release_items").WhereEq("id", item.ID).Update(ctx, db.Values{
+					"schema_revision":    item.SchemaRevision,
+					"expected_draft":     item.ExpectedDraft,
+					"expected_published": item.ExpectedPublished,
+					"updated_at":         now,
+				})
+			}
+		}
+
+		ev, alreadyUnpublished := evaluateItem(ctx, scope, item)
+		if !ev.Ready {
+			skippedCount++
+			_, _ = db.Table("editorial_release_items").WhereEq("id", item.ID).Update(ctx, db.Values{
+				"outcome":        models.ReleaseOutcomeSkipped,
+				"outcome_detail": ev.ReadinessReason,
+				"updated_at":     now,
+			})
+			continue
+		}
+
+		if item.Action == models.ReleaseActionUnpublish {
+			if alreadyUnpublished {
+				unpublishedCount++
+				_, _ = db.Table("editorial_release_items").WhereEq("id", item.ID).Update(ctx, db.Values{
+					"outcome":        models.ReleaseOutcomeUnpublished,
+					"outcome_detail": "already_unpublished",
+					"updated_at":     now,
+				})
+				continue
+			}
+			if err := entries.Unpublish(ctx, scope, item.TypeID, item.DocumentID, item.UnpublishMode, entries.PublicationInput{
+				ExpectedPublished: item.ExpectedPublished,
+				Input: entries.Input{
+					SchemaRevision: item.SchemaRevision,
+					ExpectedDraft:  item.ExpectedDraft,
+					Locale:         item.Locale,
+				},
+			}); err != nil {
+				skippedCount++
+				_, _ = db.Table("editorial_release_items").WhereEq("id", item.ID).Update(ctx, db.Values{
+					"outcome":        models.ReleaseOutcomeFailed,
+					"outcome_detail": err.Error(),
+					"updated_at":     now,
+				})
+				continue
+			}
+			unpublishedCount++
+			_, _ = db.Table("editorial_release_items").WhereEq("id", item.ID).Update(ctx, db.Values{
+				"outcome":        models.ReleaseOutcomeUnpublished,
+				"outcome_detail": "",
+				"updated_at":     now,
+			})
+			events = append(events, executedEntryEvent{
+				itemID: item.ID, typeID: item.TypeID, documentID: item.DocumentID,
+				locale: item.Locale, action: models.ReleaseActionUnpublish,
+			})
+			continue
+		}
+
+		if err := entries.Publish(ctx, scope, item.TypeID, item.DocumentID, entries.PublicationInput{
+			ExpectedPublished: item.ExpectedPublished,
+			Input: entries.Input{
+				SchemaRevision: item.SchemaRevision,
+				ExpectedDraft:  item.ExpectedDraft,
+				Locale:         item.Locale,
+			},
+		}); err != nil {
+			skippedCount++
+			_, _ = db.Table("editorial_release_items").WhereEq("id", item.ID).Update(ctx, db.Values{
+				"outcome":        models.ReleaseOutcomeFailed,
+				"outcome_detail": err.Error(),
+				"updated_at":     now,
+			})
+			continue
+		}
+		publishedCount++
+		_, _ = db.Table("editorial_release_items").WhereEq("id", item.ID).Update(ctx, db.Values{
+			"outcome":        models.ReleaseOutcomePublished,
+			"outcome_detail": "",
+			"updated_at":     now,
+		})
+		events = append(events, executedEntryEvent{
+			itemID: item.ID, typeID: item.TypeID, documentID: item.DocumentID,
+			locale: item.Locale, action: models.ReleaseActionPublish,
+		})
+	}
+
+	status := models.ReleaseStatusDone
+	failureReason := ""
+	succeeded := publishedCount + unpublishedCount
+	if succeeded == 0 {
+		status = models.ReleaseStatusFailed
+		failureReason = "no_items_completed"
+	} else if skippedCount > 0 {
+		status = models.ReleaseStatusPartial
+	}
+	if err := finalizeRelease(ctx, rel.ID, status, failureReason, publishedCount, unpublishedCount, skippedCount, scope.Actor, now); err != nil {
+		return models.Release{}, err
+	}
+	finalRel, err := Get(ctx, scope, rel.ID)
+	if err == nil {
+		dispatchReleaseWebhooksWithSuffix(ctx, finalRel, events, fmt.Sprintf(":retry:%d", now.UnixNano()), httpClient)
+	}
+	return finalRel, err
+}
+
 func executeRelease(ctx context.Context, scope models.AccessScope, releaseID string, scheduled bool, httpClient *http.Client) (models.Release, error) {
 	if !scope.CanPublishContent && !scope.FullAdmin {
 		return models.Release{}, models.ErrForbidden
@@ -974,6 +1148,10 @@ func finalizeRelease(ctx context.Context, releaseID, status, failureReason strin
 }
 
 func dispatchReleaseWebhooks(ctx context.Context, rel models.Release, events []executedEntryEvent, httpClient *http.Client) {
+	dispatchReleaseWebhooksWithSuffix(ctx, rel, events, "", httpClient)
+}
+
+func dispatchReleaseWebhooksWithSuffix(ctx context.Context, rel models.Release, events []executedEntryEvent, keySuffix string, httpClient *http.Client) {
 	integrations.DispatchEventWithOptions(ctx, "release.completed", map[string]any{
 		"releaseId":        rel.ID,
 		"name":             rel.Name,
@@ -985,7 +1163,7 @@ func dispatchReleaseWebhooks(ctx context.Context, rel models.Release, events []e
 		"skippedCount":     rel.SkippedCount,
 		"items":            rel.Items,
 	}, integrations.DispatchOptions{
-		DeliveryKey: "release:" + rel.ID + ":completed",
+		DeliveryKey: "release:" + rel.ID + ":completed" + keySuffix,
 		HTTPClient:  httpClient,
 	})
 

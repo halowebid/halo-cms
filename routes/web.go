@@ -117,6 +117,7 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Patch("/dashboard/releases/{release}/items/{item}", releases.UpdateItem).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Delete("/dashboard/releases/{release}/items/{item}", releases.DestroyItem).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/releases/{release}/execute", releases.Execute).Middleware(web.MiddlewareFunc(accounts.RequirePublishContent))
+	route.Post("/dashboard/releases/{release}/retry-skipped", releases.RetrySkipped).Middleware(web.MiddlewareFunc(accounts.RequirePublishContent))
 	route.Get("/dashboard/workflows", workflows.Index).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/workflows", workflows.Store).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Patch("/dashboard/workflows/{workflow}", workflows.Update).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))

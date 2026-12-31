@@ -223,6 +223,34 @@ func Execute(r *web.Request) *web.Response {
 	return web.Redirect("/dashboard/releases").WithStatus(http.StatusSeeOther)
 }
 
+type retrySkippedForm struct {
+	RefreshExpected bool `json:"refreshExpected"`
+}
+
+func (f *retrySkippedForm) Rules() validation.Rules {
+	return validation.For(f)
+}
+
+func RetrySkipped(r *web.Request) *web.Response {
+	form, err := r.Validate[retrySkippedForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	rel, err := relactions.RetrySkipped(r, scope, r.PathValue("release"), form.RefreshExpected, nil)
+	if err != nil {
+		return failure(err)
+	}
+	if r.IsJSON() {
+		return web.JSON(rel).WithHeader("Cache-Control", "no-store")
+	}
+	r.Session().Flash("status", fmt.Sprintf("Retried skipped items for %q (status: %s).", rel.Name, rel.Status))
+	return web.Redirect("/dashboard/releases").WithStatus(http.StatusSeeOther)
+}
+
 func failure(err error) *web.Response {
 	if errors.Is(err, models.ErrForbidden) {
 		return web.Abort(http.StatusForbidden)
