@@ -75,8 +75,9 @@ export function convert({ input }) {`
 }
 `
 	files := map[string][]byte{
-		"plugin.json": append(manifestJSON, '\n'),
-		sourceName:    []byte(source),
+		"package.json": []byte(fmt.Sprintf(`{"name":%q,"private":true,"type":"module"}`+"\n", id)),
+		"plugin.json":  append(manifestJSON, '\n'),
+		sourceName:     []byte(source),
 		"fixture.json": []byte(`{
   "handler": "convert",
   "input": { "text": "  Hello, world!  " }

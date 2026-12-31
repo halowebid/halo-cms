@@ -35,6 +35,13 @@ func TestConverterCLI(t *testing.T) {
 				t.Fatalf("generate: %v\n%s", err, output)
 			}
 			dir := filepath.Join(work, id)
+			var pkg struct {
+				Name string `json:"name"`
+			}
+			readJSON(t, filepath.Join(dir, "package.json"), &pkg)
+			if pkg.Name != id {
+				t.Fatalf("unexpected package name %q", pkg.Name)
+			}
 			var manifest models.PluginManifest
 			readJSON(t, filepath.Join(dir, "plugin.json"), &manifest)
 			if manifest.ID != id || manifest.Entries.Converter != "converter.mjs" {
