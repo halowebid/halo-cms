@@ -204,6 +204,8 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Post("/dashboard/integrations/webhooks/{webhook}/test", integrations.TestWebhook).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Delete("/dashboard/integrations/webhooks/{webhook}", integrations.DestroyWebhook).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/integrations/email-templates", integrations.SaveEmailTemplate).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Get("/dashboard/plugins/extensions", plugins.Extensions).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/plugins/{plugin}/actions/{action}", plugins.InvokeAction).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Get("/dashboard/plugins", plugins.Index).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/plugins", plugins.Store).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/plugins/{plugin}/capabilities", plugins.Approve).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))

@@ -19,16 +19,52 @@ type PluginNodeContribution struct {
 }
 
 type PluginRouteContribution struct {
-	Method string `json:"method"`
-	Path   string `json:"path"`
-	Auth   string `json:"auth,omitempty"`
+	Method             string `json:"method"`
+	Path               string `json:"path"`
+	Auth               string `json:"auth,omitempty"`
+	Handler            string `json:"handler,omitempty"`
+	RequiredPermission string `json:"requiredPermission,omitempty"`
+}
+
+type PluginAdminMenuItem struct {
+	ID                 string            `json:"id"`
+	Label              string            `json:"label"`
+	Translations       map[string]string `json:"translations,omitempty"`
+	Path               string            `json:"path"`
+	RequiredPermission string            `json:"requiredPermission,omitempty"`
+}
+
+type PluginWidgetContribution struct {
+	ID                 string            `json:"id"`
+	Title              string            `json:"title"`
+	Translations       map[string]string `json:"translations,omitempty"`
+	RequiredPermission string            `json:"requiredPermission,omitempty"`
+}
+
+type PluginDocumentAction struct {
+	ID                 string            `json:"id"`
+	Label              string            `json:"label"`
+	Translations       map[string]string `json:"translations,omitempty"`
+	Handler            string            `json:"handler,omitempty"`
+	RequiredPermission string            `json:"requiredPermission,omitempty"`
+}
+
+type PluginCustomField struct {
+	Key          string            `json:"key"`
+	Label        string            `json:"label"`
+	Translations map[string]string `json:"translations,omitempty"`
+	ValueType    string            `json:"valueType,omitempty"`
 }
 
 type PluginContributions struct {
-	Nodes           []PluginNodeContribution  `json:"nodes,omitempty"`
-	WordPressBlocks []string                  `json:"wordpressBlocks,omitempty"`
-	Commands        []string                  `json:"commands,omitempty"`
-	Routes          []PluginRouteContribution `json:"routes,omitempty"`
+	Nodes            []PluginNodeContribution   `json:"nodes,omitempty"`
+	WordPressBlocks  []string                   `json:"wordpressBlocks,omitempty"`
+	Commands         []string                   `json:"commands,omitempty"`
+	Routes           []PluginRouteContribution  `json:"routes,omitempty"`
+	AdminMenuItems   []PluginAdminMenuItem      `json:"adminMenuItems,omitempty"`
+	DashboardWidgets []PluginWidgetContribution `json:"dashboardWidgets,omitempty"`
+	DocumentActions  []PluginDocumentAction     `json:"documentActions,omitempty"`
+	CustomFields     []PluginCustomField        `json:"customFields,omitempty"`
 }
 
 type PluginManifest struct {

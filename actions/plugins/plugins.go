@@ -184,7 +184,12 @@ func ValidateManifest(manifest models.PluginManifest, artifactRoot string, exist
 				fields.Add("contributes.routes", "Plugin route cannot shadow core route: "+p)
 			}
 		}
+		if !isValidPluginPermission(route.RequiredPermission) {
+			fields.Add("contributes.routes", "Unsupported route permission: "+route.RequiredPermission)
+		}
 	}
+
+	validateAdminExtensions(manifest, existing, fields)
 
 	if len(fields) > 0 {
 		return &models.ValidationError{

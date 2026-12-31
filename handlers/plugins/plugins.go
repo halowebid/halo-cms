@@ -110,6 +110,36 @@ func Update(r *web.Request) *web.Response {
 	return web.Redirect("/dashboard/plugins").WithStatus(http.StatusSeeOther)
 }
 
+func Extensions(r *web.Request) *web.Response {
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	locale := strings.TrimSpace(r.URL.Query().Get("locale"))
+	ext, err := pluginactions.ActiveAdminExtensions(r, scope, locale)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(ext).WithHeader("Cache-Control", "no-store")
+}
+
+func InvokeAction(r *web.Request) *web.Response {
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	plugin, action, err := pluginactions.AuthorizeDocumentAction(r, r.PathValue("plugin"), r.PathValue("action"), scope)
+	if err != nil {
+		return failure(err)
+	}
+	return web.JSON(map[string]any{
+		"ok":       true,
+		"pluginId": plugin.ID,
+		"actionId": action.ID,
+		"handler":  action.Handler,
+	}).WithHeader("Cache-Control", "no-store")
+}
+
 func Destroy(r *web.Request) *web.Response {
 	if err := pluginactions.Uninstall(r, r.PathValue("plugin")); err != nil {
 		return failure(err)
