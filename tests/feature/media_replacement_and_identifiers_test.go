@@ -88,8 +88,8 @@ func TestStagedMediaReplacementObsoleteDerivativeCleanupAndExactIDMatching(t *te
 	if err != nil {
 		t.Fatalf("decode thumbnail png: %v", err)
 	}
-	if thumbImg.Bounds().Dx() != 240 || thumbImg.Bounds().Dy() != 180 {
-		t.Fatalf("expected 240x180 aspect-preserving thumbnail, got %dx%d", thumbImg.Bounds().Dx(), thumbImg.Bounds().Dy())
+	if thumbImg.Bounds().Dx() != 208 || thumbImg.Bounds().Dy() != 156 {
+		t.Fatalf("expected 208x156 aspect-preserving thumbnail (245x156 fit), got %dx%d", thumbImg.Bounds().Dx(), thumbImg.Bounds().Dy())
 	}
 
 	// Create draft article and attach the portrait via M06 attach endpoint!

@@ -119,6 +119,102 @@ func DeleteFolder(ctx context.Context, folderID string) error {
 	})
 }
 
+// DeleteFolderRecursive validates authorization and publication locks across the ENTIRE subtree
+// before deleting any asset or folder (Scenario 24).
+func DeleteFolderRecursive(ctx context.Context, scope models.AccessScope, folderID string) (int, error) {
+	if !scope.CanManageContent && !scope.FullAdmin {
+		return 0, models.ErrForbidden
+	}
+	var deletedPaths []struct{ path, id, sha string }
+	var deletedCount int
+
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		exists, err := db.Table("media_folders").WhereEq("id", folderID).Exists(ctx)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return models.ErrNotFound
+		}
+		allFolders, err := db.Table("media_folders").Select("id", "parent_id").Get[struct {
+			ID       string `db:"id"`
+			ParentID string `db:"parent_id"`
+		}](ctx)
+		if err != nil {
+			return err
+		}
+		children := map[string][]string{}
+		for _, f := range allFolders {
+			children[f.ParentID] = append(children[f.ParentID], f.ID)
+		}
+		subtreeFolderIDs := []string{folderID}
+		for i := 0; i < len(subtreeFolderIDs); i++ {
+			cur := subtreeFolderIDs[i]
+			subtreeFolderIDs = append(subtreeFolderIDs, children[cur]...)
+		}
+
+		assets, err := db.Table("media_assets").
+			Select("id", "storage_path", "sha256", "creator").
+			WhereIn("folder_id", subtreeFolderIDs).
+			Get[struct {
+			ID          string `db:"id"`
+			StoragePath string `db:"storage_path"`
+			SHA256      string `db:"sha256"`
+			Creator     string `db:"creator"`
+		}](ctx)
+		if err != nil {
+			return err
+		}
+
+		// Pre-authorize EVERY asset in the entire subtree before deleting anything (Scenario 24).
+		for _, a := range assets {
+			if scope.OwnContentOnly && a.Creator != scope.Actor {
+				return models.ErrForbidden
+			}
+			if err := protectPublishedAsset(ctx, a.ID); err != nil {
+				return err
+			}
+		}
+
+		if len(assets) > 0 {
+			assetIDs := make([]string, 0, len(assets))
+			for _, a := range assets {
+				assetIDs = append(assetIDs, a.ID)
+				deletedPaths = append(deletedPaths, struct{ path, id, sha string }{path: a.StoragePath, id: a.ID, sha: a.SHA256})
+			}
+			if _, err := db.Table("cms_media_ai_jobs").WhereIn("asset_id", assetIDs).Delete(ctx); err != nil {
+				return err
+			}
+			if _, err := db.Table("revision_media_references").WhereIn("asset_id", assetIDs).Delete(ctx); err != nil {
+				return err
+			}
+			if _, err := db.Table("media_assets").WhereIn("id", assetIDs).Delete(ctx); err != nil {
+				return err
+			}
+			deletedCount = len(assets)
+		}
+
+		// Delete folders bottom-up so parent references clear cleanly.
+		for i := len(subtreeFolderIDs) - 1; i >= 0; i-- {
+			if _, err := db.Table("media_folders").WhereEq("id", subtreeFolderIDs[i]).Delete(ctx); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	disk := storage.From(ctx)
+	for _, item := range deletedPaths {
+		if item.path != "" {
+			_ = disk.Delete(ctx, item.path)
+		}
+		deleteAllDerivatives(ctx, item.id, item.sha)
+	}
+	return deletedCount, nil
+}
+
 func ListAssets(ctx context.Context, folderID, search, kind string) ([]models.MediaAsset, error) {
 	query := db.Table("media_assets").Select(
 		"id", "folder_id", "name", "filename", "storage_path", "mime_type",
@@ -306,7 +402,7 @@ func UploadAsset(ctx context.Context, input UploadInput) (models.MediaAsset, err
 	if err := disk.Put(ctx, storagePath, inspected.data); err != nil {
 		return models.MediaAsset{}, err
 	}
-	thumbPath, err := stageThumbnail(ctx, id, inspected.sha256, inspected.mimeType, inspected.data)
+	stagedDerivs, err := stageDerivatives(ctx, id, inspected.sha256, inspected.mimeType, inspected.data)
 	if err != nil {
 		_ = disk.Delete(ctx, storagePath)
 		return models.MediaAsset{}, err
@@ -345,8 +441,8 @@ func UploadAsset(ctx context.Context, input UploadInput) (models.MediaAsset, err
 	})
 	if err != nil {
 		_ = disk.Delete(ctx, storagePath)
-		if thumbPath != "" {
-			_ = disk.Delete(ctx, thumbPath)
+		for _, dp := range stagedDerivs {
+			_ = disk.Delete(ctx, dp)
 		}
 		return models.MediaAsset{}, err
 	}
@@ -436,7 +532,7 @@ func ReplaceFile(ctx context.Context, assetID string, file *web.Upload) (models.
 	if err := disk.Put(ctx, newPath, inspected.data); err != nil {
 		return models.MediaAsset{}, err
 	}
-	newThumbPath, err := stageThumbnail(ctx, assetID, inspected.sha256, inspected.mimeType, inspected.data)
+	newDerivs, err := stageDerivatives(ctx, assetID, inspected.sha256, inspected.mimeType, inspected.data)
 	if err != nil {
 		_ = disk.Delete(ctx, newPath)
 		return models.MediaAsset{}, err
@@ -473,19 +569,17 @@ func ReplaceFile(ctx context.Context, assetID string, file *web.Upload) (models.
 	})
 	if err != nil {
 		_ = disk.Delete(ctx, newPath)
-		if newThumbPath != "" {
-			_ = disk.Delete(ctx, newThumbPath)
+		for _, dp := range newDerivs {
+			_ = disk.Delete(ctx, dp)
 		}
 		return models.MediaAsset{}, err
 	}
 	if oldPath != "" && oldPath != newPath {
 		_ = disk.Delete(ctx, oldPath)
 	}
-	// Remove obsolete thumbnail derivative after switching references (M05 / Case 23).
+	// Remove obsolete thumbnail and responsive derivatives after switching references (M05 / Case 23).
 	if oldSHA != "" && oldSHA != inspected.sha256 {
-		if oldThumb := ThumbnailPath(assetID, oldSHA); oldThumb != "" {
-			_ = disk.Delete(ctx, oldThumb)
-		}
+		deleteAllDerivatives(ctx, assetID, oldSHA)
 	}
 	return GetAsset(ctx, assetID)
 }
@@ -538,9 +632,7 @@ func DeleteAsset(ctx context.Context, assetID string) error {
 		_ = storage.From(ctx).Delete(ctx, oldPath)
 	}
 	if oldSHA != "" {
-		if oldThumb := ThumbnailPath(assetID, oldSHA); oldThumb != "" {
-			_ = storage.From(ctx).Delete(ctx, oldThumb)
-		}
+		deleteAllDerivatives(ctx, assetID, oldSHA)
 	}
 	return nil
 }

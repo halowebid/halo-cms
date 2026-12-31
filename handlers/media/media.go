@@ -173,6 +173,17 @@ func StoreAssetFromURL(r *web.Request) *web.Response {
 }
 
 func DestroyFolder(r *web.Request) *web.Response {
+	recursive := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("recursive")), "true")
+	if recursive {
+		scope, err := accounts.AccessScope(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if _, err := mediaactions.DeleteFolderRecursive(r, scope, r.PathValue("folder")); err != nil {
+			return failure(err)
+		}
+		return web.Redirect("/dashboard/media").WithStatus(http.StatusSeeOther)
+	}
 	if err := mediaactions.DeleteFolder(r, r.PathValue("folder")); err != nil {
 		return failure(err)
 	}
@@ -401,6 +412,9 @@ func aiFailure(err error) *web.Response {
 }
 
 func failure(err error) *web.Response {
+	if errors.Is(err, models.ErrForbidden) {
+		return web.Abort(http.StatusForbidden)
+	}
 	if errors.Is(err, models.ErrNotFound) {
 		return web.Abort(http.StatusNotFound)
 	}
