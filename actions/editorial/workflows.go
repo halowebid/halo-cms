@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	auditactions "github.com/halowebid/halo-cms/actions/audit"
 	"github.com/halowebid/halo-cms/models"
 	nanoid "github.com/matoous/go-nanoid/v2"
 	"go.laravel.com/date"
@@ -244,6 +245,8 @@ func saveWorkflow(ctx context.Context, id string, raw WorkflowInput) (models.Rev
 	}
 	now := date.Now(ctx).UTC()
 	var result models.ReviewWorkflow
+	remappedStages := map[string]string{}
+	transferredTypes := make([]string, 0)
 	err = db.Transaction(ctx, func(ctx context.Context) error {
 		var previousStages []models.ReviewStage
 		var previousTypeIDs []string
@@ -318,6 +321,7 @@ func saveWorkflow(ctx context.Context, id string, raw WorkflowInput) (models.Rev
 					continue
 				}
 				fallback := fallbackStageForRemoved(previousStages, idx, newStageSet, input.Stages[0].Key)
+				remappedStages[oldStage.Key] = fallback
 				if err := remapTypeReviewStages(ctx, previousTypeIDs, id, oldStage.Key, fallback, now); err != nil {
 					return err
 				}
@@ -368,6 +372,7 @@ func saveWorkflow(ctx context.Context, id string, raw WorkflowInput) (models.Rev
 			}
 
 			if transferred {
+				transferredTypes = append(transferredTypes, typeID)
 				if err := migrateTypeReviewsToWorkflow(ctx, typeID, id, input.MigrationStage, now); err != nil {
 					return err
 				}
@@ -384,6 +389,19 @@ func saveWorkflow(ctx context.Context, id string, raw WorkflowInput) (models.Rev
 		}
 		return nil
 	})
+	if err == nil {
+		if len(remappedStages) > 0 {
+			_, _ = auditactions.Record(ctx, "workflow.stages_remapped", "system:workflow", "editorial_workflow", result.ID, map[string]any{
+				"remapped": remappedStages,
+			})
+		}
+		if len(transferredTypes) > 0 {
+			_, _ = auditactions.Record(ctx, "workflow.types_transferred", "system:workflow", "editorial_workflow", result.ID, map[string]any{
+				"typeIds":        transferredTypes,
+				"migrationStage": input.MigrationStage,
+			})
+		}
+	}
 	return result, err
 }
 
