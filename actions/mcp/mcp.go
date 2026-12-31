@@ -119,12 +119,33 @@ func HandleRPC(ctx context.Context, tok models.APIToken, req RPCRequest) RPCResp
 }
 
 func adminScopeFor(tok models.APIToken) models.AccessScope {
-	return models.AccessScope{
+	scope := models.AccessScope{
 		Actor:             "mcp:" + tok.ID,
-		FullAdmin:         tokenCanWrite(tok) && tokenCanPublish(tok),
+		FullAdmin:         tokenCanWrite(tok) && tokenCanPublish(tok) && len(tok.AllowedTypes) == 0 && len(tok.AllowedLocales) == 0,
 		CanManageContent:  tokenCanRead(tok) || tokenCanWrite(tok),
 		CanPublishContent: tokenCanPublish(tok),
 	}
+	if len(tok.AllowedTypes) > 0 {
+		scope.AllowedTypes = make(map[string]bool, len(tok.AllowedTypes))
+		for _, tk := range tok.AllowedTypes {
+			if trimmed := strings.TrimSpace(tk); trimmed != "" {
+				scope.AllowedTypes[trimmed] = true
+			}
+		}
+	}
+	if len(tok.AllowedLocales) > 0 {
+		scope.ContentRoles = []models.Role{
+			{
+				Key:              "mcp-token-scope",
+				ManageContent:    scope.CanManageContent,
+				PublishContent:   scope.CanPublishContent,
+				AllowedTypes:     tok.AllowedTypes,
+				LocaleRestricted: true,
+				AllowedLocales:   tok.AllowedLocales,
+			},
+		}
+	}
+	return scope
 }
 
 func resolveType(ctx context.Context, typeKey string) (models.PostType, error) {
@@ -151,7 +172,13 @@ func callTool(ctx context.Context, tok models.APIToken, name string, args map[st
 		if err != nil {
 			return nil, &RPCError{Code: -32603, Message: "Failed to list post types."}
 		}
-		return map[string]any{"types": all}, nil
+		filtered := make([]models.PostType, 0, len(all))
+		for _, pt := range all {
+			if scope.CanAccessType(pt.Key) {
+				filtered = append(filtered, pt)
+			}
+		}
+		return map[string]any{"types": filtered}, nil
 
 	case "media_list":
 		if !tokenCanRead(tok) {
@@ -292,6 +319,37 @@ func callTool(ctx context.Context, tok models.APIToken, name string, args map[st
 		}
 		return map[string]any{"published": true, "documentId": docID}, nil
 
+	case "content_unpublish":
+		if !tokenCanPublish(tok) {
+			return nil, &RPCError{Code: -32003, Message: "Forbidden: token lacks publish access."}
+		}
+		typeKey, _ := args["typeKey"].(string)
+		docID, _ := args["documentId"].(string)
+		locale, _ := args["locale"].(string)
+		mode, _ := args["mode"].(string)
+		if strings.TrimSpace(mode) == "" {
+			mode = "keep_draft"
+		}
+		pt, err := resolveType(ctx, typeKey)
+		if err != nil {
+			return nil, mapErr(err)
+		}
+		entry, err := entries.Get(ctx, scope, pt.ID, docID, locale)
+		if err != nil {
+			return nil, mapErr(err)
+		}
+		if err := entries.Unpublish(ctx, scope, pt.ID, docID, mode, entries.PublicationInput{
+			ExpectedPublished: entry.PublishedID,
+			Input: entries.Input{
+				SchemaRevision: pt.ActiveID,
+				ExpectedDraft:  entry.DraftID,
+				Locale:         locale,
+			},
+		}); err != nil {
+			return nil, mapErr(err)
+		}
+		return map[string]any{"unpublished": true, "documentId": docID}, nil
+
 	default:
 		return nil, &RPCError{Code: -32601, Message: "Unknown MCP tool: " + name}
 	}
@@ -318,27 +376,37 @@ func mapFieldsByKey(pt models.PostType, data map[string]any) (map[string]any, er
 
 func rejectForeignRowIDsForNewLocale(ctx context.Context, pt models.PostType, docID, targetLocale string, data map[string]any) error {
 	variants, err := db.Table("document_variants").
-		Select("id", "locale", "draft_id").
+		Select("id", "locale").
 		WhereEq("document_id", docID).
 		Get[struct {
-		ID      string `db:"id"`
-		Locale  string `db:"locale"`
-		DraftID string `db:"draft_id"`
+		ID     string `db:"id"`
+		Locale string `db:"locale"`
+	}](ctx)
+	if err != nil {
+		return err
+	}
+	otherVariantIDs := make([]string, 0, len(variants))
+	for _, v := range variants {
+		if v.Locale != targetLocale {
+			otherVariantIDs = append(otherVariantIDs, v.ID)
+		}
+	}
+	if len(otherVariantIDs) == 0 {
+		return nil
+	}
+	// Inspect ALL historical and current revisions of other locales so row IDs copied
+	// from any earlier version are rejected when creating a new locale (X09).
+	revs, err := db.Table("content_revisions").
+		Select("payload").
+		WhereIn("variant_id", otherVariantIDs).
+		Get[struct {
+		Payload string `db:"payload"`
 	}](ctx)
 	if err != nil {
 		return err
 	}
 	foreignIDs := map[string]bool{}
-	for _, v := range variants {
-		if v.Locale == targetLocale || v.DraftID == "" {
-			continue
-		}
-		rev, rErr := db.Table("content_revisions").Select("payload").WhereEq("id", v.DraftID).First[struct {
-			Payload string `db:"payload"`
-		}](ctx)
-		if rErr != nil {
-			continue
-		}
+	for _, rev := range revs {
 		var vals map[string]any
 		if json.Unmarshal([]byte(rev.Payload), &vals) == nil {
 			collectRowIDs(vals, foreignIDs)
@@ -348,13 +416,7 @@ func rejectForeignRowIDsForNewLocale(ctx context.Context, pt models.PostType, do
 		return nil
 	}
 	submitted := map[string]bool{}
-	for _, f := range pt.Fields {
-		if f.Kind == "repeater" || f.Kind == "flexible" {
-			if raw, ok := data[f.Key]; ok {
-				collectRowIDs(raw, submitted)
-			}
-		}
-	}
+	collectSubmittedComponentRowIDs(pt.Fields, data, submitted)
 	for id := range submitted {
 		if foreignIDs[id] {
 			return fmt.Errorf("cannot reuse nested component row ID %q from another locale or revision when creating a new locale", id)
@@ -363,12 +425,49 @@ func rejectForeignRowIDsForNewLocale(ctx context.Context, pt models.PostType, do
 	return nil
 }
 
+func collectSubmittedComponentRowIDs(fields []models.Field, data map[string]any, dst map[string]bool) {
+	for _, f := range fields {
+		raw, ok := data[f.Key]
+		if !ok {
+			continue
+		}
+		switch f.Kind {
+		case "repeater", "flexible":
+			collectRowIDs(raw, dst)
+		case "group":
+			if m, ok := raw.(map[string]any); ok {
+				collectSubmittedComponentRowIDs(f.Fields, m, dst)
+			}
+		}
+	}
+}
+
+func normalizeRowID(raw any) string {
+	switch v := raw.(type) {
+	case string:
+		return strings.TrimSpace(v)
+	case float64:
+		if v == float64(int64(v)) {
+			return fmt.Sprintf("%d", int64(v))
+		}
+		return fmt.Sprintf("%g", v)
+	case int:
+		return fmt.Sprintf("%d", v)
+	case int64:
+		return fmt.Sprintf("%d", v)
+	case json.Number:
+		return strings.TrimSpace(v.String())
+	default:
+		return ""
+	}
+}
+
 func collectRowIDs(v any, dst map[string]bool) {
 	switch cur := v.(type) {
 	case []any:
 		for _, item := range cur {
 			if m, ok := item.(map[string]any); ok {
-				if id, ok := m["id"].(string); ok && strings.TrimSpace(id) != "" {
+				if id := normalizeRowID(m["id"]); id != "" {
 					dst[id] = true
 				}
 			}
