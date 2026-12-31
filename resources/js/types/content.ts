@@ -512,6 +512,23 @@ export interface SyncedBlock {
   updatedAt: string
 }
 
+export interface AuditEntry {
+  id: string
+  event: string
+  actor: string
+  resourceType: string
+  resourceId: string
+  details?: Record<string, JsonValue>
+  createdAt: string
+}
+
+export interface AuditPage {
+  items: AuditEntry[]
+  cutoff: string
+  nextCursor?: string
+  done: boolean
+}
+
 export interface EditorialReview {
   id: string
   documentId: string

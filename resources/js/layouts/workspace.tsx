@@ -20,6 +20,7 @@ import {
   PanelLeftOpenIcon,
   PlusIcon,
   PuzzleIcon,
+  ScrollTextIcon,
   SettingsIcon,
   UsersIcon,
 } from "lucide-react"
@@ -370,6 +371,13 @@ export function WorkspaceNavigation({
                   title="Plugins"
                   icon={PuzzleIcon}
                   active={path.startsWith("/dashboard/plugins")}
+                  onNavigate={onNavigate}
+                />
+                <WorkspaceLink
+                  href="/dashboard/audit"
+                  title="Audit log"
+                  icon={ScrollTextIcon}
+                  active={path.startsWith("/dashboard/audit")}
                   onNavigate={onNavigate}
                 />
                 <WorkspaceLink
