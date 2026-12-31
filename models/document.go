@@ -8,7 +8,9 @@ type Entry struct {
 	Status           string                     `json:"status"`
 	Locale           string                     `json:"locale,omitempty"`
 	AvailableLocales []string                   `json:"availableLocales,omitempty"`
+	TrashedLocales   []string                   `json:"trashedLocales,omitempty"`
 	DraftID          string                     `json:"draftId"`
+	TrashedDraftID   string                     `json:"trashedDraftId,omitempty"`
 	PublishedID      string                     `json:"publishedId,omitempty"`
 	PublishedAt      string                     `json:"publishedAt,omitempty"`
 	FirstPublishedAt string                     `json:"firstPublishedAt,omitempty"`

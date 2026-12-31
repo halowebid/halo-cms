@@ -2,19 +2,30 @@ package feature_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/halowebid/halo-cms/actions/entries"
 	"net/url"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	siteactions "github.com/halowebid/halo-cms/actions/site"
 	"github.com/halowebid/halo-cms/actions/taxonomies"
 	"github.com/halowebid/halo-cms/models"
 	"github.com/halowebid/halo-cms/tests"
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/webtest"
 )
+
+func TestTranslationTrashRequiresSignIn(t *testing.T) {
+	guest, _, _ := setupDeliveryEnv(t)
+	for _, action := range []string{"trash-translation", "restore-translation"} {
+		guest.Post("/dashboard/content/guides/document/"+action, url.Values{"locale": {"fr"}}).AssertRedirect("/auth/login")
+	}
+}
 
 func TestLocaleSEO(t *testing.T) {
 	env := map[string]string{"APP_URL": "https://halo.example"}
@@ -114,6 +125,56 @@ func TestLocaleSEO(t *testing.T) {
 	if err != nil || publishedMenu == nil || len(publishedMenu.Items) != 1 || publishedMenu.Items[0].URL != "/archive/topics/"+term.ID+"?locale=fr" {
 		t.Fatalf("withdrawn translation menu: %+v, %v", publishedMenu, err)
 	}
+
+	frEdit := base + "/edit?locale=fr"
+	form := url.Values{"schemaRevision": {pt.CandidateID}, "expectedDraft": {translation.DraftID}, "expectedPublished": {""}, "locale": {"fr"}}
+	client.Post(base+"/publish", form).AssertValid()
+	form.Set("expectedPublished", translation.DraftID)
+	editor := models.FullAccess("limited-editor")
+	editor.CanPublishContent = false
+	input := entries.PublicationInput{Input: entries.Input{Locale: "fr", SchemaRevision: pt.CandidateID, ExpectedDraft: translation.DraftID}, ExpectedPublished: translation.DraftID}
+	if err := entries.TrashTranslation(ctx, editor, pt.ID, doc.ID, input); !errors.Is(err, models.ErrForbidden) {
+		t.Fatalf("editor without publish permission: %v", err)
+	}
+	client.Post(base+"/trash-translation", url.Values{"locale": {"en"}, "schemaRevision": {pt.CandidateID}, "expectedDraft": {doc.DraftID}, "expectedPublished": {doc.DraftID}}).AssertInvalid("form")
+	changed, _ := json.Marshal(map[string]string{ids["title"]: "French work in progress"})
+	client.Patch(base, url.Values{"schemaRevision": {pt.CandidateID}, "expectedDraft": {translation.DraftID}, "operationId": {"b44-edit"}, "locale": {"fr"}, "changesJson": {string(changed)}, "clearJson": {"[]"}}).AssertValid()
+	client.Post(base+"/trash-translation", form).AssertInvalid("form")
+	client.Get("/content/guides/bonjour?locale=fr").AssertOK()
+	draft, err := entries.Get(ctx, scope, pt.ID, doc.ID, "fr")
+	if err != nil || draft.DraftID == translation.DraftID {
+		t.Fatalf("French draft: %+v %v", draft, err)
+	}
+	form.Set("expectedDraft", draft.DraftID)
+	client.Post(base+"/trash-translation", form).AssertValid().AssertRedirect(frEdit)
+	client.Get(base+"/edit?locale=en").AssertOK().AssertProp("entry.trashedLocales", []string{"fr"}).AssertPropMissing("entry.trashedDraftId")
+	client.Get(frEdit).AssertOK().AssertProp("entry.trashedDraftId", draft.DraftID).AssertProp("entry.draftId", "").AssertProp("entry.availableLocales", []string{"en"})
+	client.Get("/content/guides/bonjour?locale=fr").AssertStatus(404)
+	client.Get("/content/guides/hello").AssertOK().AssertPropMissing("alternates.1")
+	client.Get("/archive/topics/" + term.ID + "?locale=fr").AssertOK().AssertDontSee("Bonjour").AssertDontSee("Hello")
+	client.Get("/sitemap.xml").AssertOK().AssertDontSee("bonjour")
+	menuAfterTrash, err := siteactions.PublishedMenu(ctx, "header", "fr")
+	if err != nil || menuAfterTrash == nil || len(menuAfterTrash.Items) != 1 || menuAfterTrash.Items[0].Label != "Travel" {
+		t.Fatalf("menu after trash: %+v, %v", menuAfterTrash, err)
+	}
+	client.Post(base+"/publish", form).AssertInvalid("form")
+	client.Post(base+"/restore-translation", form).AssertInvalid("form")
+	client.Travel(40 * 24 * time.Hour)
+	if _, err := entries.PruneExpiredRevisions(client.Context(), scope.Actor, 30); err != nil {
+		t.Fatal(err)
+	}
+	client.AssertDatabaseHas("content_revisions", db.Values{"id": translation.DraftID})
+	form.Set("expectedPublished", "")
+	client.Post(base+"/restore-translation", form).AssertValid().AssertRedirect(frEdit)
+	client.Get(frEdit).AssertOK().AssertPropMissing("entry.trashedLocales").AssertPropMissing("entry.trashedDraftId").AssertProp("entry.draftId", draft.DraftID).AssertProp("entry.values."+ids["title"], "French work in progress").AssertPropMissing("entry.publishedId")
+	client.Get("/content/guides/bonjour?locale=fr").AssertStatus(404)
+	client.Post(base+"/restore-translation", form).AssertInvalid("form")
+	client.Post(base+"/trash-translation", form).AssertValid().AssertRedirect(frEdit)
+	client.Post(base+"/restore-translation", form).AssertValid().AssertRedirect(frEdit)
+	client.Post(base+"/publish", form).AssertValid()
+	client.Get("/content/guides/bonjour?locale=fr").AssertOK().AssertSee("French work in progress")
+	client.Get("/content/guides/hello").AssertOK().AssertProp("alternates.1.locale", "fr")
+
 }
 
 func TestLocaleSEOSitemapBeyondCollectionLimit(t *testing.T) {

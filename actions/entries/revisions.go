@@ -482,17 +482,17 @@ func PruneExpiredRevisions(ctx context.Context, actor string, retentionDays int)
 	var prunedCount int64
 	err := db.Transaction(ctx, func(ctx context.Context) error {
 		variants, err := db.Table("document_variants").
-			Select("draft_id", "published_id", "shared_published_id").
-			Get[struct {
-			DraftID           string `db:"draft_id"`
-			PublishedID       string `db:"published_id"`
-			SharedPublishedID string `db:"shared_published_id"`
-		}](ctx)
+			Select("id", "draft_id", "published_id", "shared_published_id", "trashed_draft_id").
+			Get[variant](ctx)
 		if err != nil {
 			return err
 		}
 		protected := map[string]bool{}
+		trashedVariants := map[string]bool{}
 		for _, v := range variants {
+			if v.TrashedDraftID != "" {
+				trashedVariants[v.ID] = true
+			}
 			if v.DraftID != "" {
 				protected[v.DraftID] = true
 			}
@@ -505,17 +505,18 @@ func PruneExpiredRevisions(ctx context.Context, actor string, retentionDays int)
 		}
 
 		candidates, err := db.Table("content_revisions").
-			Select("id").
+			Select("id", "variant_id").
 			Where("created_at", "<", threshold).
 			Get[struct {
-			ID string `db:"id"`
+			ID        string `db:"id"`
+			VariantID string `db:"variant_id"`
 		}](ctx)
 		if err != nil {
 			return err
 		}
 		toDelete := make([]string, 0, len(candidates))
 		for _, c := range candidates {
-			if !protected[c.ID] && !slices.Contains(toDelete, c.ID) {
+			if !trashedVariants[c.VariantID] && !protected[c.ID] && !slices.Contains(toDelete, c.ID) {
 				toDelete = append(toDelete, c.ID)
 			}
 		}

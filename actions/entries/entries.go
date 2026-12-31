@@ -41,6 +41,7 @@ type variant struct {
 	ID                string     `db:"id"`
 	Locale            string     `db:"locale"`
 	DraftID           string     `db:"draft_id"`
+	TrashedDraftID    string     `db:"trashed_draft_id"`
 	PublishedID       string     `db:"published_id"`
 	SharedPublishedID string     `db:"shared_published_id"`
 	PublishedAt       *time.Time `db:"published_at"`
@@ -237,13 +238,16 @@ func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessSc
 	if err != nil {
 		return models.Entry{}, err
 	}
-	var available []string
+	var available, trashed []string
 	if len(pt.Locales) > 0 {
 		allVariants, err := listVariants(ctx, row.ID)
 		if err != nil {
 			return models.Entry{}, err
 		}
 		for _, item := range allVariants {
+			if item.TrashedDraftID != "" && scope.CanAccessLocale(pt.Key, item.Locale) {
+				trashed = append(trashed, item.Locale)
+			}
 			if item.DraftID != "" {
 				available = append(available, item.Locale)
 			}
@@ -256,7 +260,9 @@ func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessSc
 			Status:           row.Status,
 			Locale:           locale,
 			AvailableLocales: available,
+			TrashedLocales:   trashed,
 			DraftID:          defVariant.DraftID,
+			TrashedDraftID:   defVariant.TrashedDraftID,
 			PublishedID:      defVariant.PublishedID,
 			PublishedAt:      formatOptionalTime(defVariant.PublishedAt),
 			FirstPublishedAt: formatOptionalTime(defVariant.FirstPublishedAt),
@@ -285,7 +291,9 @@ func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessSc
 			Status:           row.Status,
 			Locale:           locale,
 			AvailableLocales: available,
+			TrashedLocales:   trashed,
 			DraftID:          locVariant.DraftID,
+			TrashedDraftID:   locVariant.TrashedDraftID,
 			PublishedID:      locVariant.PublishedID,
 			PublishedAt:      formatOptionalTime(locVariant.PublishedAt),
 			FirstPublishedAt: formatOptionalTime(locVariant.FirstPublishedAt),
@@ -307,6 +315,7 @@ func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessSc
 		Status:           row.Status,
 		Locale:           locale,
 		AvailableLocales: available,
+		TrashedLocales:   trashed,
 		DraftID:          "",
 		PublicationState: "draft",
 		Values:           filterReadableValues(pt, scope, merged),

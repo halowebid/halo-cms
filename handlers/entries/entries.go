@@ -487,6 +487,42 @@ func Publish(r *web.Request) *web.Response {
 	return web.Redirect(path).WithStatus(http.StatusSeeOther)
 }
 
+func TrashTranslation(r *web.Request) *web.Response {
+	return changeTranslationTrash(r, true)
+}
+
+func RestoreTranslation(r *web.Request) *web.Response {
+	return changeTranslationTrash(r, false)
+}
+
+func changeTranslationTrash(r *web.Request, trash bool) *web.Response {
+	form, err := r.Validate[publishInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !rules.ContentFields(r, "schemaRevision", "expectedDraft", "expectedPublished", "locale") || !hasExpectedPublished(r) {
+		return web.Invalid("form", "Submit the expected published revision.")
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	typeID, docID := r.PathValue("type"), r.PathValue("document")
+	input := entries.PublicationInput{ExpectedPublished: form.ExpectedPublished, Input: entries.Input{SchemaRevision: form.SchemaRevision, ExpectedDraft: form.ExpectedDraft, Locale: form.Locale}}
+	if trash {
+		err = entries.TrashTranslation(r, scope, typeID, docID, input)
+	} else {
+		err = entries.RestoreTranslation(r, scope, typeID, docID, input)
+	}
+	if err != nil {
+		return failure(err)
+	}
+	if trash && form.ExpectedPublished != "" {
+		dispatchUnpublished(r, typeID, docID, form.Locale)
+	}
+	return web.Redirect("/dashboard/content/" + typeID + "/" + docID + "/edit?locale=" + url.QueryEscape(form.Locale)).WithStatus(http.StatusSeeOther)
+}
+
 func Unpublish(r *web.Request) *web.Response {
 	form, err := r.Validate[publishInput]()
 	if err != nil {
@@ -511,18 +547,22 @@ func Unpublish(r *web.Request) *web.Response {
 	}); err != nil {
 		return failure(err)
 	}
-	payload := map[string]any{
-		"typeId":     typeID,
-		"documentId": docID,
-		"locale":     form.Locale,
-	}
-	integrations.DispatchEvent(r, "content.unpublished", payload, nil)
-	integrations.DispatchEvent(r, "entry.unpublish", payload, nil)
+	dispatchUnpublished(r, typeID, docID, form.Locale)
 	path := "/dashboard/content/" + typeID + "/" + docID + "/edit"
 	if form.Locale != "" {
 		path += "?locale=" + form.Locale
 	}
 	return web.Redirect(path).WithStatus(http.StatusSeeOther)
+}
+
+func dispatchUnpublished(r *web.Request, typeID, docID, locale string) {
+	payload := map[string]any{
+		"typeId":     typeID,
+		"documentId": docID,
+		"locale":     locale,
+	}
+	integrations.DispatchEvent(r, "content.unpublished", payload, nil)
+	integrations.DispatchEvent(r, "entry.unpublish", payload, nil)
 }
 
 func Discard(r *web.Request) *web.Response {
