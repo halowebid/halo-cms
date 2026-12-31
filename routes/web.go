@@ -192,6 +192,7 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Get("/dashboard/migrations/wordpress/{site}/review", wpmigrations.ShowReview).Middleware(web.MiddlewareFunc(accounts.Require))
 	route.Post("/dashboard/migrations/wordpress/{site}/review/approvals", wpmigrations.ApproveReview).Middleware(web.MiddlewareFunc(accounts.Require))
 	route.Get("/dashboard/migrations/wordpress/{site}/reconciliation.json", wpmigrations.ReconciliationJSON).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Get("/dashboard/migrations/wordpress/{site}/report.csv", wpmigrations.ReportCSV).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/integrations", integrations.Index).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/admin-tokens", integrations.StoreAdminToken).Middleware(web.MiddlewareFunc(accounts.RequireDashboard))
 	route.Patch("/dashboard/admin-tokens/{token}", integrations.UpdateAdminToken).Middleware(web.MiddlewareFunc(accounts.RequireDashboard))

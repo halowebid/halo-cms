@@ -212,6 +212,24 @@ func ReconciliationJSON(r *web.Request) *web.Response {
 	return web.JSON(report).WithHeader("Content-Disposition", "attachment; filename=\"reconciliation-"+report.SiteID+".json\"")
 }
 
+func ReportCSV(r *web.Request) *web.Response {
+	detail, err := wpactions.GetSiteDetail(r, r.PathValue("site"))
+	if err != nil {
+		return failure(err)
+	}
+	var report wpactions.MigrationReport
+	if detail.LastReport != nil {
+		report = *detail.LastReport
+	}
+	raw, err := wpactions.ExportReportCSV(report)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.Text(string(raw)).
+		WithHeader("Content-Type", "text/csv; charset=utf-8").
+		WithHeader("Content-Disposition", "attachment; filename=\"migration-report-"+detail.Site.ID+".csv\"")
+}
+
 func failure(err error) *web.Response {
 	if errors.Is(err, models.ErrNotFound) {
 		return web.Abort(http.StatusNotFound)

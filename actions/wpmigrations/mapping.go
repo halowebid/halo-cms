@@ -82,6 +82,7 @@ type MigrationReport struct {
 	UpdatedCount  int             `json:"updatedCount"`
 	SkippedCount  int             `json:"skippedCount"`
 	ExcludedCount int             `json:"excludedCount"`
+	WarningCount  int             `json:"warningCount"`
 	ErrorCount    int             `json:"errorCount"`
 	Records       []PreviewRecord `json:"records"`
 }
@@ -229,6 +230,10 @@ func defaultTransformForField(kind string) string {
 		return "integer"
 	case "decimal":
 		return "decimal"
+	case "datetime":
+		return "datetime"
+	case "date":
+		return "date"
 	case "repeater":
 		return "acf_repeater"
 	case "relation":
@@ -412,7 +417,7 @@ func transformPost(
 			out.FatalError = true
 		}
 	}
-	acf := acfRepeaterSource{postID: post.ID, meta: post.Meta, remaining: 2000}
+	acf := acfRepeaterSource{postID: post.ID, meta: post.Meta, timezone: snap.Timezone, remaining: 2000}
 	for _, fr := range rule.Fields {
 		field, ok := fieldByID[fr.DestinationFieldID]
 		if !ok || fr.SourcePath == "" {
@@ -436,7 +441,7 @@ func transformPost(
 			encoded, _ := json.Marshal(rows)
 			out.Values[field.ID] = encoded
 		case "custom_table_join":
-			rows, issues := joinCustomTableRows(fr.TableName, snap.CustomTables[fr.TableName], fr.JoinColumn, post.ID, field.Fields)
+			rows, issues := joinCustomTableRows(fr.TableName, snap.CustomTables[fr.TableName], fr.JoinColumn, post.ID, field.Fields, snap.Timezone)
 			if len(issues) > 0 {
 				out.Diagnostics = append(out.Diagnostics, issues...)
 				out.FatalError = true
@@ -456,18 +461,18 @@ func transformPost(
 			raw, present := readSourcePath(post, fr.SourcePath)
 			if !present {
 				if fr.ValuePolicies != nil {
-					applyMissingPolicy(fr.ValuePolicies.OnAbsent, fr.ValuePolicies.DefaultValue, fr.Transform, field, mediaByURL, &out)
+					applyMissingPolicy(fr.ValuePolicies.OnAbsent, fr.ValuePolicies.DefaultValue, fr.Transform, field, mediaByURL, snap.Timezone, &out)
 				}
 				continue
 			}
 			if raw == nil {
 				if fr.ValuePolicies != nil {
-					applyMissingPolicy(fr.ValuePolicies.OnNull, fr.ValuePolicies.DefaultValue, fr.Transform, field, mediaByURL, &out)
+					applyMissingPolicy(fr.ValuePolicies.OnNull, fr.ValuePolicies.DefaultValue, fr.Transform, field, mediaByURL, snap.Timezone, &out)
 				}
 				continue
 			}
 			if s, isStr := raw.(string); isStr && s == "" && fr.ValuePolicies != nil && fr.ValuePolicies.OnEmptyString != "" && fr.ValuePolicies.OnEmptyString != "write" {
-				applyMissingPolicy(fr.ValuePolicies.OnEmptyString, fr.ValuePolicies.DefaultValue, fr.Transform, field, mediaByURL, &out)
+				applyMissingPolicy(fr.ValuePolicies.OnEmptyString, fr.ValuePolicies.DefaultValue, fr.Transform, field, mediaByURL, snap.Timezone, &out)
 				continue
 			}
 			if list, isSlice := raw.([]any); isSlice && len(list) == 0 && fr.ValuePolicies != nil {
@@ -498,7 +503,7 @@ func transformPost(
 					continue
 				}
 			}
-			encoded, diags, fatal := applyScalarTransform(fr.Transform, field, raw, mediaByURL)
+			encoded, diags, fatal := applyScalarTransform(fr.Transform, field, raw, mediaByURL, snap.Timezone)
 			out.Diagnostics = append(out.Diagnostics, diags...)
 			if fatal {
 				out.FatalError = true
@@ -520,7 +525,7 @@ func transformPost(
 	return out
 }
 
-func applyMissingPolicy(policy string, defaultVal any, transform string, field models.Field, mediaByURL map[string]string, out *transformedPost) {
+func applyMissingPolicy(policy string, defaultVal any, transform string, field models.Field, mediaByURL map[string]string, timezone string, out *transformedPost) {
 	switch strings.ToLower(strings.TrimSpace(policy)) {
 	case "clear":
 		if !slices.Contains(out.ClearFields, field.ID) {
@@ -528,7 +533,7 @@ func applyMissingPolicy(policy string, defaultVal any, transform string, field m
 		}
 	case "default":
 		if defaultVal != nil {
-			encoded, diags, fatal := applyScalarTransform(transform, field, defaultVal, mediaByURL)
+			encoded, diags, fatal := applyScalarTransform(transform, field, defaultVal, mediaByURL, timezone)
 			out.Diagnostics = append(out.Diagnostics, diags...)
 			if fatal {
 				out.FatalError = true
@@ -570,7 +575,7 @@ func readSourcePath(post NormalizedPost, path string) (any, bool) {
 	}
 }
 
-func applyScalarTransform(transform string, field models.Field, raw any, mediaByURL map[string]string) (json.RawMessage, []string, bool) {
+func applyScalarTransform(transform string, field models.Field, raw any, mediaByURL map[string]string, timezone string) (json.RawMessage, []string, bool) {
 	strVal := strings.TrimSpace(stringifyID(raw))
 	if s, ok := raw.(string); ok {
 		strVal = s
@@ -616,10 +621,85 @@ func applyScalarTransform(transform string, field models.Field, raw any, mediaBy
 		}
 		encoded, _ := json.Marshal(d.String())
 		return encoded, nil, false
+	case "date":
+		canonical, diag := parseMigrationDate(field.Key, strVal)
+		if diag != "" {
+			return nil, []string{diag}, true
+		}
+		encoded, _ := json.Marshal(canonical)
+		return encoded, nil, false
+	case "datetime":
+		canonical, diag := parseMigrationDateTime(field.Key, strVal, timezone)
+		if diag != "" {
+			return nil, []string{diag}, true
+		}
+		encoded, _ := json.Marshal(canonical)
+		return encoded, nil, false
 	default:
 		encoded, _ := json.Marshal(strVal)
 		return encoded, nil, false
 	}
+}
+
+func isZeroDateToken(trimmed string) bool {
+	return strings.HasPrefix(trimmed, "0000-00-00")
+}
+
+func parseMigrationDate(fieldKey, raw string) (string, string) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || isZeroDateToken(trimmed) {
+		return "", fmt.Sprintf("%s: zero or empty date %q is invalid; resolve before import.", fieldKey, trimmed)
+	}
+	parsed, err := time.Parse("2006-01-02", trimmed)
+	if err != nil {
+		return "", fmt.Sprintf("%s: %q is not a valid YYYY-MM-DD date.", fieldKey, trimmed)
+	}
+	return parsed.Format("2006-01-02"), ""
+}
+
+// parseMigrationDateTime validates zero dates and detects ambiguous DST overlaps or
+// nonexistent spring-forward gaps in the source site's timezone (W22).
+func parseMigrationDateTime(fieldKey, raw, timezone string) (string, string) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || isZeroDateToken(trimmed) {
+		return "", fmt.Sprintf("%s: zero or empty date %q is invalid; resolve before import.", fieldKey, trimmed)
+	}
+	if parsed, err := time.Parse(time.RFC3339, trimmed); err == nil {
+		return parsed.Format(time.RFC3339), ""
+	}
+	if parsed, err := time.Parse(time.RFC3339Nano, trimmed); err == nil {
+		return parsed.Format(time.RFC3339), ""
+	}
+	tz := strings.TrimSpace(timezone)
+	if tz == "" {
+		tz = "UTC"
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		return "", fmt.Sprintf("%s: unknown source timezone %q.", fieldKey, tz)
+	}
+	var layout string
+	switch {
+	case len(trimmed) == len("2006-01-02 15:04:05") && trimmed[10] == ' ':
+		layout = "2006-01-02 15:04:05"
+	case len(trimmed) == len("2006-01-02T15:04:05") && trimmed[10] == 'T':
+		layout = "2006-01-02T15:04:05"
+	default:
+		return "", fmt.Sprintf("%s: %q is not a valid datetime.", fieldKey, trimmed)
+	}
+	parsed, err := time.ParseInLocation(layout, trimmed, loc)
+	if err != nil {
+		return "", fmt.Sprintf("%s: %q is not a valid datetime.", fieldKey, trimmed)
+	}
+	// Detect nonexistent spring-forward DST gap (Go shifts wall-clock time forward).
+	if parsed.In(loc).Format(layout) != trimmed {
+		return "", fmt.Sprintf("%s: nonexistent daylight-saving time gap %q in %s; provide an explicit UTC offset.", fieldKey, trimmed, tz)
+	}
+	// Detect fall-back DST overlap where two distinct instants share the exact same wall clock in loc.
+	if parsed.Add(time.Hour).In(loc).Format(layout) == trimmed || parsed.Add(-time.Hour).In(loc).Format(layout) == trimmed {
+		return "", fmt.Sprintf("%s: ambiguous daylight-saving time overlap %q in %s; provide an explicit UTC offset.", fieldKey, trimmed, tz)
+	}
+	return parsed.Format(time.RFC3339), ""
 }
 
 func parseStrictBool(raw any) (bool, bool) {
@@ -656,6 +736,14 @@ func extractSourceIDList(raw any) []string {
 			}
 		}
 		return out
+	case []string:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			if id := strings.TrimSpace(item); id != "" {
+				out = append(out, id)
+			}
+		}
+		return out
 	default:
 		if id := stringifyID(raw); id != "" {
 			return []string{id}
@@ -682,6 +770,7 @@ type acfRepeaterSource struct {
 	rowKeys   map[string][]acfRowKey
 	postID    string
 	meta      map[string]any
+	timezone  string
 	remaining int
 }
 
@@ -738,7 +827,7 @@ func (acf *acfRepeaterSource) keyIssue(path string, field models.Field) string {
 	return ""
 }
 
-func repeaterValues(source map[string]any, fields []models.Field, prefix, path string, acf *acfRepeaterSource) (map[string]json.RawMessage, []string) {
+func repeaterValues(source map[string]any, fields []models.Field, prefix, path string, acf *acfRepeaterSource, timezone string) (map[string]json.RawMessage, []string) {
 	values := map[string]json.RawMessage{}
 	var issues []string
 	hasMappedChild := false
@@ -762,7 +851,16 @@ func repeaterValues(source map[string]any, fields []models.Field, prefix, path s
 		if !exists {
 			continue
 		}
-		encoded, _, fatal := applyScalarTransform(defaultTransformForField(field.Kind), field, raw, nil)
+		// Preserve ordered nested gallery/relation ID lists inside repeaters (W24).
+		if field.Kind == "media" || field.Kind == "relation" {
+			switch raw.(type) {
+			case []any, []string:
+				ids := extractSourceIDList(raw)
+				values[field.ID], _ = json.Marshal(ids)
+				continue
+			}
+		}
+		encoded, _, fatal := applyScalarTransform(defaultTransformForField(field.Kind), field, raw, nil, timezone)
 		if fatal {
 			issues = append(issues, fmt.Sprintf("%s%s: invalid %s value.", path, field.Key, field.Kind))
 			continue
@@ -818,7 +916,7 @@ func (acf *acfRepeaterSource) rows(prefix string, subfields []models.Field) ([]m
 	for i := 0; i < count; i++ {
 		rowID := stableRowID("acf", acf.postID, prefix, strconv.Itoa(i))
 		rowPrefix := fmt.Sprintf("%s_%d_", prefix, i)
-		vals, failures := repeaterValues(acf.meta, subfields, rowPrefix, rowPrefix, acf)
+		vals, failures := repeaterValues(acf.meta, subfields, rowPrefix, rowPrefix, acf, acf.timezone)
 		issues = append(issues, failures...)
 		rows = append(rows, mappedRepeaterRow{ID: rowID, Values: vals})
 	}
@@ -832,7 +930,7 @@ func customTableRowKey(row map[string]any) string {
 	return stringifyID(row["id"])
 }
 
-func joinCustomTableRows(tableName string, tableRows []map[string]any, joinCol, postID string, subfields []models.Field) ([]mappedRepeaterRow, []string) {
+func joinCustomTableRows(tableName string, tableRows []map[string]any, joinCol, postID string, subfields []models.Field, timezone string) ([]mappedRepeaterRow, []string) {
 	rows := []mappedRepeaterRow{}
 	var issues []string
 	viewings := tableName == "viewings" || strings.HasSuffix(tableName, "_viewings")
@@ -861,7 +959,7 @@ func joinCustomTableRows(tableName string, tableRows []map[string]any, joinCol, 
 			}
 			starts[rowID] = start
 		}
-		vals, failures := repeaterValues(tr, subfields, "", fmt.Sprintf("%s[%s].", tableName, rowKey), nil)
+		vals, failures := repeaterValues(tr, subfields, "", fmt.Sprintf("%s[%s].", tableName, rowKey), nil, timezone)
 		issues = append(issues, failures...)
 		rows = append(rows, mappedRepeaterRow{ID: rowID, Values: vals})
 	}
@@ -1031,12 +1129,18 @@ func PreviewMapping(
 				report.ErrorCount++
 			} else if action == "conflict" {
 				report.ErrorCount++
-			} else if action == "create" {
-				report.CreatedCount++
-			} else if action == "update" {
-				report.UpdatedCount++
 			} else {
-				report.SkippedCount++
+				if len(transformed.Diagnostics) > 0 {
+					report.WarningCount++
+				}
+				switch action {
+				case "create":
+					report.CreatedCount++
+				case "update":
+					report.UpdatedCount++
+				default:
+					report.SkippedCount++
+				}
 			}
 			report.Records = append(report.Records, PreviewRecord{
 				SourceID:         post.ID,
