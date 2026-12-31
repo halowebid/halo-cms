@@ -6,7 +6,29 @@ const (
 	TranslationJobCompleted     = "completed"
 	TranslationJobPartialFailed = "partial_failed"
 	TranslationJobFailed        = "failed"
+
+	SchemaProposalPending   = "pending"
+	SchemaProposalConfirmed = "confirmed"
+	SchemaProposalCancelled = "cancelled"
+	SchemaProposalFailed    = "failed"
 )
+
+type PersistedSchemaProposal struct {
+	ID            string  `json:"id"`
+	Prompt        string  `json:"prompt"`
+	Label         string  `json:"label"`
+	Plural        string  `json:"plural"`
+	Key           string  `json:"key"`
+	Kind          string  `json:"kind"`
+	Fields        []Field `json:"fields"`
+	Status        string  `json:"status"`
+	CreatedTypeID string  `json:"createdTypeId,omitempty"`
+	ErrorMessage  string  `json:"errorMessage,omitempty"`
+	Actor         string  `json:"actor"`
+	ConfirmedBy   string  `json:"confirmedBy,omitempty"`
+	CreatedAt     string  `json:"createdAt"`
+	UpdatedAt     string  `json:"updatedAt"`
+}
 
 type TranslationLocaleProgress struct {
 	Locale  string `json:"locale"`

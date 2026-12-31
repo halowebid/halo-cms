@@ -87,4 +87,5 @@ var All = []db.Migration{
 	{Name: "2026_12_31_000017_add_role_locale_and_condition_grants", Run: addRoleLocaleAndConditionGrants},
 	{Name: "2026_12_31_000018_add_variant_publication_timestamps", Run: addVariantPublicationTimestamps},
 	{Name: "2026_12_31_000019_create_translation_jobs", Run: createTranslationJobs},
+	{Name: "2026_12_31_000020_create_schema_proposals", Run: createSchemaProposals},
 }
