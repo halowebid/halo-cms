@@ -167,7 +167,7 @@ func executeCustomResolver(ctx context.Context, caller Caller, def GraphQLResolv
 		return nil, err
 	}
 	if m, ok := val.(map[string]any); ok && len(sel.Selections) > 0 {
-		return shapeGraphQLRecord(m, sel.Selections), nil
+		return shapeGraphQLRecord(m, sel.Selections, ""), nil
 	}
 	return val, nil
 }

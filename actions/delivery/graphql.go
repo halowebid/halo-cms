@@ -225,11 +225,14 @@ func execGraphQLQueryField(ctx context.Context, caller Caller, activeByKey map[s
 	// Single document query: singleton OR documentId argument OR *Item field.
 	docID, _ := sel.Args["documentId"].(string)
 	if pt.Kind == "singleton" || singleByID || docID != "" {
+		if err := validateGraphQLRecordSelection(ctx, caller, pt, opts.Status, sel.Selections); err != nil {
+			return nil, err
+		}
 		res, err := GetOne(ctx, caller, pt.Key, docID, opts)
 		if err != nil {
 			return nil, err
 		}
-		return shapeGraphQLRecord(res.Data, sel.Selections), nil
+		return shapeGraphQLRecord(res.Data, sel.Selections, pascalCase(pt.Key)), nil
 	}
 
 	// Check if caller requested connection shape ({ nodes { ... } pageInfo { ... } }).
@@ -242,7 +245,19 @@ func execGraphQLQueryField(ctx context.Context, caller Caller, activeByKey map[s
 		}
 	}
 	if isConnection {
+		for _, child := range sel.Selections {
+			if child.Name != "nodes" && child.Name != "pageInfo" && child.Name != "__typename" {
+				return nil, &models.ValidationError{Message: fmt.Sprintf("Cannot query field %q on connection %q.", child.Name, pascalCase(pt.Key)+"Connection")}
+			}
+		}
 		opts = buildQueryOptionsFromArgs(sel.Args, nodeSelections, pt)
+		if err := validateGraphQLRecordSelection(ctx, caller, pt, opts.Status, nodeSelections); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := validateGraphQLRecordSelection(ctx, caller, pt, opts.Status, sel.Selections); err != nil {
+			return nil, err
+		}
 	}
 	listRes, err := List(ctx, caller, pt.Key, opts)
 	if err != nil {
@@ -251,7 +266,7 @@ func execGraphQLQueryField(ctx context.Context, caller Caller, activeByKey map[s
 	if isConnection {
 		nodes := make([]map[string]any, 0, len(listRes.Data))
 		for _, item := range listRes.Data {
-			nodes = append(nodes, shapeGraphQLRecord(item, nodeSelections))
+			nodes = append(nodes, shapeGraphQLRecord(item, nodeSelections, pascalCase(pt.Key)))
 		}
 		out := map[string]any{}
 		for _, child := range sel.Selections {
@@ -264,15 +279,59 @@ func execGraphQLQueryField(ctx context.Context, caller Caller, activeByKey map[s
 				out[key] = nodes
 			case "pageInfo":
 				out[key] = listRes.Pagination
+			case "__typename":
+				out[key] = pascalCase(pt.Key) + "Connection"
 			}
 		}
 		return out, nil
 	}
 	items := make([]map[string]any, 0, len(listRes.Data))
 	for _, item := range listRes.Data {
-		items = append(items, shapeGraphQLRecord(item, sel.Selections))
+		items = append(items, shapeGraphQLRecord(item, sel.Selections, pascalCase(pt.Key)))
 	}
 	return items, nil
+}
+
+// validateGraphQLRecordSelection rejects nonexistent or restricted/private field selections
+// so GraphQL never silently returns null for invalid or forbidden fields (A12, A14, B51).
+func validateGraphQLRecordSelection(ctx context.Context, caller Caller, pt models.PostType, status string, selections []gqlField) error {
+	if len(selections) == 0 {
+		return nil
+	}
+	readStatus := strings.TrimSpace(status)
+	if readStatus == "" {
+		readStatus = "published"
+	}
+	policy, err := authorizeTypeAction(ctx, caller, pt, "read", readStatus)
+	if err != nil {
+		return err
+	}
+	allowed := map[string]models.Field{}
+	for _, f := range visibleFields(pt, policy, caller) {
+		allowed[f.Key] = f
+	}
+	for _, sel := range selections {
+		switch sel.Name {
+		case "documentId", "locale", "publishedAt", "firstPublishedAt", "__typename":
+			continue
+		}
+		f, ok := allowed[sel.Name]
+		if !ok {
+			return &models.ValidationError{
+				Message: fmt.Sprintf("Cannot query field %q on type %q.", sel.Name, pascalCase(pt.Key)),
+			}
+		}
+		if f.Kind == "relation" && len(sel.Selections) > 0 && f.Constraints != nil && f.Constraints.TargetTypeKey != "" {
+			targetPT, tErr := ResolveActiveType(ctx, f.Constraints.TargetTypeKey)
+			if tErr != nil {
+				return models.ErrForbidden
+			}
+			if err := validateGraphQLRecordSelection(ctx, caller, targetPT, readStatus, sel.Selections); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func execGraphQLMutation(ctx context.Context, caller Caller, activeByKey map[string]models.PostType, sel gqlField) (any, error) {
@@ -335,11 +394,11 @@ func execGraphQLMutation(ctx context.Context, caller Caller, activeByKey map[str
 	if err != nil {
 		return nil, err
 	}
-	return shapeGraphQLRecord(res.Data, sel.Selections), nil
+	return shapeGraphQLRecord(res.Data, sel.Selections, pascalCase(matched.Key)), nil
 }
 
 func buildQueryOptionsFromArgs(args map[string]any, selections []gqlField, pt models.PostType) QueryOptions {
-	opts := QueryOptions{}
+	opts := QueryOptions{Pagination: PaginationSpec{WithCount: true}}
 	if loc, ok := args["locale"].(string); ok {
 		opts.Locale = loc
 	}
@@ -418,7 +477,7 @@ func buildPopulateFromSelections(selections []gqlField) PopulateSpec {
 	return spec
 }
 
-func shapeGraphQLRecord(record map[string]any, selections []gqlField) map[string]any {
+func shapeGraphQLRecord(record map[string]any, selections []gqlField, typeName string) map[string]any {
 	if len(selections) == 0 {
 		return record
 	}
@@ -428,6 +487,10 @@ func shapeGraphQLRecord(record map[string]any, selections []gqlField) map[string
 		if sel.Alias != "" {
 			outKey = sel.Alias
 		}
+		if sel.Name == "__typename" {
+			out[outKey] = typeName
+			continue
+		}
 		val, exists := record[sel.Name]
 		if !exists {
 			out[outKey] = nil
@@ -435,13 +498,13 @@ func shapeGraphQLRecord(record map[string]any, selections []gqlField) map[string
 		}
 		if len(sel.Selections) > 0 {
 			if m, ok := val.(map[string]any); ok {
-				out[outKey] = shapeGraphQLRecord(m, sel.Selections)
+				out[outKey] = shapeGraphQLRecord(m, sel.Selections, "")
 				continue
 			}
 			if list, ok := val.([]map[string]any); ok {
 				shaped := make([]map[string]any, 0, len(list))
 				for _, item := range list {
-					shaped = append(shaped, shapeGraphQLRecord(item, sel.Selections))
+					shaped = append(shaped, shapeGraphQLRecord(item, sel.Selections, ""))
 				}
 				out[outKey] = shaped
 				continue
