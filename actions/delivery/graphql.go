@@ -85,11 +85,28 @@ func ExecuteGraphQL(ctx context.Context, caller Caller, req GraphQLRequest) (Gra
 
 	data := map[string]any{}
 	var errs []GraphQLError
+	ext := activeGraphQLExtensions(ctx)
 
 	for _, sel := range op.Selections {
 		outKey := sel.Name
 		if sel.Alias != "" {
 			outKey = sel.Alias
+		}
+		if ext.IsOperationDisabled(sel.Name) {
+			errs = append(errs, GraphQLError{
+				Message: "GraphQL operation is disabled: " + sel.Name,
+				Code:    "OPERATION_DISABLED",
+			})
+			continue
+		}
+		if customDef, hasCustom := ext.LookupResolver(op.Kind, sel.Name); hasCustom {
+			val, execErr := executeCustomResolver(ctx, caller, customDef, sel)
+			if execErr != nil {
+				errs = append(errs, toGraphQLError(execErr))
+				continue
+			}
+			data[outKey] = val
+			continue
 		}
 		if op.Kind == "mutation" {
 			val, execErr := execGraphQLMutation(ctx, caller, activeByKey, sel)
@@ -101,7 +118,7 @@ func ExecuteGraphQL(ctx context.Context, caller Caller, req GraphQLRequest) (Gra
 			continue
 		}
 		if sel.Name == "__schema" {
-			data[outKey] = introspectSchema(ctx, caller, activeByKey)
+			data[outKey] = introspectSchema(ctx, caller, activeByKey, ext)
 			continue
 		}
 		val, execErr := execGraphQLQueryField(ctx, caller, activeByKey, sel, settings)
@@ -132,7 +149,7 @@ func toGraphQLError(err error) GraphQLError {
 	return GraphQLError{Message: "Query execution failed.", Code: "INTERNAL_ERROR"}
 }
 
-func introspectSchema(ctx context.Context, caller Caller, activeByKey map[string]models.PostType) map[string]any {
+func introspectSchema(ctx context.Context, caller Caller, activeByKey map[string]models.PostType, ext *GraphQLExtensions) map[string]any {
 	keys := make([]string, 0, len(activeByKey))
 	for k := range activeByKey {
 		keys = append(keys, k)
@@ -141,6 +158,10 @@ func introspectSchema(ctx context.Context, caller Caller, activeByKey map[string
 	typesList := make([]map[string]any, 0, len(keys))
 	for _, k := range keys {
 		pt := activeByKey[k]
+		pol, hasPolicy, polErr := GetPolicy(ctx, pt.ID)
+		if polErr != nil || (hasPolicy && !pol.GraphQLEnabled) {
+			continue
+		}
 		policy, err := authorizeTypeAction(ctx, caller, pt, "read", "published")
 		if err != nil {
 			continue
@@ -162,6 +183,16 @@ func introspectSchema(ctx context.Context, caller Caller, activeByKey map[string
 			"fields": fieldNames,
 		})
 	}
+	if ext != nil {
+		for _, ct := range ext.CustomTypes() {
+			typesList = append(typesList, map[string]any{
+				"name":   ct.Name,
+				"key":    strings.ToLower(ct.Name),
+				"kind":   "custom",
+				"fields": ct.Fields,
+			})
+		}
+	}
 	return map[string]any{"types": typesList}
 }
 
@@ -179,6 +210,11 @@ func execGraphQLQueryField(ctx context.Context, caller Caller, activeByKey map[s
 	pt, ok := activeByKey[typeKey]
 	if !ok {
 		return nil, &models.ValidationError{Message: "Unknown GraphQL field: " + sel.Name}
+	}
+	if pol, hasPolicy, polErr := GetPolicy(ctx, pt.ID); polErr != nil {
+		return nil, polErr
+	} else if hasPolicy && !pol.GraphQLEnabled {
+		return nil, models.ErrForbidden
 	}
 
 	opts := buildQueryOptionsFromArgs(sel.Args, sel.Selections, pt)
@@ -265,6 +301,11 @@ func execGraphQLMutation(ctx context.Context, caller Caller, activeByKey map[str
 	}
 	if matched == nil {
 		return nil, &models.ValidationError{Message: "Unknown target type for mutation: " + sel.Name}
+	}
+	if pol, hasPolicy, polErr := GetPolicy(ctx, matched.ID); polErr != nil {
+		return nil, polErr
+	} else if hasPolicy && !pol.GraphQLEnabled {
+		return nil, models.ErrForbidden
 	}
 	docID, _ := sel.Args["documentId"].(string)
 	locale, _ := sel.Args["locale"].(string)
