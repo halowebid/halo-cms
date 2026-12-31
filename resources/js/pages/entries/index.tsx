@@ -1,13 +1,17 @@
 import { Form, Link } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 import { PlusIcon, SearchIcon } from "lucide-react"
+import { useState } from "react"
 
 import type { Entry, PostType } from "@/types/content"
 
 import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { HStack } from "@/components/ui/hstack"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import {
   Table,
   TableCaption,
@@ -18,14 +22,154 @@ import {
   TableBody,
 } from "@/components/ui/table"
 import { Text } from "@/components/ui/text"
+import { useEventCallback } from "@/hooks/use-event-callback"
 import { Workspace } from "@/layouts/workspace"
 import { tokens } from "@/styles/tokens.stylex"
+
+type BulkEntryAction = "publish" | "unpublish" | "trash" | "restore" | null
 
 const statusFilters = [
   { value: "", label: "All" },
   { value: "draft", label: "Drafts" },
   { value: "in_trash", label: "Trash" },
 ]
+
+function buildEntriesListURL(
+  base: string,
+  current: { search: string; status: string },
+  next: { search?: string; status?: string; page?: number },
+) {
+  const params = new URLSearchParams()
+  const nextSearch = next.search ?? current.search
+  const nextStatus = next.status ?? current.status
+  const nextPage = next.page ?? 1
+
+  if (nextSearch) params.set("search", nextSearch)
+
+  if (nextStatus) params.set("status", nextStatus)
+
+  if (nextPage > 1) params.set("page", String(nextPage))
+
+  const query = params.toString()
+
+  return query ? `${base}?${query}` : base
+}
+
+export function EntriesToolbar({
+  base,
+  label,
+  plural,
+  search,
+  status,
+}: {
+  base: string
+  label: string
+  plural: string
+  search: string
+  status: string
+}) {
+  return (
+    <Box render={<div {...stylex.props(styles.toolbar)} />}>
+      <Form action={base} method="get" {...stylex.props(styles.searchForm)}>
+        {({ processing }) => (
+          <Box render={<div {...stylex.props(styles.search)} />}>
+            {status && <input type="hidden" name="status" value={status} />}
+            <Input
+              key={search}
+              type="search"
+              name="search"
+              aria-label={`Search ${plural}`}
+              placeholder={`Search ${plural}`}
+              defaultValue={search}
+            />
+            <Button variant="outline" type="submit" disabled={processing}>
+              <SearchIcon size={16} aria-hidden />
+              Search
+            </Button>
+            {search && (
+              <Button
+                variant="ghost"
+                render={
+                  <Link
+                    href={buildEntriesListURL(
+                      base,
+                      { search, status },
+                      { search: "" },
+                    )}
+                  />
+                }
+              >
+                Clear
+              </Button>
+            )}
+          </Box>
+        )}
+      </Form>
+      <Box
+        render={
+          <nav aria-label="Status filter" {...stylex.props(styles.actions)} />
+        }
+      >
+        {statusFilters.map((item) => (
+          <Button
+            key={item.value || "all"}
+            size="sm"
+            variant={status === item.value ? "secondary" : "ghost"}
+            render={
+              <Link
+                href={buildEntriesListURL(
+                  base,
+                  { search, status },
+                  { status: item.value, page: 1 },
+                )}
+                aria-current={status === item.value ? "page" : undefined}
+              />
+            }
+          >
+            {item.label}
+          </Button>
+        ))}
+      </Box>
+      <Button
+        render={<Link href={`${base}/create`} />}
+        size="sm"
+        xstyle={styles.create}
+      >
+        <PlusIcon size={16} aria-hidden />
+        New {label}
+      </Button>
+    </Box>
+  )
+}
+
+export function EntriesEmptyState({
+  base,
+  search,
+  status,
+}: {
+  base: string
+  search: string
+  status: string
+}) {
+  const message = search
+    ? "No matches. Try a different search or clear your filters."
+    : status === "in_trash"
+      ? "Trash is empty."
+      : status
+        ? "No entries in this status."
+        : "No entries yet. Create one to get started."
+
+  return (
+    <Box render={<div {...stylex.props(styles.empty)} />}>
+      <Text tone="muted">{message}</Text>
+      {(search || status) && (
+        <Button variant="outline" size="sm" render={<Link href={base} />}>
+          Clear filters
+        </Button>
+      )}
+    </Box>
+  )
+}
 
 export function EntriesIndex({
   postType,
@@ -43,86 +187,68 @@ export function EntriesIndex({
   hasMore: boolean
 }) {
   const base = `/dashboard/content/${postType.id}`
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [pendingAction, setPendingAction] = useState<BulkEntryAction>(null)
 
-  function listURL(next: { search?: string; status?: string; page?: number }) {
-    const params = new URLSearchParams()
-    const nextSearch = next.search ?? search
-    const nextStatus = next.status ?? status
-    const nextPage = next.page ?? 1
+  const pageIds = entries.map((item) => item.id)
+  const pageSet = new Set(pageIds)
+  const selectedSet = new Set(selectedIds.filter((id) => pageSet.has(id)))
+  const selectedCsv = [...selectedSet].join(",")
+  const allSelected = pageIds.length > 0 && selectedSet.size === pageIds.length
 
-    if (nextSearch) params.set("search", nextSearch)
+  const toggleEntry = useEventCallback((id: string, checked: boolean) => {
+    setSelectedIds((prev) =>
+      checked
+        ? prev.includes(id)
+          ? prev
+          : [...prev, id]
+        : prev.filter((item) => item !== id),
+    )
+    setPendingAction(null)
+  })
 
-    if (nextStatus) params.set("status", nextStatus)
+  const toggleAll = useEventCallback((checked: boolean | "indeterminate") => {
+    setSelectedIds(checked === true ? pageIds : [])
+    setPendingAction(null)
+  })
 
-    if (nextPage > 1) params.set("page", String(nextPage))
+  const clearSelection = useEventCallback(() => {
+    setSelectedIds([])
+    setPendingAction(null)
+  })
 
-    const query = params.toString()
-
-    return query ? `${base}?${query}` : base
-  }
+  const requestPublish = useEventCallback(() => setPendingAction("publish"))
+  const requestUnpublish = useEventCallback(() => setPendingAction("unpublish"))
+  const requestTrash = useEventCallback(() => setPendingAction("trash"))
+  const requestRestore = useEventCallback(() => setPendingAction("restore"))
+  const cancelBulk = useEventCallback(() => setPendingAction(null))
 
   return (
     <Workspace title={postType.plural}>
-      <Box render={<div {...stylex.props(styles.toolbar)} />}>
-        <Form action={base} method="get" {...stylex.props(styles.searchForm)}>
-          {({ processing }) => (
-            <Box render={<div {...stylex.props(styles.search)} />}>
-              {status && <input type="hidden" name="status" value={status} />}
-              <Input
-                key={search}
-                type="search"
-                name="search"
-                aria-label={`Search ${postType.plural}`}
-                placeholder={`Search ${postType.plural}`}
-                defaultValue={search}
-              />
-              <Button variant="outline" type="submit" disabled={processing}>
-                <SearchIcon size={16} aria-hidden />
-                Search
-              </Button>
-              {search && (
-                <Button
-                  variant="ghost"
-                  render={<Link href={listURL({ search: "" })} />}
-                >
-                  Clear
-                </Button>
-              )}
-            </Box>
-          )}
-        </Form>
-        <Box
-          render={
-            <nav aria-label="Status filter" {...stylex.props(styles.actions)} />
-          }
-        >
-          {statusFilters.map((item) => (
-            <Button
-              key={item.value || "all"}
-              size="sm"
-              variant={status === item.value ? "secondary" : "ghost"}
-              render={
-                <Link
-                  href={listURL({ status: item.value, page: 1 })}
-                  aria-current={status === item.value ? "page" : undefined}
-                />
-              }
-            >
-              {item.label}
-            </Button>
-          ))}
-        </Box>
-        <Button
-          render={<Link href={`${base}/create`} />}
-          size="sm"
-          xstyle={styles.create}
-        >
-          <PlusIcon size={16} aria-hidden />
-          New {postType.label}
-        </Button>
-      </Box>
+      <EntriesToolbar
+        base={base}
+        label={postType.label}
+        plural={postType.plural}
+        search={search}
+        status={status}
+      />
       {entries.length > 0 ? (
         <>
+          {selectedSet.size > 0 && (
+            <BulkEntriesActionBar
+              bulkPath={`${base}/bulk`}
+              defaultLocale={postType.defaultLocale}
+              pendingAction={pendingAction}
+              selectedCount={selectedSet.size}
+              selectedCsv={selectedCsv}
+              onCancel={cancelBulk}
+              onClear={clearSelection}
+              onRequestPublish={requestPublish}
+              onRequestRestore={requestRestore}
+              onRequestTrash={requestTrash}
+              onRequestUnpublish={requestUnpublish}
+            />
+          )}
           <Box render={<div {...stylex.props(styles.desktopList)} />}>
             <Table variant="card" rowBorders>
               <TableCaption>
@@ -130,6 +256,13 @@ export function EntriesIndex({
               </TableCaption>
               <TableHeader>
                 <TableRow>
+                  <TableHead scope="col">
+                    <Checkbox
+                      aria-label="Select all entries on page"
+                      checked={allSelected}
+                      onCheckedChange={toggleAll}
+                    />
+                  </TableHead>
                   <TableHead scope="col">Title</TableHead>
                   <TableHead scope="col">Status</TableHead>
                   <TableHead scope="col">Actions</TableHead>
@@ -137,7 +270,13 @@ export function EntriesIndex({
               </TableHeader>
               <TableBody>
                 {entries.map((entry) => (
-                  <EntryRow key={entry.id} entry={entry} base={base} />
+                  <EntryRow
+                    key={entry.id}
+                    entry={entry}
+                    base={base}
+                    selected={selectedSet.has(entry.id)}
+                    onToggleSelect={toggleEntry}
+                  />
                 ))}
               </TableBody>
             </Table>
@@ -151,57 +290,31 @@ export function EntriesIndex({
             }
           >
             {entries.map((entry) => (
-              <Box
+              <MobileEntryItem
                 key={entry.id}
-                render={<li {...stylex.props(styles.mobileEntry)} />}
-              >
-                <Link
-                  href={`${base}/${entry.id}/edit`}
-                  {...stylex.props(styles.title)}
-                >
-                  {entry.title || "Untitled"}
-                </Link>
-                <Box render={<div {...stylex.props(styles.mobileDetails)} />}>
-                  <Badge variant="secondary">{entryStatus(entry)}</Badge>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    render={
-                      <Link
-                        href={`${base}/${entry.id}/edit`}
-                        aria-label={`Edit ${entry.title || "Untitled"}`}
-                      />
-                    }
-                  >
-                    Edit
-                  </Button>
-                </Box>
-              </Box>
+                entry={entry}
+                base={base}
+                selected={selectedSet.has(entry.id)}
+                onToggleSelect={toggleEntry}
+              />
             ))}
           </Box>
         </>
       ) : (
-        <Box render={<div {...stylex.props(styles.empty)} />}>
-          <Text tone="muted">
-            {search
-              ? "No matches. Try a different search or clear your filters."
-              : status === "in_trash"
-                ? "Trash is empty."
-                : status
-                  ? "No entries in this status."
-                  : "No entries yet. Create one to get started."}
-          </Text>
-          {(search || status) && (
-            <Button variant="outline" size="sm" render={<Link href={base} />}>
-              Clear filters
-            </Button>
-          )}
-        </Box>
+        <EntriesEmptyState base={base} search={search} status={status} />
       )}
       <Box render={<div {...stylex.props(styles.actions)} />}>
         {page > 1 && (
           <Button
-            render={<Link href={listURL({ page: page - 1 })} />}
+            render={
+              <Link
+                href={buildEntriesListURL(
+                  base,
+                  { search, status },
+                  { page: page - 1 },
+                )}
+              />
+            }
             variant="outline"
           >
             Previous
@@ -210,7 +323,15 @@ export function EntriesIndex({
 
         {hasMore && (
           <Button
-            render={<Link href={listURL({ page: page + 1 })} />}
+            render={
+              <Link
+                href={buildEntriesListURL(
+                  base,
+                  { search, status },
+                  { page: page + 1 },
+                )}
+              />
+            }
             variant="outline"
           >
             Next
@@ -240,12 +361,189 @@ function entryStatus(entry: Entry) {
   return "Draft"
 }
 
-export function EntryRow({ entry, base }: { entry: Entry; base: string }) {
+const bulkActionLabels: Record<Exclude<BulkEntryAction, null>, string> = {
+  publish: "Publish",
+  unpublish: "Unpublish",
+  trash: "Move to trash",
+  restore: "Restore",
+}
+
+export function BulkEntriesActionBar({
+  bulkPath,
+  defaultLocale,
+  selectedCount,
+  selectedCsv,
+  pendingAction,
+  onRequestPublish,
+  onRequestUnpublish,
+  onRequestTrash,
+  onRequestRestore,
+  onCancel,
+  onClear,
+}: {
+  bulkPath: string
+  defaultLocale?: string
+  selectedCount: number
+  selectedCsv: string
+  pendingAction: BulkEntryAction
+  onRequestPublish: () => void
+  onRequestUnpublish: () => void
+  onRequestTrash: () => void
+  onRequestRestore: () => void
+  onCancel: () => void
+  onClear: () => void
+}) {
+  return (
+    <Box
+      render={
+        <section
+          aria-label="Bulk entry actions"
+          {...stylex.props(styles.bulkBar)}
+        />
+      }
+    >
+      <HStack>
+        <Text>{selectedCount} selected</Text>
+        <Button size="sm" variant="outline" onClick={onRequestPublish}>
+          Publish
+        </Button>
+        <Button size="sm" variant="outline" onClick={onRequestUnpublish}>
+          Unpublish
+        </Button>
+        <Button size="sm" variant="outline" onClick={onRequestRestore}>
+          Restore
+        </Button>
+        <Button size="sm" variant="destructive" onClick={onRequestTrash}>
+          Trash
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onClear}>
+          Clear
+        </Button>
+      </HStack>
+      {pendingAction !== null && (
+        <Form action={bulkPath} method="post" onSuccess={onClear}>
+          {({ errors, processing }) => (
+            <HStack>
+              <input type="hidden" name="action" value={pendingAction} />
+              <input type="hidden" name="locale" value={defaultLocale ?? ""} />
+              <input type="hidden" name="documentIdsCsv" value={selectedCsv} />
+              <Text>
+                Confirm {bulkActionLabels[pendingAction]} for {selectedCount}{" "}
+                {selectedCount === 1 ? "entry" : "entries"}?
+              </Text>
+              <Button
+                size="sm"
+                type="submit"
+                variant={pendingAction === "trash" ? "destructive" : "default"}
+                disabled={processing}
+              >
+                {processing
+                  ? "Applying..."
+                  : `Confirm ${bulkActionLabels[pendingAction]}`}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                type="button"
+                onClick={onCancel}
+              >
+                Cancel
+              </Button>
+              {errors.form && (
+                <Text role="alert" tone="destructive">
+                  {errors.form}
+                </Text>
+              )}
+            </HStack>
+          )}
+        </Form>
+      )}
+    </Box>
+  )
+}
+
+export function MobileEntryItem({
+  entry,
+  base,
+  selected,
+  onToggleSelect,
+}: {
+  entry: Entry
+  base: string
+  selected: boolean
+  onToggleSelect: (id: string, checked: boolean) => void
+}) {
+  const title = entry.title || "Untitled"
+
+  const handleChecked = useEventCallback(
+    (checked: boolean | "indeterminate") => {
+      onToggleSelect(entry.id, checked === true)
+    },
+  )
+
+  return (
+    <Box render={<li {...stylex.props(styles.mobileEntry)} />}>
+      <HStack>
+        <Label htmlFor={`mobile-entry-${entry.id}`}>
+          <Checkbox
+            id={`mobile-entry-${entry.id}`}
+            aria-label={`Select ${title}`}
+            checked={selected}
+            onCheckedChange={handleChecked}
+          />
+        </Label>
+        <Link href={`${base}/${entry.id}/edit`} {...stylex.props(styles.title)}>
+          {title}
+        </Link>
+      </HStack>
+      <Box render={<div {...stylex.props(styles.mobileDetails)} />}>
+        <Badge variant="secondary">{entryStatus(entry)}</Badge>
+        <Button
+          variant="ghost"
+          size="sm"
+          render={
+            <Link
+              href={`${base}/${entry.id}/edit`}
+              aria-label={`Edit ${title}`}
+            />
+          }
+        >
+          Edit
+        </Button>
+      </Box>
+    </Box>
+  )
+}
+
+export function EntryRow({
+  entry,
+  base,
+  selected,
+  onToggleSelect,
+}: {
+  entry: Entry
+  base: string
+  selected: boolean
+  onToggleSelect: (id: string, checked: boolean) => void
+}) {
   const title = entry.title || "Untitled"
   const href = `${base}/${entry.id}/edit`
 
+  const handleChecked = useEventCallback(
+    (checked: boolean | "indeterminate") => {
+      onToggleSelect(entry.id, checked === true)
+    },
+  )
+
   return (
     <TableRow>
+      <TableCell>
+        <Checkbox
+          aria-label={`Select ${title}`}
+          checked={selected}
+          onCheckedChange={handleChecked}
+        />
+      </TableCell>
       <TableCell>
         <Link href={href} {...stylex.props(styles.title)}>
           {title}
@@ -273,6 +571,16 @@ const styles = stylex.create({
     alignItems: "center",
     gap: "0.5rem",
     flexWrap: "wrap",
+  },
+  bulkBar: {
+    display: "grid",
+    gap: "0.5rem",
+    padding: "0.75rem 1rem",
+    borderColor: tokens["--border"],
+    borderStyle: "solid",
+    borderWidth: 1,
+    borderRadius: tokens["--radius"],
+    backgroundColor: tokens["--card"],
   },
   actions: {
     display: "flex",

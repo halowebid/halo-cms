@@ -32,6 +32,9 @@ interface DashboardProps {
   menuManageContent?: boolean
   overview?: Overview
   members?: MemberPage
+  staffSearch?: string
+  staffStatus?: string
+  staffSort?: string
   oidcMembers?: OIDCMemberPage
   roles?: RoleSummary[]
   roleAssignments?: RoleAssignment[]
@@ -58,6 +61,9 @@ export function DashboardContent({
   site,
   siteStatus,
   members,
+  staffSearch,
+  staffStatus,
+  staffSort,
   adminID,
   oidcMembers,
   roles,
@@ -78,7 +84,13 @@ export function DashboardContent({
   if (section === "users" && members && adminID) {
     return (
       <Stack>
-        <PasswordMembers members={members} adminID={adminID} />
+        <PasswordMembers
+          members={members}
+          adminID={adminID}
+          search={staffSearch}
+          status={staffStatus}
+          sort={staffSort}
+        />
         <RolesPanel
           adminID={adminID}
           assignments={roleAssignments}

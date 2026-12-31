@@ -8,6 +8,7 @@ import type { MediaAsset, MediaFolder } from "@/types/content"
 import { MediaAIBackfillPanel } from "@/components/media-ai-backfill"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogPanel,
@@ -62,6 +63,42 @@ export function MediaLibrary({
   kind: string
 }) {
   const filtered = search !== "" || kind !== ""
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false)
+
+  const assetIds = assets.map((item) => item.id)
+  const assetSet = new Set(assetIds)
+  const selectedSet = new Set(selectedIds.filter((id) => assetSet.has(id)))
+  const selectedCsv = [...selectedSet].join(",")
+
+  const allSelected =
+    assetIds.length > 0 && selectedSet.size === assetIds.length
+
+  const toggleAsset = useEventCallback((id: string, checked: boolean) => {
+    setSelectedIds((prev) =>
+      checked
+        ? prev.includes(id)
+          ? prev
+          : [...prev, id]
+        : prev.filter((item) => item !== id),
+    )
+    setConfirmBulkDelete(false)
+  })
+
+  const toggleAllAssets = useEventCallback(
+    (checked: boolean | "indeterminate") => {
+      setSelectedIds(checked === true ? assetIds : [])
+      setConfirmBulkDelete(false)
+    },
+  )
+
+  const clearSelection = useEventCallback(() => {
+    setSelectedIds([])
+    setConfirmBulkDelete(false)
+  })
+
+  const requestBulkDelete = useEventCallback(() => setConfirmBulkDelete(true))
+  const cancelBulkDelete = useEventCallback(() => setConfirmBulkDelete(false))
 
   const clearFiltersURL = currentFolder
     ? `/dashboard/media?folder=${encodeURIComponent(currentFolder)}`
@@ -87,21 +124,43 @@ export function MediaLibrary({
         />
         {assets.length > 0 ? (
           <Box render={<div {...stylex.props(styles.compactStack)} />}>
-            <Text size="small" tone="muted">
-              <output>
-                {assets.length} {assets.length === 1 ? "asset" : "assets"}
-              </output>
-            </Text>
+            <HStack>
+              <Text size="small" tone="muted">
+                <output>
+                  {assets.length} {assets.length === 1 ? "asset" : "assets"}
+                </output>
+              </Text>
+              <Label htmlFor="select-all-media">
+                <Checkbox
+                  id="select-all-media"
+                  checked={allSelected}
+                  onCheckedChange={toggleAllAssets}
+                />
+                Select all
+              </Label>
+            </HStack>
+            {selectedSet.size > 0 && (
+              <BulkMediaActionBar
+                confirming={confirmBulkDelete}
+                selectedCount={selectedSet.size}
+                selectedCsv={selectedCsv}
+                onCancel={cancelBulkDelete}
+                onClear={clearSelection}
+                onRequestDelete={requestBulkDelete}
+              />
+            )}
             <Box
               render={
                 <section aria-label="Assets" {...stylex.props(styles.grid)} />
               }
             >
               {assets.map((asset) => (
-                <MediaAssetCard
+                <MediaAssetSelectableCard
                   key={asset.id}
                   asset={asset}
                   folders={folders}
+                  selected={selectedSet.has(asset.id)}
+                  onToggleSelect={toggleAsset}
                 />
               ))}
             </Box>
@@ -462,6 +521,119 @@ export function MediaFilterBar({
   )
 }
 
+export function BulkMediaActionBar({
+  selectedCount,
+  selectedCsv,
+  confirming,
+  onRequestDelete,
+  onCancel,
+  onClear,
+}: {
+  selectedCount: number
+  selectedCsv: string
+  confirming: boolean
+  onRequestDelete: () => void
+  onCancel: () => void
+  onClear: () => void
+}) {
+  return (
+    <Box
+      render={
+        <section
+          aria-label="Bulk media actions"
+          {...stylex.props(styles.bulkMediaBar)}
+        />
+      }
+    >
+      <HStack>
+        <Text>{selectedCount} selected</Text>
+        {!confirming && (
+          <Button size="sm" variant="destructive" onClick={onRequestDelete}>
+            Delete selected
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" onClick={onClear}>
+          Clear selection
+        </Button>
+      </HStack>
+      {confirming && (
+        <Form
+          action="/dashboard/media/assets/bulk-delete"
+          method="post"
+          onSuccess={onClear}
+        >
+          {({ errors, processing }) => (
+            <HStack>
+              <input type="hidden" name="assetIdsCsv" value={selectedCsv} />
+              <Text>
+                Delete {selectedCount}{" "}
+                {selectedCount === 1 ? "asset" : "assets"} permanently? Assets
+                used by published content are protected.
+              </Text>
+              <Button
+                size="sm"
+                type="submit"
+                variant="destructive"
+                disabled={processing}
+              >
+                {processing ? "Deleting..." : "Confirm delete"}
+              </Button>
+              <Button
+                size="sm"
+                type="button"
+                variant="ghost"
+                onClick={onCancel}
+              >
+                Cancel
+              </Button>
+              {errors.form && (
+                <Text role="alert" tone="destructive">
+                  {errors.form}
+                </Text>
+              )}
+            </HStack>
+          )}
+        </Form>
+      )}
+    </Box>
+  )
+}
+
+export function MediaAssetSelectableCard({
+  asset,
+  folders,
+  selected,
+  onToggleSelect,
+}: {
+  asset: MediaAsset
+  folders: MediaFolder[]
+  selected: boolean
+  onToggleSelect: (id: string, checked: boolean) => void
+}) {
+  const handleChecked = useEventCallback(
+    (checked: boolean | "indeterminate") => {
+      onToggleSelect(asset.id, checked === true)
+    },
+  )
+
+  return (
+    <Box render={<div {...stylex.props(styles.assetCardShell)} />}>
+      <Box render={<div {...stylex.props(styles.assetSelectRow)} />}>
+        <Label htmlFor={`select-media-${asset.id}`}>
+          <Checkbox
+            id={`select-media-${asset.id}`}
+            aria-label={`Select ${asset.name}`}
+            checked={selected}
+            onCheckedChange={handleChecked}
+          />
+          Select
+        </Label>
+      </Box>
+      <MediaAssetCard asset={asset} folders={folders} />
+    </Box>
+  )
+}
+
 export function MediaAssetCard({
   asset,
   folders,
@@ -624,6 +796,26 @@ export { MediaLibrary as default }
 
 const styles = stylex.create({
   compactStack: { display: "grid", gap: "0.5rem" },
+  bulkMediaBar: {
+    display: "grid",
+    gap: "0.5rem",
+    padding: "0.75rem 1rem",
+    borderRadius: tokens["--radius"],
+    borderStyle: "solid",
+    borderWidth: 1,
+    borderColor: tokens["--card-border"],
+    backgroundColor: tokens["--card"],
+  },
+  assetCardShell: {
+    display: "grid",
+    gap: "0.25rem",
+    minInlineSize: 0,
+  },
+  assetSelectRow: {
+    display: "flex",
+    alignItems: "center",
+    paddingInline: "0.25rem",
+  },
   headerActions: { display: "flex", flexWrap: "wrap", gap: "0.5rem" },
   filters: {
     display: "grid",

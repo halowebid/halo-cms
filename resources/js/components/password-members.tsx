@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Heading } from "@/components/ui/heading"
 import { HStack } from "@/components/ui/hstack"
+import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
   Select,
@@ -41,12 +42,120 @@ export interface MemberPage {
   last_page: number
 }
 
+const staffStatusLabels = {
+  "": "All statuses",
+  active: "Active",
+  in_trash: "Inactive",
+}
+
+const staffSortLabels = {
+  email_asc: "Email (A-Z)",
+  email_desc: "Email (Z-A)",
+  name_asc: "Name (A-Z)",
+  name_desc: "Name (Z-A)",
+}
+
+function buildStaffURL(
+  page: number,
+  search: string,
+  status: string,
+  sort: string,
+): string {
+  const params = new URLSearchParams()
+
+  if (search) params.set("search", search)
+
+  if (status) params.set("status", status)
+
+  if (sort && sort !== "email_asc") params.set("sort", sort)
+
+  if (page > 1) params.set("page", String(page))
+
+  const qs = params.toString()
+
+  return qs ? `${usersPath}?${qs}` : usersPath
+}
+
+export function StaffFilterBar({
+  search,
+  status,
+  sort,
+}: {
+  search: string
+  status: string
+  sort: string
+}) {
+  const hasFilters = search !== "" || status !== "" || sort !== "email_asc"
+
+  return (
+    <Form action={usersPath} method="get">
+      {({ processing }) => (
+        <HStack>
+          <Input
+            key={search}
+            type="search"
+            name="search"
+            aria-label="Search staff by name or email"
+            placeholder="Search name or email"
+            defaultValue={search}
+          />
+          <Select
+            key={`status-${status}`}
+            defaultValue={status}
+            items={staffStatusLabels}
+            name="status"
+          >
+            <SelectTrigger aria-label="Filter staff by status">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="">All statuses</SelectItem>
+              <SelectItem value="active">Active</SelectItem>
+              <SelectItem value="in_trash">Inactive</SelectItem>
+            </SelectPopup>
+          </Select>
+          <Select
+            key={`sort-${sort}`}
+            defaultValue={sort}
+            items={staffSortLabels}
+            name="sort"
+          >
+            <SelectTrigger aria-label="Sort staff list">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="email_asc">Email (A-Z)</SelectItem>
+              <SelectItem value="email_desc">Email (Z-A)</SelectItem>
+              <SelectItem value="name_asc">Name (A-Z)</SelectItem>
+              <SelectItem value="name_desc">Name (Z-A)</SelectItem>
+            </SelectPopup>
+          </Select>
+          <Button type="submit" variant="outline" disabled={processing}>
+            Apply
+          </Button>
+          {hasFilters && (
+            <Button variant="ghost" render={<Link href={usersPath} />}>
+              Clear
+            </Button>
+          )}
+        </HStack>
+      )}
+    </Form>
+  )
+}
+
 export function PasswordMembers({
   members,
   adminID,
+  search = "",
+  status = "",
+  sort = "email_asc",
 }: {
   members: MemberPage
   adminID: string
+  search?: string
+  status?: string
+  sort?: string
 }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [pendingAction, setPendingAction] = useState<BulkAction>(null)
@@ -104,6 +213,7 @@ export function PasswordMembers({
   return (
     <Stack>
       <NewPasswordMember />
+      <StaffFilterBar search={search} status={status} sort={sort} />
       <HStack>
         <Heading render={<h2>Existing users</h2>} />
         {eligibleIds.length > 0 && (
@@ -142,7 +252,14 @@ export function PasswordMembers({
         {members.current_page > 1 && (
           <Button
             render={
-              <Link href={`${usersPath}?page=${members.current_page - 1}`} />
+              <Link
+                href={buildStaffURL(
+                  members.current_page - 1,
+                  search,
+                  status,
+                  sort,
+                )}
+              />
             }
             variant="outline"
           >
@@ -152,7 +269,14 @@ export function PasswordMembers({
         {members.current_page < members.last_page && (
           <Button
             render={
-              <Link href={`${usersPath}?page=${members.current_page + 1}`} />
+              <Link
+                href={buildStaffURL(
+                  members.current_page + 1,
+                  search,
+                  status,
+                  sort,
+                )}
+              />
             }
             variant="outline"
           >
