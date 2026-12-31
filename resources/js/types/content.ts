@@ -459,10 +459,18 @@ export interface DeliveryPolicy {
 export interface DeliverySettings {
   graphqlEnabled: boolean
   openapiPublic: boolean
+  recordApiHistory: boolean
   maxPageSize: number
   maxDepth: number
   maxQueryCost: number
   updatedAt?: string
+}
+
+export interface LocaleItem {
+  code: string
+  name: string
+  isDefault: boolean
+  createdAt?: string
 }
 
 export interface Webhook {

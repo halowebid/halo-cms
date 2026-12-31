@@ -275,12 +275,20 @@ export function DeliverySettingsPanel({
     () => settings.openapiPublic,
   )
 
+  const [recordApiHistory, setRecordApiHistory] = useState(
+    () => settings.recordApiHistory,
+  )
+
   const handleGraphqlChange = useEventCallback((checked: boolean) => {
     setGraphqlEnabled(checked)
   })
 
   const handleOpenapiChange = useEventCallback((checked: boolean) => {
     setOpenapiPublic(checked)
+  })
+
+  const handleRecordApiHistoryChange = useEventCallback((checked: boolean) => {
+    setRecordApiHistory(checked)
   })
 
   return (
@@ -319,6 +327,21 @@ export function DeliverySettingsPanel({
                 />
                 <Label htmlFor="del-openapi">
                   Expose public /api/openapi.json
+                </Label>
+              </HStack>
+              <HStack>
+                <input
+                  type="hidden"
+                  name="recordApiHistory"
+                  value={recordApiHistory ? "true" : "false"}
+                />
+                <Checkbox
+                  id="del-api-history"
+                  checked={recordApiHistory}
+                  onCheckedChange={handleRecordApiHistoryChange}
+                />
+                <Label htmlFor="del-api-history">
+                  Record revision history for REST API writes
                 </Label>
               </HStack>
               <Box render={<div {...stylex.props(styles.grid)} />}>

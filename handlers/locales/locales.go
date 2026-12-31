@@ -8,6 +8,7 @@ import (
 	localeactions "github.com/halowebid/halo-cms/actions/locales"
 	"github.com/halowebid/halo-cms/handlers/accounts"
 	"github.com/halowebid/halo-cms/models"
+	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -41,6 +42,25 @@ func Index(r *web.Request) *web.Response {
 	})
 }
 
+func Workspace(r *web.Request) *web.Response {
+	items, err := localeactions.List(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	def, err := localeactions.DefaultCode(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return inertia.Render("locales/index", inertia.Props{
+		"locales":       items,
+		"defaultLocale": def,
+	})
+}
+
+func isInertiaRequest(r *web.Request) bool {
+	return r.Header.Get("X-Inertia") != ""
+}
+
 func Store(r *web.Request) *web.Response {
 	input, err := r.Validate[createLocaleInput]()
 	if err != nil {
@@ -48,7 +68,10 @@ func Store(r *web.Request) *web.Response {
 	}
 	item, err := localeactions.Create(r, accounts.Actor(r), input.Code, input.Name, input.MakeDefault)
 	if err != nil {
-		return respondError(err)
+		return respondError(r, err)
+	}
+	if isInertiaRequest(r) {
+		return web.Redirect("/dashboard/settings/locales").WithStatus(http.StatusSeeOther)
 	}
 	return web.JSON(map[string]any{"locale": item}).WithStatus(http.StatusCreated)
 }
@@ -57,7 +80,10 @@ func MakeDefault(r *web.Request) *web.Response {
 	code := strings.TrimSpace(r.PathValue("code"))
 	item, err := localeactions.SetDefault(r, accounts.Actor(r), code)
 	if err != nil {
-		return respondError(err)
+		return respondError(r, err)
+	}
+	if isInertiaRequest(r) {
+		return web.Redirect("/dashboard/settings/locales").WithStatus(http.StatusSeeOther)
 	}
 	return web.JSON(map[string]any{"locale": item})
 }
@@ -66,7 +92,7 @@ func Impact(r *web.Request) *web.Response {
 	code := strings.TrimSpace(r.PathValue("code"))
 	impact, err := localeactions.PreviewDelete(r, code)
 	if err != nil {
-		return respondError(err)
+		return respondError(r, err)
 	}
 	return web.JSON(map[string]any{"impact": impact})
 }
@@ -76,14 +102,25 @@ func Destroy(r *web.Request) *web.Response {
 	confirm := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("confirm")), "true")
 	impact, err := localeactions.Delete(r, accounts.Actor(r), code, confirm)
 	if err != nil {
-		return respondError(err)
+		return respondError(r, err)
+	}
+	if isInertiaRequest(r) {
+		return web.Redirect("/dashboard/settings/locales").WithStatus(http.StatusSeeOther)
 	}
 	return web.JSON(map[string]any{"deleted": code, "impact": impact})
 }
 
-func respondError(err error) *web.Response {
+func respondError(r *web.Request, err error) *web.Response {
 	var valErr *models.ValidationError
 	if errors.As(err, &valErr) {
+		if isInertiaRequest(r) {
+			for k, msgs := range valErr.Fields {
+				if len(msgs) > 0 {
+					return web.Invalid(k, msgs[0])
+				}
+			}
+			return web.Invalid("form", valErr.Message)
+		}
 		return web.JSON(map[string]any{
 			"message": valErr.Message,
 			"errors":  valErr.Fields,

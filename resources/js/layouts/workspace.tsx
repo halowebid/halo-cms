@@ -12,6 +12,7 @@ import {
   FileTextIcon,
   ImageIcon,
   KeyRoundIcon,
+  LanguagesIcon,
   LayoutDashboardIcon,
   LayersIcon,
   MenuIcon,
@@ -378,6 +379,13 @@ export function WorkspaceNavigation({
                   title="Audit log"
                   icon={ScrollTextIcon}
                   active={path.startsWith("/dashboard/audit")}
+                  onNavigate={onNavigate}
+                />
+                <WorkspaceLink
+                  href="/dashboard/settings/locales"
+                  title="Locales"
+                  icon={LanguagesIcon}
+                  active={path.startsWith("/dashboard/settings/locales")}
                   onNavigate={onNavigate}
                 />
                 <WorkspaceLink
