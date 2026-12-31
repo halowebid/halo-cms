@@ -350,6 +350,7 @@ export function EntryEditor({
                 />
               )}
               <EntryFieldsList
+                availableLocales={entry?.availableLocales}
                 fields={postType.fields}
                 values={values}
                 errors={errors}
@@ -734,6 +735,7 @@ function entrySection(field: Field) {
 }
 
 export function EntryFieldsList({
+  availableLocales,
   fields,
   values,
   errors,
@@ -745,6 +747,7 @@ export function EntryFieldsList({
   mediaAssets,
   onChange,
 }: {
+  availableLocales?: string[]
   fields: Field[]
   values: Record<string, FieldValue>
   errors: Record<string, string>
@@ -756,6 +759,10 @@ export function EntryFieldsList({
   mediaAssets?: MediaAsset[]
   onChange: (id: string, value: FieldValue) => void
 }) {
+  const otherDrafts = availableLocales
+    ?.filter((code) => code !== defaultLocale)
+    .join(", ")
+
   const byKey = new Map(fields.map((item) => [item.key, item]))
 
   const sections: Record<ReturnType<typeof entrySection>, ReactNode[]> = {
@@ -782,6 +789,7 @@ export function EntryFieldsList({
         relationOptions={relationOptions}
         mediaAssets={mediaAssets}
         sourceValue={slugSource(field, byKey, values)}
+        otherDrafts={otherDrafts}
         lockedShared={lockedShared}
         defaultLocale={defaultLocale}
         onChange={onChange}
@@ -972,6 +980,7 @@ export function EntryField({
   relationOptions,
   mediaAssets,
   sourceValue,
+  otherDrafts,
   lockedShared,
   defaultLocale,
   onChange,
@@ -983,6 +992,7 @@ export function EntryField({
   relationOptions?: Record<string, RelationOption[]>
   mediaAssets?: MediaAsset[]
   sourceValue?: string
+  otherDrafts?: string
   lockedShared?: boolean
   defaultLocale?: string
   onChange: (id: string, value: FieldValue) => void
@@ -1007,6 +1017,14 @@ export function EntryField({
         preview={lockedShared}
         onChange={change}
       />
+      {!field.localized && !lockedShared && otherDrafts && (
+        <Text tone="muted" size="small">
+          Edits also affect drafts in {otherDrafts}. Published versions stay
+          unchanged.
+          {field.kind === "relation" &&
+            " If a translation is missing, its draft keeps the previous link."}
+        </Text>
+      )}
       {lockedShared && (
         <Text tone="muted" size="small">
           Shared field — edit in default locale ({defaultLocale}).

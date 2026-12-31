@@ -107,6 +107,21 @@ func TestSharedFieldsWithUnresolvedLocaleLinkPreservesLinkAndIsolatesLiveVersion
 		"schemaRevision": {articleType.CandidateID}, "locale": {"fr"}, "expectedDraft": {frE1.DraftID}, "expectedPublished": {frE1.PublishedID},
 	}).AssertValid()
 
+	path := "/dashboard/content/" + articleType.ID + "/" + docID
+	frChanges, err := json.Marshal(map[string]string{ids["title"]: "Unpublished FR"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth.Patch(path, url.Values{
+		"schemaRevision": {articleType.CandidateID}, "locale": {"fr"}, "expectedDraft": {frE1.DraftID},
+		"operationId": {"b42-fr-draft"}, "changesJson": {string(frChanges)}, "clearJson": {"[]"},
+	}).AssertValid()
+	auth.Get(path+"/edit?locale=en").AssertOK().AssertProp("entry.availableLocales", []string{"en", "fr"})
+	frBefore, err := entries.Get(client.Context(), scope, articleType.ID, docID, "fr")
+	if err != nil || frBefore.DraftID == frBefore.PublishedID || frBefore.PublishedID == "" {
+		t.Fatalf("expected an independent French draft and publication: %+v, %v", frBefore, err)
+	}
+
 	// D10: Update TWO shared attributes on EN draft:
 	// 1. sku -> "SKU-SYNCED-DRAFT" (unrelated shared attribute -> MUST sync to FR draft!)
 	// 2. author -> authorEnOnly (lacks FR variant -> MUST be skipped on FR, preserving authorBoth!)
@@ -133,6 +148,12 @@ func TestSharedFieldsWithUnresolvedLocaleLinkPreservesLinkAndIsolatesLiveVersion
 	if err != nil {
 		t.Fatal(err)
 	}
+	if frDraft.DraftID != frBefore.DraftID || frDraft.PublishedID != frBefore.PublishedID || string(frDraft.Values[ids["title"]]) != `"Unpublished FR"` {
+		t.Fatalf("shared edit replaced French work: %+v", frDraft)
+	}
+	if enDraft.PublishedID != enE1.DraftID || enDraft.DraftID == enDraft.PublishedID {
+		t.Fatalf("shared edit changed English publication: %+v", enDraft)
+	}
 	if !strings.Contains(string(frDraft.Values[ids["sku"]]), "SKU-SYNCED-DRAFT") {
 		t.Fatalf("unrelated shared attribute sku failed to sync to FR draft: %+v", frDraft.Values)
 	}
@@ -148,7 +169,7 @@ func TestSharedFieldsWithUnresolvedLocaleLinkPreservesLinkAndIsolatesLiveVersion
 
 	// Check LIVE published FR version (?locale=fr&populate=author): MUST NOT change on a draft edit!
 	frLiveAPI := client.Get("/api/v2/articles/" + docID + "?locale=fr&populate=author").AssertOK()
-	if !strings.Contains(frLiveAPI.Body, "SKU-LIVE") || !strings.Contains(frLiveAPI.Body, "Auteur Bilingue") || strings.Contains(frLiveAPI.Body, "SKU-SYNCED-DRAFT") {
+	if !strings.Contains(frLiveAPI.Body, "Live FR") || strings.Contains(frLiveAPI.Body, "Unpublished FR") || !strings.Contains(frLiveAPI.Body, "SKU-LIVE") || !strings.Contains(frLiveAPI.Body, "Auteur Bilingue") || strings.Contains(frLiveAPI.Body, "SKU-SYNCED-DRAFT") {
 		t.Fatalf("live published FR version changed on draft edit: %s", frLiveAPI.Body)
 	}
 }
