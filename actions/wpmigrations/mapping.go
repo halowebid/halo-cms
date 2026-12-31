@@ -16,12 +16,23 @@ import (
 	"go.laravel.com/numeric"
 )
 
+// FieldValuePolicies configures independent behavior for null, absent, empty string, and empty list
+// values while ensuring numeric 0 and boolean false never trigger unintended fallbacks (W21).
+type FieldValuePolicies struct {
+	OnNull        string `json:"onNull,omitempty"`        // preserve | clear | default
+	OnAbsent      string `json:"onAbsent,omitempty"`      // preserve | clear | default
+	OnEmptyString string `json:"onEmptyString,omitempty"` // write | preserve | clear | default
+	OnEmptyList   string `json:"onEmptyList,omitempty"`   // write | preserve | clear
+	DefaultValue  any    `json:"defaultValue,omitempty"`
+}
+
 type FieldMappingRule struct {
-	SourcePath         string `json:"sourcePath"`
-	DestinationFieldID string `json:"destinationFieldId"`
-	Transform          string `json:"transform"`
-	TableName          string `json:"tableName,omitempty"`
-	JoinColumn         string `json:"joinColumn,omitempty"`
+	SourcePath         string              `json:"sourcePath"`
+	DestinationFieldID string              `json:"destinationFieldId"`
+	Transform          string              `json:"transform"`
+	TableName          string              `json:"tableName,omitempty"`
+	JoinColumn         string              `json:"joinColumn,omitempty"`
+	ValuePolicies      *FieldValuePolicies `json:"valuePolicies,omitempty"`
 }
 
 type TypeMappingRule struct {
@@ -324,6 +335,7 @@ func findCustomTableForField(sourceType, fieldKey string, tables []InventoryTabl
 
 type transformedPost struct {
 	Values       map[string]json.RawMessage
+	ClearFields  []string
 	RelationRefs map[string][]string // fieldID -> []sourcePostID
 	Diagnostics  []string
 	FatalError   bool
@@ -443,7 +455,34 @@ func transformPost(
 		default:
 			raw, present := readSourcePath(post, fr.SourcePath)
 			if !present {
+				if fr.ValuePolicies != nil {
+					applyMissingPolicy(fr.ValuePolicies.OnAbsent, fr.ValuePolicies.DefaultValue, fr.Transform, field, mediaByURL, &out)
+				}
 				continue
+			}
+			if raw == nil {
+				if fr.ValuePolicies != nil {
+					applyMissingPolicy(fr.ValuePolicies.OnNull, fr.ValuePolicies.DefaultValue, fr.Transform, field, mediaByURL, &out)
+				}
+				continue
+			}
+			if s, isStr := raw.(string); isStr && s == "" && fr.ValuePolicies != nil && fr.ValuePolicies.OnEmptyString != "" && fr.ValuePolicies.OnEmptyString != "write" {
+				applyMissingPolicy(fr.ValuePolicies.OnEmptyString, fr.ValuePolicies.DefaultValue, fr.Transform, field, mediaByURL, &out)
+				continue
+			}
+			if list, isSlice := raw.([]any); isSlice && len(list) == 0 && fr.ValuePolicies != nil {
+				switch fr.ValuePolicies.OnEmptyList {
+				case "preserve":
+					continue
+				case "clear":
+					if !slices.Contains(out.ClearFields, field.ID) {
+						out.ClearFields = append(out.ClearFields, field.ID)
+					}
+					continue
+				case "write", "":
+					out.Values[field.ID] = json.RawMessage("[]")
+					continue
+				}
 			}
 			if reason := unsafeSerializedPayloadReason(raw); reason != "" {
 				out.Diagnostics = append(out.Diagnostics, fmt.Sprintf("%s: %s.", fr.SourcePath, reason))
@@ -473,11 +512,35 @@ func transformPost(
 
 	hashInput, _ := json.Marshal(struct {
 		Values       map[string]json.RawMessage
+		ClearFields  []string
 		RelationRefs map[string][]string
-	}{out.Values, out.RelationRefs})
+	}{out.Values, out.ClearFields, out.RelationRefs})
 	sum := sha256.Sum256(hashInput)
 	out.Hash = hex.EncodeToString(sum[:])
 	return out
+}
+
+func applyMissingPolicy(policy string, defaultVal any, transform string, field models.Field, mediaByURL map[string]string, out *transformedPost) {
+	switch strings.ToLower(strings.TrimSpace(policy)) {
+	case "clear":
+		if !slices.Contains(out.ClearFields, field.ID) {
+			out.ClearFields = append(out.ClearFields, field.ID)
+		}
+	case "default":
+		if defaultVal != nil {
+			encoded, diags, fatal := applyScalarTransform(transform, field, defaultVal, mediaByURL)
+			out.Diagnostics = append(out.Diagnostics, diags...)
+			if fatal {
+				out.FatalError = true
+				return
+			}
+			if len(encoded) > 0 {
+				out.Values[field.ID] = encoded
+			}
+		}
+	case "preserve", "":
+		// Leave existing destination value untouched.
+	}
 }
 
 func readSourcePath(post NormalizedPost, path string) (any, bool) {

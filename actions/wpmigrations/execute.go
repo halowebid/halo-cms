@@ -599,6 +599,13 @@ importRules:
 			var writeErr error
 			action := "create"
 
+			clearJSON := "[]"
+			if len(transformed.ClearFields) > 0 {
+				if clearBytes, err := json.Marshal(transformed.ClearFields); err == nil {
+					clearJSON = string(clearBytes)
+				}
+			}
+
 			needsRelations := len(transformed.RelationRefs) > 0 && !isNonDefault
 			resumeRelations := needsRelations && alreadyImported && prev.LastHash == pendingRelationHash(transformed.Hash)
 			if resumeRelations {
@@ -612,7 +619,7 @@ importRules:
 					OperationID:    opID,
 					Locale:         writeLocale,
 					ChangesJSON:    string(changesBytes),
-					ClearJSON:      "[]",
+					ClearJSON:      clearJSON,
 				})
 			} else if isNonDefault && post.TranslationOf != "" {
 				parentKey := recordKey(post.Type, post.TranslationOf, target.DefaultLocale)
