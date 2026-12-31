@@ -216,6 +216,19 @@ The example trims `input.text` and reports missing or blank text. Run
 both examples in the plugin worker. This does not install a plugin or start
 an import.
 
+### Check a plugin before deployment
+
+```sh
+go run ./tools/check-plugin ./example-text
+```
+
+Use a directory with `plugin.json` and `package.json`. Lexical version ranges must match
+the host exactly. The check compares server exports with route
+and document action handlers. Bundle external server imports first. The check
+reads module exports without running plugin code. It does not check function
+signatures or replace manifest validation. A failure returns exit code 1 and
+JSON diagnostics with the file, contribution, cause, and repair.
+
 ### Production assets
 
 Run `vp run build:ssr` to build the browser and SSR assets. Run `vp run ssr`
