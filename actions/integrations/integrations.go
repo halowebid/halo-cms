@@ -52,13 +52,16 @@ var allowedEvents = []string{
 }
 
 type TokenOptions struct {
-	Name        string
-	Description string
-	Audience    string
-	Scopes      []string
-	Grants      map[string][]string
-	ExpiresAt   string
-	Creator     string
+	Name           string
+	Description    string
+	Audience       string
+	Scopes         []string
+	Grants         map[string][]string
+	OwnerSubject   string
+	AllowedTypes   []string
+	AllowedLocales []string
+	ExpiresAt      string
+	Creator        string
 }
 
 type DispatchOptions struct {
@@ -79,18 +82,21 @@ type WebhookOptions struct {
 }
 
 type tokenRow struct {
-	ID          string     `db:"id"`
-	Name        string     `db:"name"`
-	Description string     `db:"description"`
-	Audience    string     `db:"audience"`
-	TokenPrefix string     `db:"token_prefix"`
-	TokenHash   string     `db:"token_hash"`
-	Scopes      string     `db:"scopes"`
-	GrantsJSON  *string    `db:"grants_json"`
-	ExpiresAt   *time.Time `db:"expires_at"`
-	LastUsedAt  string     `db:"last_used_at"`
-	Revoked     bool       `db:"revoked"`
-	Creator     string     `db:"creator"`
+	ID                 string     `db:"id"`
+	Name               string     `db:"name"`
+	Description        string     `db:"description"`
+	Audience           string     `db:"audience"`
+	TokenPrefix        string     `db:"token_prefix"`
+	TokenHash          string     `db:"token_hash"`
+	Scopes             string     `db:"scopes"`
+	GrantsJSON         *string    `db:"grants_json"`
+	OwnerSubject       string     `db:"owner_subject"`
+	AllowedTypesJSON   *string    `db:"allowed_types_json"`
+	AllowedLocalesJSON *string    `db:"allowed_locales_json"`
+	ExpiresAt          *time.Time `db:"expires_at"`
+	LastUsedAt         string     `db:"last_used_at"`
+	Revoked            bool       `db:"revoked"`
+	Creator            string     `db:"creator"`
 }
 
 type webhookRow struct {
@@ -169,22 +175,52 @@ func sanitizeGrants(raw map[string][]string) map[string][]string {
 	return clean
 }
 
+func decodeStringList(raw *string) []string {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return nil
+	}
+	var out []string
+	if json.Unmarshal([]byte(*raw), &out) != nil || len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func encodeStringList(items []string) *string {
+	clean := make([]string, 0, len(items))
+	for _, it := range items {
+		v := strings.TrimSpace(it)
+		if v != "" && !slices.Contains(clean, v) {
+			clean = append(clean, v)
+		}
+	}
+	if len(clean) == 0 {
+		return nil
+	}
+	raw, _ := json.Marshal(clean)
+	s := string(raw)
+	return &s
+}
+
 func decodeTokenRow(r tokenRow) models.APIToken {
 	aud := r.Audience
 	if aud == "" {
 		aud = models.TokenAudienceContent
 	}
 	tok := models.APIToken{
-		ID:          r.ID,
-		Name:        r.Name,
-		Description: r.Description,
-		Audience:    aud,
-		TokenPrefix: r.TokenPrefix,
-		Scopes:      parseCSV(r.Scopes),
-		Grants:      decodeGrants(r.GrantsJSON),
-		LastUsedAt:  r.LastUsedAt,
-		Revoked:     r.Revoked,
-		Creator:     r.Creator,
+		ID:             r.ID,
+		Name:           r.Name,
+		Description:    r.Description,
+		Audience:       aud,
+		TokenPrefix:    r.TokenPrefix,
+		Scopes:         parseCSV(r.Scopes),
+		Grants:         decodeGrants(r.GrantsJSON),
+		OwnerSubject:   r.OwnerSubject,
+		AllowedTypes:   decodeStringList(r.AllowedTypesJSON),
+		AllowedLocales: decodeStringList(r.AllowedLocalesJSON),
+		LastUsedAt:     r.LastUsedAt,
+		Revoked:        r.Revoked,
+		Creator:        r.Creator,
 	}
 	if r.ExpiresAt != nil {
 		tok.ExpiresAt = r.ExpiresAt.UTC().Format(time.RFC3339)
@@ -192,9 +228,15 @@ func decodeTokenRow(r tokenRow) models.APIToken {
 	return tok
 }
 
+const tokenSelectCols = "id,name,description,audience,token_prefix,token_hash,scopes,grants_json,owner_subject,allowed_types_json,allowed_locales_json,expires_at,last_used_at,revoked,creator"
+
+func tokenColumns() []string {
+	return strings.Split(tokenSelectCols, ",")
+}
+
 func ListTokens(ctx context.Context) ([]models.APIToken, error) {
 	rows, err := db.Table("cms_api_tokens").
-		Select("id", "name", "description", "audience", "token_prefix", "token_hash", "scopes", "grants_json", "expires_at", "last_used_at", "revoked", "creator").
+		Select(tokenColumns()...).
 		OrderByDesc("created_at").OrderByDesc("id").
 		Get[tokenRow](ctx)
 	if err != nil {
@@ -287,35 +329,43 @@ func CreateTokenWithOptions(ctx context.Context, opts TokenOptions) (models.APIT
 		s := string(rawGrants)
 		grantsStr = &s
 	}
+	allowedTypesStr := encodeStringList(opts.AllowedTypes)
+	allowedLocalesStr := encodeStringList(opts.AllowedLocales)
 	now := date.Now(ctx).UTC()
 	if err := db.Table("cms_api_tokens").Insert(ctx, db.Values{
-		"id":           id,
-		"name":         name,
-		"description":  strings.TrimSpace(opts.Description),
-		"audience":     audience,
-		"token_prefix": prefix,
-		"token_hash":   hashToken(rawToken),
-		"scopes":       strings.Join(cleanScopes, ","),
-		"grants_json":  grantsStr,
-		"expires_at":   expiresAt,
-		"last_used_at": "",
-		"revoked":      false,
-		"creator":      opts.Creator,
-		"created_at":   now,
-		"updated_at":   now,
+		"id":                   id,
+		"name":                 name,
+		"description":          strings.TrimSpace(opts.Description),
+		"audience":             audience,
+		"token_prefix":         prefix,
+		"token_hash":           hashToken(rawToken),
+		"scopes":               strings.Join(cleanScopes, ","),
+		"grants_json":          grantsStr,
+		"owner_subject":        strings.TrimSpace(opts.OwnerSubject),
+		"allowed_types_json":   allowedTypesStr,
+		"allowed_locales_json": allowedLocalesStr,
+		"expires_at":           expiresAt,
+		"last_used_at":         "",
+		"revoked":              false,
+		"creator":              opts.Creator,
+		"created_at":           now,
+		"updated_at":           now,
 	}); err != nil {
 		return models.APIToken{}, "", err
 	}
 
 	tok := models.APIToken{
-		ID:          id,
-		Name:        name,
-		Description: strings.TrimSpace(opts.Description),
-		Audience:    audience,
-		TokenPrefix: prefix,
-		Scopes:      cleanScopes,
-		Grants:      cleanGrants,
-		Creator:     opts.Creator,
+		ID:             id,
+		Name:           name,
+		Description:    strings.TrimSpace(opts.Description),
+		Audience:       audience,
+		TokenPrefix:    prefix,
+		Scopes:         cleanScopes,
+		Grants:         cleanGrants,
+		OwnerSubject:   strings.TrimSpace(opts.OwnerSubject),
+		AllowedTypes:   decodeStringList(allowedTypesStr),
+		AllowedLocales: decodeStringList(allowedLocalesStr),
+		Creator:        opts.Creator,
 	}
 	if expiresAt != nil {
 		tok.ExpiresAt = expiresAt.Format(time.RFC3339)
@@ -325,7 +375,7 @@ func CreateTokenWithOptions(ctx context.Context, opts TokenOptions) (models.APIT
 
 func UpdateToken(ctx context.Context, id string, opts TokenOptions) (models.APIToken, error) {
 	row, err := db.Table("cms_api_tokens").
-		Select("id", "name", "description", "audience", "token_prefix", "token_hash", "scopes", "grants_json", "expires_at", "last_used_at", "revoked", "creator").
+		Select(tokenColumns()...).
 		WhereEq("id", id).
 		First[tokenRow](ctx)
 	if db.IsNotFound(err) {
@@ -388,7 +438,7 @@ func UpdateToken(ctx context.Context, id string, opts TokenOptions) (models.APIT
 
 func RegenerateToken(ctx context.Context, id string) (models.APIToken, string, error) {
 	row, err := db.Table("cms_api_tokens").
-		Select("id", "name", "description", "audience", "token_prefix", "token_hash", "scopes", "grants_json", "expires_at", "last_used_at", "revoked", "creator").
+		Select(tokenColumns()...).
 		WhereEq("id", id).
 		First[tokenRow](ctx)
 	if db.IsNotFound(err) {
@@ -450,7 +500,7 @@ func AuthenticateTokenForAudience(ctx context.Context, rawToken, requiredAudienc
 	}
 	expectedHash := hashToken(trimmed)
 	row, err := db.Table("cms_api_tokens").
-		Select("id", "name", "description", "audience", "token_prefix", "token_hash", "scopes", "grants_json", "expires_at", "last_used_at", "revoked", "creator").
+		Select(tokenColumns()...).
 		WhereEq("token_hash", expectedHash).
 		First[tokenRow](ctx)
 	if db.IsNotFound(err) {
@@ -473,15 +523,20 @@ func AuthenticateTokenForAudience(ctx context.Context, rawToken, requiredAudienc
 	if requiredAudience != "" && aud != requiredAudience {
 		return models.APIToken{}, models.ErrForbidden
 	}
-	scopes := parseCSV(row.Scopes)
-	if requiredScope != "" && !slices.Contains(scopes, requiredScope) {
+	tok := decodeTokenRow(row)
+	if aud == models.TokenAudienceAdmin && tok.OwnerSubject != "" {
+		tok, err = applyLiveOwnerCeiling(ctx, tok)
+		if err != nil {
+			return models.APIToken{}, err
+		}
+	}
+	if requiredScope != "" && !slices.Contains(tok.Scopes, requiredScope) {
 		return models.APIToken{}, models.ErrForbidden
 	}
 	_, _ = db.Table("cms_api_tokens").WhereEq("id", row.ID).Update(ctx, db.Values{
 		"last_used_at": now.Format(time.RFC3339),
 		"updated_at":   now,
 	})
-	tok := decodeTokenRow(row)
 	tok.LastUsedAt = now.Format(time.RFC3339)
 	return tok, nil
 }

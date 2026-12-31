@@ -177,6 +177,102 @@ func parseGrantsJSON(raw string) (map[string][]string, *web.Response) {
 	return grants, nil
 }
 
+type createAdminTokenForm struct {
+	Name              string `json:"name"`
+	Description       string `json:"description"`
+	ScopesCSV         string `json:"scopesCsv"`
+	AllowedTypesCSV   string `json:"allowedTypesCsv"`
+	AllowedLocalesCSV string `json:"allowedLocalesCsv"`
+	ExpiresAt         string `json:"expiresAt"`
+}
+
+func (f *createAdminTokenForm) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Name, rule.Required, rule.Max(120)),
+		rule.Field(&f.Description, rule.Max(255)),
+		rule.Field(&f.ScopesCSV, rule.Max(255)),
+		rule.Field(&f.AllowedTypesCSV, rule.Max(1024)),
+		rule.Field(&f.AllowedLocalesCSV, rule.Max(255)),
+		rule.Field(&f.ExpiresAt, rule.Max(64)),
+	)
+}
+
+func StoreAdminToken(r *web.Request) *web.Response {
+	form, err := r.Validate[createAdminTokenForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	tok, rawToken, err := intactions.CreateScopedAdminToken(r, accounts.Subject(r), scope, intactions.TokenOptions{
+		Name:           form.Name,
+		Description:    form.Description,
+		Scopes:         splitNonEmptyCSV(form.ScopesCSV),
+		AllowedTypes:   splitNonEmptyCSV(form.AllowedTypesCSV),
+		AllowedLocales: splitNonEmptyCSV(form.AllowedLocalesCSV),
+		ExpiresAt:      form.ExpiresAt,
+		Creator:        accounts.Actor(r),
+	})
+	if err != nil {
+		return adminTokenFailure(err)
+	}
+	return web.JSON(map[string]any{
+		"token":    tok,
+		"rawToken": rawToken,
+	}).WithStatus(http.StatusCreated).WithHeader("Cache-Control", "no-store")
+}
+
+func RegenerateAdminToken(r *web.Request) *web.Response {
+	tok, rawToken, err := intactions.RegenerateOwnedToken(r, r.PathValue("token"), accounts.Subject(r))
+	if err != nil {
+		return adminTokenFailure(err)
+	}
+	return web.JSON(map[string]any{
+		"token":    tok,
+		"rawToken": rawToken,
+	}).WithHeader("Cache-Control", "no-store")
+}
+
+func RevokeAdminToken(r *web.Request) *web.Response {
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := intactions.RevokeOwnedToken(r, r.PathValue("token"), accounts.Subject(r), scope.FullAdmin); err != nil {
+		return adminTokenFailure(err)
+	}
+	return web.JSON(map[string]any{"revoked": true}).WithHeader("Cache-Control", "no-store")
+}
+
+func splitNonEmptyCSV(raw string) []string {
+	var out []string
+	for _, p := range strings.Split(raw, ",") {
+		if v := strings.TrimSpace(p); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func adminTokenFailure(err error) *web.Response {
+	if errors.Is(err, models.ErrForbidden) {
+		return web.Abort(http.StatusForbidden)
+	}
+	if errors.Is(err, models.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	}
+	if errors.Is(err, models.ErrConflict) {
+		return web.Abort(http.StatusConflict)
+	}
+	var valErr *models.ValidationError
+	if errors.As(err, &valErr) {
+		return web.JSON(map[string]any{"message": valErr.Message, "errors": valErr.Fields}).WithStatus(http.StatusUnprocessableEntity)
+	}
+	return web.Fail(err)
+}
+
 func StoreToken(r *web.Request) *web.Response {
 	form, err := r.Validate[createTokenForm]()
 	if err != nil {

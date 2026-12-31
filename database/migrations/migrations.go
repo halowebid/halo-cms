@@ -83,4 +83,5 @@ var All = []db.Migration{
 	{Name: "2026_12_31_000013_create_locales", Run: createLocales},
 	{Name: "2026_12_31_000014_create_media_ai_jobs", Run: createMediaAIJobs},
 	{Name: "2026_12_31_000015_create_staff_tokens", Run: createStaffTokens},
+	{Name: "2026_12_31_000016_add_token_owner_subject", Run: addTokenOwnerSubject},
 }
