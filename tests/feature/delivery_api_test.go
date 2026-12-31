@@ -92,15 +92,25 @@ func TestDeliveryDenyByDefaultPublicProjectionAndTokenLifecycle(t *testing.T) {
 		"schemaRevision": {pt.CandidateID}, "expectedDraft": {draftID}, "expectedPublished": {""},
 	}).AssertRedirect("/dashboard/content/" + pt.ID + "/" + docID + "/edit")
 
-	// B49: Deny by default before enabling a public delivery policy.
+	// B49: Activation and an unauthorized policy change do not grant public access.
 	client.Get("/api/v2/properties").AssertStatus(http.StatusForbidden).AssertDontSee("Garden House")
+	client.Get("/api/v2/properties/" + docID).AssertStatus(http.StatusForbidden)
+	client.Post("/dashboard/integrations/delivery-policies", url.Values{
+		"typeId": {pt.ID}, "publicRead": {"true"}, "allowedFieldsCsv": {"title"}, "apiVersion": {"1"},
+	}).AssertRedirect("/auth/login")
+	client.Get("/api/v2/properties").AssertStatus(http.StatusForbidden)
 
-	// Enable public read only for title; mark owner_note private.
+	// A public flag without declared fields does not grant access.
+	auth.Post("/dashboard/integrations/delivery-policies", url.Values{
+		"typeId": {pt.ID}, "publicRead": {"true"}, "apiVersion": {"1"},
+	}).AssertRedirect("/dashboard/integrations")
+	client.Get("/api/v2/properties").AssertStatus(http.StatusForbidden)
+
+	// Only the declared title is public; owner_note is not explicitly private.
 	auth.Post("/dashboard/integrations/delivery-policies", url.Values{
 		"typeId":           {pt.ID},
 		"publicRead":       {"true"},
 		"allowedFieldsCsv": {"title"},
-		"privateFieldsCsv": {"owner_note"},
 		"apiVersion":       {"1"},
 	}).AssertRedirect("/dashboard/integrations")
 
@@ -108,6 +118,13 @@ func TestDeliveryDenyByDefaultPublicProjectionAndTokenLifecycle(t *testing.T) {
 		AssertSee(`"Garden House"`).
 		AssertDontSee("Secret alarm code").
 		AssertDontSee("owner_note")
+	client.Get("/api/v2/properties/" + docID).AssertOK().
+		AssertSee(`"Garden House"`).
+		AssertDontSee("Secret alarm code").
+		AssertDontSee("owner_note")
+	client.Get("/api/v2/properties?status=draft").AssertStatus(http.StatusForbidden)
+	client.PostJSON("/api/v2/properties", map[string]map[string]string{"data": {"title": "Unapproved"}}).
+		AssertStatus(http.StatusForbidden)
 
 	// B51: Filtering or sorting by a private field fails without leaking data.
 	client.Get("/api/v2/properties?filters[owner_note][$contains]=Secret").AssertStatus(http.StatusBadRequest)
