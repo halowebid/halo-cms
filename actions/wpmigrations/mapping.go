@@ -190,6 +190,9 @@ func validateMapping(mapping MigrationMapping, inventoryJSON string, targets map
 			if fr.Transform != "copy" && fr.Transform != defaultTransformForField(field.Kind) {
 				return invalid("Choose a supported transformation for " + field.Label + ".")
 			}
+			if fr.Transform == "acf_repeater" && inventory.SourceKind == "wxr" && len(inventory.ACFFieldKeys) == 0 {
+				return invalid("ACF definitions are absent from this WXR export; exclude or provide ACF definitions before mapping " + field.Label + ".")
+			}
 			switch fr.SourcePath {
 			case "post.title", "post.slug", "post.content", "post.excerpt", "post.author", "post.published_at":
 			default:

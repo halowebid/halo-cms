@@ -751,6 +751,12 @@ func BuildInventory(snap NormalizedSnapshot) MigrationInventory {
 
 	if snap.SourceKind == "wxr" {
 		inv.Warnings = append(inv.Warnings, "WXR exports do not include custom plugin tables or media binaries; verify attachments and ACF definitions before executing.")
+		if inv.AttachmentCount == 0 {
+			inv.Warnings = append(inv.Warnings, "WXR export has no attachment/upload entries; media coverage is missing.")
+		}
+		if len(inv.ACFFieldKeys) == 0 {
+			inv.Warnings = append(inv.Warnings, "WXR export has no ACF field definitions; ACF repeater mappings are blocked until definitions are provided.")
+		}
 	}
 	if len(unknownBlocks) > 0 {
 		list := make([]string, 0, len(unknownBlocks))
