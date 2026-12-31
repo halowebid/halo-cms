@@ -58,6 +58,7 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Patch("/dashboard/post-types/{type}/folder", posttypes.MoveTypeFolder).Middleware(web.MiddlewareFunc(accounts.RequireDesignTypes))
 	route.Get("/dashboard/post-types/{type}/layout", posttypes.ShowLayout).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Put("/dashboard/post-types/{type}/layout", posttypes.SaveLayout).Middleware(web.MiddlewareFunc(accounts.RequireDesignTypes))
+	route.Post("/dashboard/post-types/{type}/fields/{field}/rename", posttypes.RenameField).Middleware(web.MiddlewareFunc(accounts.RequireDesignTypes))
 	route.Patch("/dashboard/post-types/{type}", posttypes.Update).Middleware(web.MiddlewareFunc(accounts.RequireDesignTypes))
 	route.Post("/dashboard/post-types/{type}/activations", activations.Store).Middleware(web.MiddlewareFunc(accounts.RequireActivateTypes))
 	route.Get("/dashboard/content/{type}", entries.Index).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))

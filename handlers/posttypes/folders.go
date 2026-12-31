@@ -59,6 +59,26 @@ func (f *layoutForm) Rules() validation.Rules {
 	)
 }
 
+type renameFieldForm struct {
+	NewKey string `json:"newKey"`
+}
+
+func (f *renameFieldForm) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.NewKey, rule.Required, rule.Max(64)))
+}
+
+func RenameField(r *web.Request) *web.Response {
+	form, err := r.Validate[renameFieldForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	res, err := ptactions.RenameField(r, accounts.Actor(r), r.PathValue("type"), r.PathValue("field"), form.NewKey)
+	if err != nil {
+		return folderFailure(err)
+	}
+	return web.JSON(res).WithHeader("Cache-Control", "no-store")
+}
+
 func ListFolders(r *web.Request) *web.Response {
 	items, err := ptactions.ListFolders(r)
 	if err != nil {
