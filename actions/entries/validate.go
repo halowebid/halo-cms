@@ -78,6 +78,10 @@ func validateScope(fields []models.Field, values map[string]json.RawMessage, pre
 }
 
 func validateScopeWithAccess(typeKey string, scope models.AccessScope, fields []models.Field, values map[string]json.RawMessage, prefix string, fieldErrs models.FieldErrors, enforceRequired bool) error {
+	return validateScopeWithLocaleAccess(typeKey, "", scope, fields, values, prefix, fieldErrs, enforceRequired)
+}
+
+func validateScopeWithLocaleAccess(typeKey, locale string, scope models.AccessScope, fields []models.Field, values map[string]json.RawMessage, prefix string, fieldErrs models.FieldErrors, enforceRequired bool) error {
 	byID := make(map[string]models.Field, len(fields))
 	byKey := make(map[string]models.Field, len(fields))
 	for _, field := range fields {
@@ -92,7 +96,7 @@ func validateScopeWithAccess(typeKey string, scope models.AccessScope, fields []
 		if string(raw) == "null" {
 			return invalid("Invalid field value.")
 		}
-		if prefix == "" && typeKey != "" && !scope.CanAccessField(typeKey, field.Key) {
+		if prefix == "" && typeKey != "" && !scope.CanEditFieldInLocale(typeKey, field.Key, locale) {
 			continue
 		}
 		path := joinPath(prefix, field.Key)
@@ -139,7 +143,7 @@ func validateScopeWithAccess(typeKey string, scope models.AccessScope, fields []
 	}
 	if enforceRequired {
 		for _, field := range fields {
-			if prefix == "" && typeKey != "" && !scope.CanAccessField(typeKey, field.Key) {
+			if prefix == "" && typeKey != "" && !scope.CanEditFieldInLocale(typeKey, field.Key, locale) {
 				continue
 			}
 			path := joinPath(prefix, field.Key)

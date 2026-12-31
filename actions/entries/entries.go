@@ -210,6 +210,9 @@ func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessSc
 	if err != nil {
 		return models.Entry{}, err
 	}
+	if locale != "" && !scope.CanAccessLocale(pt.Key, locale) {
+		return models.Entry{}, models.ErrForbidden
+	}
 	defLocale := defaultLocaleFor(pt)
 	defVariant, err := findVariant(ctx, row.ID, defLocale)
 	if err != nil {
@@ -430,6 +433,9 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 		if err != nil {
 			return err
 		}
+		if locale != "" && !scope.CanAccessLocale(pt.Key, locale) {
+			return models.ErrForbidden
+		}
 		if operation == "create" && !isDefault {
 			return invalid("Create new entries in the default locale first.")
 		}
@@ -487,7 +493,7 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			return invalid("Invalid draft revision.")
 		}
 		if operation == "create" || operation == "update" || operation == "autosave" {
-			values, err = applyChanges(pt, scope, values, input, !isDefault)
+			values, err = applyChanges(pt, scope, values, input, locale, !isDefault)
 			if err != nil {
 				return err
 			}
@@ -738,7 +744,7 @@ func titleFor(fields []models.Field, values map[string]json.RawMessage) string {
 	return fallback
 }
 
-func applyChanges(pt models.PostType, scope models.AccessScope, values map[string]json.RawMessage, input Input, localizedOnly bool) (map[string]json.RawMessage, error) {
+func applyChanges(pt models.PostType, scope models.AccessScope, values map[string]json.RawMessage, input Input, locale string, localizedOnly bool) (map[string]json.RawMessage, error) {
 	fields := pt.Fields
 	if input.ChangesJSON == "" {
 		input.ChangesJSON = "{}"
@@ -789,7 +795,7 @@ func applyChanges(pt models.PostType, scope models.AccessScope, values map[strin
 		if !ok || string(value) == "null" {
 			return nil, invalid("Invalid field value.")
 		}
-		if !scope.CanAccessField(pt.Key, field.Key) {
+		if !scope.CanEditFieldInLocale(pt.Key, field.Key, locale) {
 			return nil, models.ErrForbidden
 		}
 		if field.Kind == "computed" {
@@ -812,7 +818,7 @@ func applyChanges(pt models.PostType, scope models.AccessScope, values map[strin
 		if !ok || seen[key] {
 			return nil, invalid("Invalid field clear.")
 		}
-		if !scope.CanAccessField(pt.Key, field.Key) {
+		if !scope.CanEditFieldInLocale(pt.Key, field.Key, locale) {
 			return nil, models.ErrForbidden
 		}
 		if field.Kind == "computed" {
@@ -834,7 +840,7 @@ func applyChanges(pt models.PostType, scope models.AccessScope, values map[strin
 		delete(values, key)
 	}
 	fieldErrs := models.FieldErrors{}
-	if err := validateScopeWithAccess(pt.Key, scope, fields, values, "", fieldErrs, true); err != nil {
+	if err := validateScopeWithLocaleAccess(pt.Key, locale, scope, fields, values, "", fieldErrs, true); err != nil {
 		return nil, err
 	}
 	if len(fieldErrs) > 0 {

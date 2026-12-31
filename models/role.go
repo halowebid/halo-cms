@@ -19,30 +19,45 @@ var (
 	deniedFieldRegex = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}\.[a-z][a-z0-9_]{0,63}$`)
 )
 
+// LocaleFieldGrant restricts a role's field write permissions to explicit (type, locale, fields) tuples.
+type LocaleFieldGrant struct {
+	TypeKey string   `json:"typeKey"`
+	Locale  string   `json:"locale"`
+	Fields  []string `json:"fields"`
+}
+
 type Role struct {
-	ID             string   `json:"id"`
-	Key            string   `json:"key"`
-	Name           string   `json:"name"`
-	DesignTypes    bool     `json:"designTypes"`
-	ActivateTypes  bool     `json:"activateTypes"`
-	ManageContent  bool     `json:"manageContent"`
-	PublishContent bool     `json:"publishContent"`
-	ContentScope   string   `json:"contentScope"`
-	AllowedTypes   []string `json:"allowedTypes"`
-	DeniedFields   []string `json:"deniedFields"`
+	ID                string             `json:"id"`
+	Key               string             `json:"key"`
+	Name              string             `json:"name"`
+	DesignTypes       bool               `json:"designTypes"`
+	ActivateTypes     bool               `json:"activateTypes"`
+	ManageContent     bool               `json:"manageContent"`
+	PublishContent    bool               `json:"publishContent"`
+	ContentScope      string             `json:"contentScope"`
+	AllowedTypes      []string           `json:"allowedTypes"`
+	DeniedFields      []string           `json:"deniedFields"`
+	LocaleRestricted  bool               `json:"localeRestricted,omitempty"`
+	AllowedLocales    []string           `json:"allowedLocales,omitempty"`
+	LocaleFieldGrants []LocaleFieldGrant `json:"localeFieldGrants,omitempty"`
+	ConditionKey      string             `json:"conditionKey,omitempty"`
 }
 
 type roleRow struct {
-	ID             string `db:"id"`
-	Key            string `db:"role_key"`
-	Name           string `db:"name"`
-	DesignTypes    bool   `db:"design_types"`
-	ActivateTypes  bool   `db:"activate_types"`
-	ManageContent  bool   `db:"manage_content"`
-	PublishContent bool   `db:"publish_content"`
-	ContentScope   string `db:"content_scope"`
-	AllowedTypes   string `db:"allowed_types"`
-	DeniedFields   string `db:"denied_fields"`
+	ID                string `db:"id"`
+	Key               string `db:"role_key"`
+	Name              string `db:"name"`
+	DesignTypes       bool   `db:"design_types"`
+	ActivateTypes     bool   `db:"activate_types"`
+	ManageContent     bool   `db:"manage_content"`
+	PublishContent    bool   `db:"publish_content"`
+	ContentScope      string `db:"content_scope"`
+	AllowedTypes      string `db:"allowed_types"`
+	DeniedFields      string `db:"denied_fields"`
+	LocaleRestricted  bool   `db:"locale_restricted"`
+	AllowedLocales    string `db:"allowed_locales"`
+	LocaleFieldGrants string `db:"locale_field_grants"`
+	ConditionKey      string `db:"condition_key"`
 }
 
 type RoleAssignment struct {
@@ -61,6 +76,7 @@ type AccessScope struct {
 	OwnContentOnly    bool
 	AllowedTypes      map[string]bool
 	DeniedFields      map[string]bool
+	ContentRoles      []Role
 }
 
 func FullAccess(actor string) AccessScope {
@@ -97,27 +113,137 @@ func (s AccessScope) CanAccessField(typeKey, fieldKey string) bool {
 	return !s.DeniedFields[typeKey+"."+fieldKey]
 }
 
+func isRegisteredCondition(cond string) bool {
+	switch strings.TrimSpace(cond) {
+	case "", "creator":
+		return true
+	default:
+		return false
+	}
+}
+
+func roleCoversType(role Role, typeKey string) bool {
+	if len(role.AllowedTypes) == 0 {
+		return true
+	}
+	return slices.Contains(role.AllowedTypes, typeKey)
+}
+
+func roleAllowsLocale(role Role, typeKey, locale string) bool {
+	if !isRegisteredCondition(role.ConditionKey) || !roleCoversType(role, typeKey) {
+		return false
+	}
+	if locale == "" {
+		return true
+	}
+	if role.LocaleRestricted {
+		if !slices.Contains(role.AllowedLocales, locale) {
+			return false
+		}
+	}
+	if len(role.LocaleFieldGrants) > 0 {
+		for _, g := range role.LocaleFieldGrants {
+			if (g.TypeKey == "" || g.TypeKey == typeKey) && g.Locale == locale && len(g.Fields) > 0 {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
+func roleAllowsFieldInLocale(role Role, typeKey, fieldKey, locale string) bool {
+	if !roleAllowsLocale(role, typeKey, locale) {
+		return false
+	}
+	if slices.Contains(role.DeniedFields, typeKey+"."+fieldKey) {
+		return false
+	}
+	if len(role.LocaleFieldGrants) > 0 {
+		for _, g := range role.LocaleFieldGrants {
+			if (g.TypeKey == "" || g.TypeKey == typeKey) && g.Locale == locale && slices.Contains(g.Fields, fieldKey) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
+// CanAccessLocale checks whether at least one active role permits the given type+locale combination.
+// A localized grant with LocaleRestricted=true and empty AllowedLocales grants no locale (fail-closed).
+func (s AccessScope) CanAccessLocale(typeKey, locale string) bool {
+	if s.FullAdmin {
+		return true
+	}
+	if !s.CanAccessType(typeKey) {
+		return false
+	}
+	if len(s.ContentRoles) == 0 {
+		return true
+	}
+	for _, role := range s.ContentRoles {
+		if roleAllowsLocale(role, typeKey, locale) {
+			return true
+		}
+	}
+	return false
+}
+
+// CanEditFieldInLocale enforces exact per-role (type, locale, field) union semantics without
+// cross-pollinating locale and field grants across unrelated roles (R01 / Authorization Matrix).
+func (s AccessScope) CanEditFieldInLocale(typeKey, fieldKey, locale string) bool {
+	if s.FullAdmin {
+		return true
+	}
+	if !s.CanAccessField(typeKey, fieldKey) {
+		return false
+	}
+	if len(s.ContentRoles) == 0 {
+		return true
+	}
+	for _, role := range s.ContentRoles {
+		if roleAllowsFieldInLocale(role, typeKey, fieldKey, locale) {
+			return true
+		}
+	}
+	return false
+}
+
 func (r roleRow) toRole() Role {
-	var allowed, denied []string
+	var allowed, denied, allowedLocales []string
+	var localeFieldGrants []LocaleFieldGrant
 	_ = json.Unmarshal([]byte(r.AllowedTypes), &allowed)
 	_ = json.Unmarshal([]byte(r.DeniedFields), &denied)
+	_ = json.Unmarshal([]byte(r.AllowedLocales), &allowedLocales)
+	_ = json.Unmarshal([]byte(r.LocaleFieldGrants), &localeFieldGrants)
 	if allowed == nil {
 		allowed = []string{}
 	}
 	if denied == nil {
 		denied = []string{}
 	}
+	if allowedLocales == nil {
+		allowedLocales = []string{}
+	}
+	if localeFieldGrants == nil {
+		localeFieldGrants = []LocaleFieldGrant{}
+	}
 	return Role{
-		ID:             r.ID,
-		Key:            r.Key,
-		Name:           r.Name,
-		DesignTypes:    r.DesignTypes,
-		ActivateTypes:  r.ActivateTypes,
-		ManageContent:  r.ManageContent,
-		PublishContent: r.PublishContent,
-		ContentScope:   r.ContentScope,
-		AllowedTypes:   allowed,
-		DeniedFields:   denied,
+		ID:                r.ID,
+		Key:               r.Key,
+		Name:              r.Name,
+		DesignTypes:       r.DesignTypes,
+		ActivateTypes:     r.ActivateTypes,
+		ManageContent:     r.ManageContent,
+		PublishContent:    r.PublishContent,
+		ContentScope:      r.ContentScope,
+		AllowedTypes:      allowed,
+		DeniedFields:      denied,
+		LocaleRestricted:  r.LocaleRestricted,
+		AllowedLocales:    allowedLocales,
+		LocaleFieldGrants: localeFieldGrants,
+		ConditionKey:      r.ConditionKey,
 	}
 }
 
@@ -177,20 +303,38 @@ func CreateRole(ctx context.Context, role Role) (Role, error) {
 	if err != nil {
 		return Role{}, err
 	}
+	if role.AllowedLocales == nil {
+		role.AllowedLocales = []string{}
+	}
+	if role.LocaleFieldGrants == nil {
+		role.LocaleFieldGrants = []LocaleFieldGrant{}
+	}
+	allowedLocalesJSON, err := json.Marshal(role.AllowedLocales)
+	if err != nil {
+		return Role{}, err
+	}
+	localeFieldGrantsJSON, err := json.Marshal(role.LocaleFieldGrants)
+	if err != nil {
+		return Role{}, err
+	}
 	now := date.Now(ctx).UTC()
 	err = db.Table("cms_roles").Insert(ctx, db.Values{
-		"id":              id,
-		"role_key":        role.Key,
-		"name":            role.Name,
-		"design_types":    role.DesignTypes,
-		"activate_types":  role.ActivateTypes,
-		"manage_content":  role.ManageContent,
-		"publish_content": role.PublishContent,
-		"content_scope":   role.ContentScope,
-		"allowed_types":   string(allowedJSON),
-		"denied_fields":   string(deniedJSON),
-		"created_at":      now,
-		"updated_at":      now,
+		"id":                  id,
+		"role_key":            role.Key,
+		"name":                role.Name,
+		"design_types":        role.DesignTypes,
+		"activate_types":      role.ActivateTypes,
+		"manage_content":      role.ManageContent,
+		"publish_content":     role.PublishContent,
+		"content_scope":       role.ContentScope,
+		"allowed_types":       string(allowedJSON),
+		"denied_fields":       string(deniedJSON),
+		"locale_restricted":   role.LocaleRestricted,
+		"allowed_locales":     string(allowedLocalesJSON),
+		"locale_field_grants": string(localeFieldGrantsJSON),
+		"condition_key":       strings.TrimSpace(role.ConditionKey),
+		"created_at":          now,
+		"updated_at":          now,
 	})
 	if db.IsUniqueViolation(err) {
 		return Role{}, ErrInvalid
@@ -266,6 +410,8 @@ func ResolveAccessScope(ctx context.Context, subject, actor string, fullAdmin bo
 			"cms_roles.design_types", "cms_roles.activate_types",
 			"cms_roles.manage_content", "cms_roles.publish_content",
 			"cms_roles.content_scope", "cms_roles.allowed_types", "cms_roles.denied_fields",
+			"cms_roles.locale_restricted", "cms_roles.allowed_locales",
+			"cms_roles.locale_field_grants", "cms_roles.condition_key",
 		).
 		Get[roleRow](ctx)
 	if err != nil {
@@ -277,6 +423,10 @@ func ResolveAccessScope(ctx context.Context, subject, actor string, fullAdmin bo
 	contentRoles := make([]Role, 0, len(rows))
 	for _, row := range rows {
 		role := row.toRole()
+		// Unknown or unregistered conditions fail closed (R03).
+		if !isRegisteredCondition(role.ConditionKey) {
+			continue
+		}
 		if role.DesignTypes {
 			scope.CanDesignTypes = true
 		}
@@ -294,11 +444,12 @@ func ResolveAccessScope(ctx context.Context, subject, actor string, fullAdmin bo
 	if len(contentRoles) == 0 {
 		return scope, nil
 	}
+	scope.ContentRoles = contentRoles
 	allScopeGranted := false
 	unrestrictedTypes := false
 	allowedUnion := map[string]bool{}
 	for _, role := range contentRoles {
-		if role.ContentScope == "all" {
+		if role.ContentScope == "all" && strings.TrimSpace(role.ConditionKey) != "creator" {
 			allScopeGranted = true
 		}
 		if len(role.AllowedTypes) == 0 {
