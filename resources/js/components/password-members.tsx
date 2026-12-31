@@ -1,7 +1,12 @@
 import { Form, Link } from "@inertiajs/react"
+import * as stylex from "@stylexjs/stylex"
+import { useState } from "react"
 
 import { InstallationField } from "@/components/installation-layout"
+import { Badge } from "@/components/ui/badge"
+import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Heading } from "@/components/ui/heading"
 import { HStack } from "@/components/ui/hstack"
 import { Label } from "@/components/ui/label"
@@ -14,8 +19,14 @@ import {
 } from "@/components/ui/select"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
+import { useEventCallback } from "@/hooks/use-event-callback"
+import { tokens } from "@/styles/tokens.stylex"
 
 const usersPath = "/dashboard/users"
+
+const bulkUsersPath = "/dashboard/users/bulk"
+
+type BulkAction = "deactivate" | "activate" | "delete" | null
 
 interface Member {
   id: string
@@ -37,15 +48,94 @@ export function PasswordMembers({
   members: MemberPage
   adminID: string
 }) {
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [pendingAction, setPendingAction] = useState<BulkAction>(null)
+
+  const eligibleIds = members.data
+    .filter((member) => member.id !== adminID && member.status !== null)
+    .map((member) => member.id)
+
+  const eligibleSet = new Set(eligibleIds)
+  const selectedSet = new Set(selectedIds.filter((id) => eligibleSet.has(id)))
+  const selectedCsv = [...selectedSet].join(",")
+
+  const allEligibleSelected =
+    eligibleIds.length > 0 && selectedSet.size === eligibleIds.length
+
+  const toggleMember = useEventCallback((id: string, checked: boolean) => {
+    setSelectedIds((prev) =>
+      checked
+        ? prev.includes(id)
+          ? prev
+          : [...prev, id]
+        : prev.filter((item) => item !== id),
+    )
+    setPendingAction(null)
+  })
+
+  const toggleAllEligible = useEventCallback(
+    (checked: boolean | "indeterminate") => {
+      setSelectedIds(checked === true ? eligibleIds : [])
+      setPendingAction(null)
+    },
+  )
+
+  const clearSelection = useEventCallback(() => {
+    setSelectedIds([])
+    setPendingAction(null)
+  })
+
+  const requestDeactivate = useEventCallback(() => {
+    setPendingAction("deactivate")
+  })
+
+  const requestActivate = useEventCallback(() => {
+    setPendingAction("activate")
+  })
+
+  const requestDelete = useEventCallback(() => {
+    setPendingAction("delete")
+  })
+
+  const cancelPendingAction = useEventCallback(() => {
+    setPendingAction(null)
+  })
+
   return (
     <Stack>
       <NewPasswordMember />
-      <Heading render={<h2>Existing users</h2>} />
+      <HStack>
+        <Heading render={<h2>Existing users</h2>} />
+        {eligibleIds.length > 0 && (
+          <Label htmlFor="select-all-staff">
+            <Checkbox
+              id="select-all-staff"
+              checked={allEligibleSelected}
+              onCheckedChange={toggleAllEligible}
+            />
+            Select all on page ({eligibleIds.length})
+          </Label>
+        )}
+      </HStack>
+      {selectedSet.size > 0 && (
+        <BulkStaffActionBar
+          pendingAction={pendingAction}
+          selectedCount={selectedSet.size}
+          selectedCsv={selectedCsv}
+          onCancel={cancelPendingAction}
+          onClear={clearSelection}
+          onRequestActivate={requestActivate}
+          onRequestDeactivate={requestDeactivate}
+          onRequestDelete={requestDelete}
+        />
+      )}
       {members.data.map((member) => (
         <PasswordMemberRow
           admin={member.id === adminID}
           key={member.id}
           member={member}
+          selected={selectedSet.has(member.id)}
+          onToggleSelect={toggleMember}
         />
       ))}
       <HStack>
@@ -71,6 +161,113 @@ export function PasswordMembers({
         )}
       </HStack>
     </Stack>
+  )
+}
+
+export function BulkStaffActionBar({
+  selectedCount,
+  selectedCsv,
+  pendingAction,
+  onRequestDeactivate,
+  onRequestActivate,
+  onRequestDelete,
+  onCancel,
+  onClear,
+}: {
+  selectedCount: number
+  selectedCsv: string
+  pendingAction: BulkAction
+  onRequestDeactivate: () => void
+  onRequestActivate: () => void
+  onRequestDelete: () => void
+  onCancel: () => void
+  onClear: () => void
+}) {
+  const count = selectedCount
+
+  const actionLabel =
+    pendingAction === "delete"
+      ? "permanently delete"
+      : pendingAction === "deactivate"
+        ? "deactivate"
+        : "reactivate"
+
+  return (
+    <Box render={<div {...stylex.props(bulkStyles.bar)} />}>
+      <Stack>
+        <HStack>
+          <Badge variant="secondary">{count} selected</Badge>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={onRequestDeactivate}
+          >
+            Deactivate selected
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={onRequestActivate}
+          >
+            Activate selected
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="destructive"
+            onClick={onRequestDelete}
+          >
+            Delete selected
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={onClear}>
+            Clear
+          </Button>
+        </HStack>
+        {pendingAction !== null && (
+          <Form
+            action={bulkUsersPath}
+            errorBag="bulkUsers"
+            method="post"
+            onSuccess={onClear}
+          >
+            {({ processing }) => (
+              <Stack>
+                <input type="hidden" name="action" value={pendingAction} />
+                <input type="hidden" name="userIdsCsv" value={selectedCsv} />
+                <Text size="small">
+                  Confirm: {actionLabel} {count} eligible staff account
+                  {count === 1 ? "" : "s"}? Protected administrators and your
+                  own account are never affected.
+                </Text>
+                <HStack>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    variant={
+                      pendingAction === "delete" ? "destructive" : "default"
+                    }
+                    disabled={processing}
+                  >
+                    Confirm {pendingAction}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={processing}
+                    onClick={onCancel}
+                  >
+                    Cancel
+                  </Button>
+                </HStack>
+              </Stack>
+            )}
+          </Form>
+        )}
+      </Stack>
+    </Box>
   )
 }
 
@@ -122,10 +319,20 @@ export function NewPasswordMember() {
 export function PasswordMemberRow({
   admin,
   member,
+  selected,
+  onToggleSelect,
 }: {
   admin: boolean
   member: Member
+  selected: boolean
+  onToggleSelect: (id: string, checked: boolean) => void
 }) {
+  const handleSelectChange = useEventCallback(
+    (checked: boolean | "indeterminate") => {
+      onToggleSelect(member.id, checked === true)
+    },
+  )
+
   if (admin || !member.status) {
     return (
       <Stack>
@@ -137,6 +344,7 @@ export function PasswordMemberRow({
   }
 
   const statusID = `status-${member.id}`
+  const selectID = `select-member-${member.id}`
 
   return (
     <Form
@@ -146,7 +354,17 @@ export function PasswordMemberRow({
     >
       {({ errors, processing }) => (
         <Stack>
-          <Heading render={<h3>{member.name}</h3>} />
+          <HStack>
+            <Label htmlFor={selectID}>
+              <Checkbox
+                id={selectID}
+                checked={selected}
+                onCheckedChange={handleSelectChange}
+              />
+              Select
+            </Label>
+            <Heading render={<h3>{member.name}</h3>} />
+          </HStack>
           <Text tone="muted">{member.email}</Text>
           <InstallationField
             label="Name"
@@ -181,3 +399,14 @@ export function PasswordMemberRow({
     </Form>
   )
 }
+
+const bulkStyles = stylex.create({
+  bar: {
+    borderRadius: tokens["--radius"],
+    borderStyle: "solid",
+    borderWidth: 1,
+    borderColor: tokens["--border"],
+    backgroundColor: tokens["--card"],
+    padding: `calc(${tokens["--spacing"]} * 3)`,
+  },
+})

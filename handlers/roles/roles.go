@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/halowebid/halo-cms/handlers/accounts"
 	"github.com/halowebid/halo-cms/models"
 	"github.com/halowebid/halo-cms/rules"
 	"go.laravel.com/validation"
@@ -13,26 +14,84 @@ import (
 	"go.laravel.com/web"
 )
 
-type createInput struct {
-	Name             string `json:"name"`
-	Key              string `json:"key"`
-	DesignTypes      bool   `json:"designTypes"`
-	ActivateTypes    bool   `json:"activateTypes"`
-	ManageContent    bool   `json:"manageContent"`
-	PublishContent   bool   `json:"publishContent"`
-	ContentScope     string `json:"contentScope"`
-	AllowedTypesJSON string `json:"allowedTypesJson"`
-	DeniedFieldsJSON string `json:"deniedFieldsJson"`
+type roleFormInput struct {
+	Name                  string `json:"name"`
+	Key                   string `json:"key"`
+	DesignTypes           bool   `json:"designTypes"`
+	ActivateTypes         bool   `json:"activateTypes"`
+	ManageContent         bool   `json:"manageContent"`
+	PublishContent        bool   `json:"publishContent"`
+	ContentScope          string `json:"contentScope"`
+	AllowedTypesJSON      string `json:"allowedTypesJson"`
+	DeniedFieldsJSON      string `json:"deniedFieldsJson"`
+	LocaleRestricted      bool   `json:"localeRestricted"`
+	AllowedLocalesJSON    string `json:"allowedLocalesJson"`
+	LocaleFieldGrantsJSON string `json:"localeFieldGrantsJson"`
+	ConditionKey          string `json:"conditionKey"`
 }
 
-func (f *createInput) Rules() validation.Rules {
+func (f *roleFormInput) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(120)),
 		rule.Field(&f.Key, rule.Required, rule.Max(64)),
 		rule.Field(&f.ContentScope, rule.In("own", "all")),
 		rule.Field(&f.AllowedTypesJSON, rule.Max(16384)),
 		rule.Field(&f.DeniedFieldsJSON, rule.Max(65536)),
+		rule.Field(&f.AllowedLocalesJSON, rule.Max(8192)),
+		rule.Field(&f.LocaleFieldGrantsJSON, rule.Max(65536)),
+		rule.Field(&f.ConditionKey, rule.Max(64)),
 	)
+}
+
+func parseRoleForm(r *web.Request) (models.Role, *web.Response) {
+	form, err := r.Validate[roleFormInput]()
+	if err != nil {
+		return models.Role{}, web.Fail(err)
+	}
+	if !rules.ContentFields(r,
+		"name", "key", "designTypes", "activateTypes", "manageContent", "publishContent",
+		"contentScope", "allowedTypesJson", "deniedFieldsJson",
+		"localeRestricted", "allowedLocalesJson", "localeFieldGrantsJson", "conditionKey",
+	) {
+		return models.Role{}, web.Invalid("form", "Submit only the listed fields, once each.")
+	}
+	var allowedTypes, deniedFields, allowedLocales []string
+	var localeFieldGrants []models.LocaleFieldGrant
+	if form.AllowedTypesJSON != "" {
+		if err := json.Unmarshal([]byte(form.AllowedTypesJSON), &allowedTypes); err != nil {
+			return models.Role{}, web.Invalid("allowedTypesJson", "Allowed types must be a JSON array of post type keys.")
+		}
+	}
+	if form.DeniedFieldsJSON != "" {
+		if err := json.Unmarshal([]byte(form.DeniedFieldsJSON), &deniedFields); err != nil {
+			return models.Role{}, web.Invalid("deniedFieldsJson", "Denied fields must be a JSON array of typeKey.fieldKey strings.")
+		}
+	}
+	if form.AllowedLocalesJSON != "" {
+		if err := json.Unmarshal([]byte(form.AllowedLocalesJSON), &allowedLocales); err != nil {
+			return models.Role{}, web.Invalid("allowedLocalesJson", "Allowed locales must be a JSON array of locale codes.")
+		}
+	}
+	if form.LocaleFieldGrantsJSON != "" {
+		if err := json.Unmarshal([]byte(form.LocaleFieldGrantsJSON), &localeFieldGrants); err != nil {
+			return models.Role{}, web.Invalid("localeFieldGrantsJson", "Locale field grants must be a valid JSON array.")
+		}
+	}
+	return models.Role{
+		Name:              form.Name,
+		Key:               form.Key,
+		DesignTypes:       form.DesignTypes,
+		ActivateTypes:     form.ActivateTypes,
+		ManageContent:     form.ManageContent,
+		PublishContent:    form.PublishContent,
+		ContentScope:      form.ContentScope,
+		AllowedTypes:      allowedTypes,
+		DeniedFields:      deniedFields,
+		LocaleRestricted:  form.LocaleRestricted,
+		AllowedLocales:    allowedLocales,
+		LocaleFieldGrants: localeFieldGrants,
+		ConditionKey:      form.ConditionKey,
+	}, nil
 }
 
 type assignInput struct {
@@ -48,40 +107,54 @@ func (f *assignInput) Rules() validation.Rules {
 }
 
 func Store(r *web.Request) *web.Response {
-	form, err := r.Validate[createInput]()
+	role, resp := parseRoleForm(r)
+	if resp != nil {
+		return resp
+	}
+	scope, err := accounts.AccessScope(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	if !rules.ContentFields(r, "name", "key", "designTypes", "activateTypes", "manageContent", "publishContent", "contentScope", "allowedTypesJson", "deniedFieldsJson") {
-		return web.Invalid("form", "Submit only the listed fields, once each.")
+	created, err := models.CreateRoleWithScope(r, role, scope)
+	if errors.Is(err, models.ErrForbidden) {
+		return web.Abort(http.StatusForbidden)
 	}
-	var allowedTypes, deniedFields []string
-	if form.AllowedTypesJSON != "" {
-		if err := json.Unmarshal([]byte(form.AllowedTypesJSON), &allowedTypes); err != nil {
-			return web.Invalid("allowedTypesJson", "Allowed types must be a JSON array of post type keys.")
-		}
-	}
-	if form.DeniedFieldsJSON != "" {
-		if err := json.Unmarshal([]byte(form.DeniedFieldsJSON), &deniedFields); err != nil {
-			return web.Invalid("deniedFieldsJson", "Denied fields must be a JSON array of typeKey.fieldKey strings.")
-		}
-	}
-	_, err = models.CreateRole(r, models.Role{
-		Name:           form.Name,
-		Key:            form.Key,
-		DesignTypes:    form.DesignTypes,
-		ActivateTypes:  form.ActivateTypes,
-		ManageContent:  form.ManageContent,
-		PublishContent: form.PublishContent,
-		ContentScope:   form.ContentScope,
-		AllowedTypes:   allowedTypes,
-		DeniedFields:   deniedFields,
-	})
 	if errors.Is(err, models.ErrInvalid) {
 		return web.Invalid("form", "Role details are invalid or the role key is already in use.")
 	}
 	if err != nil {
 		return web.Fail(err)
+	}
+	if r.IsJSON() || strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json") {
+		return web.JSON(map[string]any{"role": created}).WithStatus(http.StatusCreated).WithHeader("Cache-Control", "no-store")
+	}
+	return web.Redirect("/dashboard/users").WithStatus(http.StatusSeeOther)
+}
+
+func Update(r *web.Request) *web.Response {
+	role, resp := parseRoleForm(r)
+	if resp != nil {
+		return resp
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	updated, err := models.UpdateRoleWithScope(r, r.PathValue("role"), role, scope)
+	if errors.Is(err, models.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	}
+	if errors.Is(err, models.ErrForbidden) {
+		return web.Abort(http.StatusForbidden)
+	}
+	if errors.Is(err, models.ErrInvalid) {
+		return web.Invalid("form", "Role details are invalid or the role key is already in use.")
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	if r.IsJSON() || strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json") {
+		return web.JSON(map[string]any{"role": updated}).WithHeader("Cache-Control", "no-store")
 	}
 	return web.Redirect("/dashboard/users").WithStatus(http.StatusSeeOther)
 }

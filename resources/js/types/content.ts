@@ -235,6 +235,9 @@ export interface RoleSummary {
   contentScope: "own" | "all"
   allowedTypes: string[]
   deniedFields: string[]
+  localeRestricted?: boolean
+  allowedLocales?: string[]
+  conditionKey?: string
 }
 
 export interface MediaFolder {

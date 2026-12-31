@@ -169,6 +169,7 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Get("/dashboard/media/assets/{asset}/references", media.References).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Get("/dashboard/media/assets/{asset}/file", media.File).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/roles", roles.Store).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Patch("/dashboard/roles/{role}", roles.Update).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Delete("/dashboard/roles/{role}", roles.Destroy).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/roles/assignments", roles.Assign).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Delete("/dashboard/roles/assignments/{assignment}", roles.Revoke).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))

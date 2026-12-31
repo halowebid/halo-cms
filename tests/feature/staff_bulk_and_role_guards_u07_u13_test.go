@@ -116,3 +116,143 @@ func TestStaffBulkActionsProtectionAndRoleDeletionGuardsU07U08U13(t *testing.T) 
 		t.Fatalf("primary admin must NEVER be deleted by bulk delete: %v", err)
 	}
 }
+
+func TestRoleUpdateAndPermissionCeilingU09(t *testing.T) {
+	client, auth, _ := setupDeliveryEnv(t)
+	ctx := client.Context()
+
+	// 1. Create role via HTTP and update via PATCH /dashboard/roles/{role}.
+	createdRes := auth.WithHeader("Accept", "application/json").PostJSON("/dashboard/roles", map[string]any{
+		"name":             "Regional Editor",
+		"key":              "regional_editor",
+		"manageContent":    true,
+		"publishContent":   false,
+		"contentScope":     "own",
+		"allowedTypesJson": `["articles"]`,
+		"deniedFieldsJson": `["articles.internal_notes"]`,
+	}).AssertStatus(http.StatusCreated)
+	var createPayload struct {
+		Role models.Role `json:"role"`
+	}
+	if err := json.Unmarshal([]byte(createdRes.Body), &createPayload); err != nil {
+		t.Fatalf("decode create role: %v body=%s", err, createdRes.Body)
+	}
+
+	// Update role via PATCH: add publishContent, locale restriction, and verify persistence.
+	patchRes := auth.WithHeader("Accept", "application/json").PatchJSON("/dashboard/roles/"+createPayload.Role.ID, map[string]any{
+		"name":               "Regional Lead",
+		"key":                "regional_editor",
+		"manageContent":      true,
+		"publishContent":     true,
+		"contentScope":       "all",
+		"allowedTypesJson":   `["articles"]`,
+		"deniedFieldsJson":   `["articles.internal_notes"]`,
+		"localeRestricted":   true,
+		"allowedLocalesJson": `["en","id"]`,
+		"conditionKey":       "creator",
+	}).AssertOK()
+	var patchPayload struct {
+		Role models.Role `json:"role"`
+	}
+	if err := json.Unmarshal([]byte(patchRes.Body), &patchPayload); err != nil {
+		t.Fatalf("decode patch role: %v body=%s", err, patchRes.Body)
+	}
+	if patchPayload.Role.Name != "Regional Lead" || !patchPayload.Role.PublishContent || !patchPayload.Role.LocaleRestricted || len(patchPayload.Role.AllowedLocales) != 2 {
+		t.Fatalf("unexpected patched role: %+v", patchPayload.Role)
+	}
+
+	// Verify reload preserves exact updated matrix.
+	rolesList, err := models.ListRoles(ctx)
+	if err != nil {
+		t.Fatalf("list roles: %v", err)
+	}
+	found := false
+	for _, r := range rolesList {
+		if r.ID == createPayload.Role.ID {
+			found = true
+			if r.Name != "Regional Lead" || !r.PublishContent || !r.LocaleRestricted || r.ConditionKey != "creator" {
+				t.Fatalf("reloaded role mismatch: %+v", r)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("updated role not found on reload")
+	}
+
+	// 2. U09 Permission Ceiling: a restricted actor cannot grant capabilities, types, fields, or locales beyond their ceiling.
+	actorScope := models.AccessScope{
+		Actor:             "staff:limited-manager",
+		FullAdmin:         false,
+		CanDesignTypes:    false,
+		CanActivateTypes:  false,
+		CanManageContent:  true,
+		CanPublishContent: false,
+		OwnContentOnly:    true,
+		AllowedTypes:      map[string]bool{"articles": true},
+		DeniedFields:      map[string]bool{"articles.secret": true},
+		ContentRoles: []models.Role{
+			{
+				ManageContent:    true,
+				ContentScope:     "own",
+				AllowedTypes:     []string{"articles"},
+				DeniedFields:     []string{"articles.secret"},
+				LocaleRestricted: true,
+				AllowedLocales:   []string{"en"},
+			},
+		},
+	}
+
+	// Exceeding capability ceiling (PublishContent) -> Forbidden.
+	if _, err := models.CreateRoleWithScope(ctx, models.Role{
+		Name: "Escalate Publish", Key: "esc_pub", ManageContent: true, PublishContent: true,
+		ContentScope: "own", AllowedTypes: []string{"articles"}, DeniedFields: []string{"articles.secret"},
+		LocaleRestricted: true, AllowedLocales: []string{"en"},
+	}, actorScope); err != models.ErrForbidden {
+		t.Fatalf("expected ErrForbidden for PublishContent escalation, got %v", err)
+	}
+
+	// Exceeding scope ceiling ("all" vs "own") -> Forbidden.
+	if _, err := models.CreateRoleWithScope(ctx, models.Role{
+		Name: "Escalate Scope", Key: "esc_scope", ManageContent: true,
+		ContentScope: "all", AllowedTypes: []string{"articles"}, DeniedFields: []string{"articles.secret"},
+		LocaleRestricted: true, AllowedLocales: []string{"en"},
+	}, actorScope); err != models.ErrForbidden {
+		t.Fatalf("expected ErrForbidden for ContentScope escalation, got %v", err)
+	}
+
+	// Exceeding type ceiling ("pages" not in actor's allowed types) -> Forbidden.
+	if _, err := models.CreateRoleWithScope(ctx, models.Role{
+		Name: "Escalate Type", Key: "esc_type", ManageContent: true,
+		ContentScope: "own", AllowedTypes: []string{"pages"}, DeniedFields: []string{"articles.secret"},
+		LocaleRestricted: true, AllowedLocales: []string{"en"},
+	}, actorScope); err != models.ErrForbidden {
+		t.Fatalf("expected ErrForbidden for AllowedTypes escalation, got %v", err)
+	}
+
+	// Dropping actor's denied field -> Forbidden.
+	if _, err := models.CreateRoleWithScope(ctx, models.Role{
+		Name: "Escalate Field", Key: "esc_field", ManageContent: true,
+		ContentScope: "own", AllowedTypes: []string{"articles"}, DeniedFields: []string{},
+		LocaleRestricted: true, AllowedLocales: []string{"en"},
+	}, actorScope); err != models.ErrForbidden {
+		t.Fatalf("expected ErrForbidden for DeniedFields escalation, got %v", err)
+	}
+
+	// Exceeding locale ceiling ("fr" not in actor's ["en"]) -> Forbidden.
+	if _, err := models.CreateRoleWithScope(ctx, models.Role{
+		Name: "Escalate Locale", Key: "esc_loc", ManageContent: true,
+		ContentScope: "own", AllowedTypes: []string{"articles"}, DeniedFields: []string{"articles.secret"},
+		LocaleRestricted: true, AllowedLocales: []string{"fr"},
+	}, actorScope); err != models.ErrForbidden {
+		t.Fatalf("expected ErrForbidden for AllowedLocales escalation, got %v", err)
+	}
+
+	// Valid subset within actor's ceiling -> Succeeds!
+	if _, err := models.CreateRoleWithScope(ctx, models.Role{
+		Name: "Valid Subset", Key: "valid_subset", ManageContent: true,
+		ContentScope: "own", AllowedTypes: []string{"articles"}, DeniedFields: []string{"articles.secret"},
+		LocaleRestricted: true, AllowedLocales: []string{"en"},
+	}, actorScope); err != nil {
+		t.Fatalf("expected valid subset role creation to succeed, got %v", err)
+	}
+}

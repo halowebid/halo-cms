@@ -495,6 +495,197 @@ func ResolveAccessScope(ctx context.Context, subject, actor string, fullAdmin bo
 	return scope, nil
 }
 
+// ValidateRoleWithinScope enforces U09 permission ceiling checks: an actor cannot create or edit
+// a role that grants rights outside the actor's own effective ceiling.
+func ValidateRoleWithinScope(role Role, actorScope AccessScope) error {
+	if actorScope.FullAdmin {
+		return nil
+	}
+	if role.DesignTypes && !actorScope.CanDesignTypes {
+		return ErrForbidden
+	}
+	if role.ActivateTypes && !actorScope.CanActivateTypes {
+		return ErrForbidden
+	}
+	if role.ManageContent && !actorScope.CanManageContent {
+		return ErrForbidden
+	}
+	if role.PublishContent && !actorScope.CanPublishContent {
+		return ErrForbidden
+	}
+	if role.ManageContent {
+		scope := role.ContentScope
+		if scope == "" {
+			scope = "own"
+		}
+		if scope == "all" && actorScope.OwnContentOnly {
+			return ErrForbidden
+		}
+		if actorScope.AllowedTypes != nil {
+			if len(role.AllowedTypes) == 0 {
+				return ErrForbidden
+			}
+			for _, tk := range role.AllowedTypes {
+				if !actorScope.CanAccessType(tk) {
+					return ErrForbidden
+				}
+			}
+		}
+		if len(actorScope.DeniedFields) > 0 {
+			for df := range actorScope.DeniedFields {
+				typeKey, _, _ := strings.Cut(df, ".")
+				if len(role.AllowedTypes) > 0 && !slices.Contains(role.AllowedTypes, typeKey) {
+					continue
+				}
+				if !slices.Contains(role.DeniedFields, df) {
+					return ErrForbidden
+				}
+			}
+		}
+		actorHasLocaleRestriction := false
+		for _, cr := range actorScope.ContentRoles {
+			if cr.LocaleRestricted || len(cr.LocaleFieldGrants) > 0 {
+				actorHasLocaleRestriction = true
+				break
+			}
+		}
+		if actorHasLocaleRestriction && !role.LocaleRestricted && len(role.LocaleFieldGrants) == 0 {
+			return ErrForbidden
+		}
+		checkTypes := role.AllowedTypes
+		if len(checkTypes) == 0 && len(actorScope.AllowedTypes) > 0 {
+			for tk := range actorScope.AllowedTypes {
+				checkTypes = append(checkTypes, tk)
+			}
+		}
+		for _, loc := range role.AllowedLocales {
+			if len(checkTypes) == 0 {
+				if !actorScope.CanAccessLocale("", loc) {
+					return ErrForbidden
+				}
+			} else {
+				for _, tk := range checkTypes {
+					if !actorScope.CanAccessLocale(tk, loc) {
+						return ErrForbidden
+					}
+				}
+			}
+		}
+		for _, g := range role.LocaleFieldGrants {
+			for _, field := range g.Fields {
+				if !actorScope.CanEditFieldInLocale(g.TypeKey, field, g.Locale) {
+					return ErrForbidden
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func CreateRoleWithScope(ctx context.Context, role Role, actorScope AccessScope) (Role, error) {
+	if err := ValidateRoleWithinScope(role, actorScope); err != nil {
+		return Role{}, err
+	}
+	return CreateRole(ctx, role)
+}
+
+func UpdateRoleWithScope(ctx context.Context, roleID string, role Role, actorScope AccessScope) (Role, error) {
+	if err := ValidateRoleWithinScope(role, actorScope); err != nil {
+		return Role{}, err
+	}
+	return UpdateRole(ctx, roleID, role)
+}
+
+func UpdateRole(ctx context.Context, roleID string, role Role) (Role, error) {
+	roleID = strings.TrimSpace(roleID)
+	if roleID == "" {
+		return Role{}, ErrNotFound
+	}
+	exists, err := db.Table("cms_roles").WhereEq("id", roleID).Exists(ctx)
+	if err != nil {
+		return Role{}, err
+	}
+	if !exists {
+		return Role{}, ErrNotFound
+	}
+	role.Name = strings.TrimSpace(role.Name)
+	role.Key = strings.TrimSpace(role.Key)
+	if role.Name == "" || len(role.Name) > 120 {
+		return Role{}, ErrInvalid
+	}
+	if !roleKeyPattern.MatchString(role.Key) {
+		return Role{}, ErrInvalid
+	}
+	if role.ContentScope == "" {
+		role.ContentScope = "own"
+	}
+	if role.ContentScope != "own" && role.ContentScope != "all" {
+		return Role{}, ErrInvalid
+	}
+	for _, tk := range role.AllowedTypes {
+		if !roleKeyPattern.MatchString(tk) {
+			return Role{}, ErrInvalid
+		}
+	}
+	for _, df := range role.DeniedFields {
+		if !deniedFieldRegex.MatchString(df) {
+			return Role{}, ErrInvalid
+		}
+	}
+	if role.AllowedTypes == nil {
+		role.AllowedTypes = []string{}
+	}
+	if role.DeniedFields == nil {
+		role.DeniedFields = []string{}
+	}
+	if role.AllowedLocales == nil {
+		role.AllowedLocales = []string{}
+	}
+	if role.LocaleFieldGrants == nil {
+		role.LocaleFieldGrants = []LocaleFieldGrant{}
+	}
+	allowedJSON, err := json.Marshal(role.AllowedTypes)
+	if err != nil {
+		return Role{}, err
+	}
+	deniedJSON, err := json.Marshal(role.DeniedFields)
+	if err != nil {
+		return Role{}, err
+	}
+	allowedLocalesJSON, err := json.Marshal(role.AllowedLocales)
+	if err != nil {
+		return Role{}, err
+	}
+	localeFieldGrantsJSON, err := json.Marshal(role.LocaleFieldGrants)
+	if err != nil {
+		return Role{}, err
+	}
+	_, err = db.Table("cms_roles").WhereEq("id", roleID).Update(ctx, db.Values{
+		"role_key":            role.Key,
+		"name":                role.Name,
+		"design_types":        role.DesignTypes,
+		"activate_types":      role.ActivateTypes,
+		"manage_content":      role.ManageContent,
+		"publish_content":     role.PublishContent,
+		"content_scope":       role.ContentScope,
+		"allowed_types":       string(allowedJSON),
+		"denied_fields":       string(deniedJSON),
+		"locale_restricted":   role.LocaleRestricted,
+		"allowed_locales":     string(allowedLocalesJSON),
+		"locale_field_grants": string(localeFieldGrantsJSON),
+		"condition_key":       strings.TrimSpace(role.ConditionKey),
+		"updated_at":          date.Now(ctx).UTC(),
+	})
+	if db.IsUniqueViolation(err) {
+		return Role{}, ErrInvalid
+	}
+	if err != nil {
+		return Role{}, err
+	}
+	role.ID = roleID
+	return role, nil
+}
+
 // DeleteRole removes a role while protecting assigned staff from being silently stranded (U08, U13).
 // When forceUnassign is false and one or more assignments exist, it returns a ValidationError with the count.
 func DeleteRole(ctx context.Context, roleID string, forceUnassign bool) (int, error) {

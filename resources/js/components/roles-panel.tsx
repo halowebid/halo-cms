@@ -62,6 +62,15 @@ export function RolesPanel({
   members?: MemberPage
   adminID?: string
 }) {
+  const assignmentCounts = new Map<string, number>()
+
+  for (const assignment of assignments) {
+    assignmentCounts.set(
+      assignment.roleId,
+      (assignmentCounts.get(assignment.roleId) ?? 0) + 1,
+    )
+  }
+
   return (
     <Box render={<section {...stylex.props(styles.card)} />}>
       <Stack>
@@ -75,7 +84,11 @@ export function RolesPanel({
           <Stack>
             <Heading render={<h3>Configured roles</h3>} />
             {roles.map((role) => (
-              <RoleCard key={role.id} role={role} />
+              <RoleCard
+                key={role.id}
+                role={role}
+                assignedCount={assignmentCounts.get(role.id) ?? 0}
+              />
             ))}
           </Stack>
         ) : (
@@ -96,7 +109,34 @@ export function RolesPanel({
   )
 }
 
-export function RoleCard({ role }: { role: RoleSummary }) {
+export function RoleCard({
+  role,
+  assignedCount,
+}: {
+  role: RoleSummary
+  assignedCount: number
+}) {
+  const [editing, setEditing] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+
+  const openEdit = useEventCallback(() => {
+    setEditing((prev) => !prev)
+    setConfirmingDelete(false)
+  })
+
+  const closeEdit = useEventCallback(() => {
+    setEditing(false)
+  })
+
+  const openDelete = useEventCallback(() => {
+    setConfirmingDelete(true)
+    setEditing(false)
+  })
+
+  const cancelDelete = useEventCallback(() => {
+    setConfirmingDelete(false)
+  })
+
   return (
     <Box render={<div {...stylex.props(styles.item)} />}>
       <Stack>
@@ -105,31 +145,392 @@ export function RoleCard({ role }: { role: RoleSummary }) {
           <Text size="small" tone="muted">
             {role.key}
           </Text>
+          <Badge variant="outline">
+            {assignedCount} {assignedCount === 1 ? "user" : "users"}
+          </Badge>
+          <Button type="button" size="sm" variant="outline" onClick={openEdit}>
+            {editing ? "Close edit" : "Edit"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="destructive"
+            onClick={openDelete}
+          >
+            Delete
+          </Button>
         </HStack>
-        <HStack>
-          {role.designTypes && <Badge variant="secondary">Design types</Badge>}
-          {role.activateTypes && (
-            <Badge variant="secondary">Activate types</Badge>
-          )}
-          {role.manageContent && (
-            <Badge variant="secondary">
-              Content: {role.contentScope === "all" ? "all" : "own"}
-            </Badge>
-          )}
-          {role.publishContent && <Badge variant="secondary">Publish</Badge>}
-        </HStack>
-        {role.allowedTypes.length > 0 && (
-          <Text size="small" tone="muted">
-            Types: {role.allowedTypes.join(", ")}
-          </Text>
-        )}
-        {role.deniedFields.length > 0 && (
-          <Text size="small" tone="muted">
-            Hidden fields: {role.deniedFields.join(", ")}
-          </Text>
+        <RoleCapabilitySummary role={role} />
+        {editing && <EditRoleForm role={role} onClose={closeEdit} />}
+        {confirmingDelete && (
+          <RoleDeleteConfirm
+            assignedCount={assignedCount}
+            role={role}
+            onCancel={cancelDelete}
+          />
         )}
       </Stack>
     </Box>
+  )
+}
+
+export function RoleCapabilitySummary({ role }: { role: RoleSummary }) {
+  return (
+    <Stack>
+      <HStack>
+        {role.designTypes && <Badge variant="secondary">Design types</Badge>}
+        {role.activateTypes && (
+          <Badge variant="secondary">Activate types</Badge>
+        )}
+        {role.manageContent && (
+          <Badge variant="secondary">
+            Content: {role.contentScope === "all" ? "all" : "own"}
+          </Badge>
+        )}
+        {role.publishContent && <Badge variant="secondary">Publish</Badge>}
+        {role.conditionKey && (
+          <Badge variant="outline">Condition: {role.conditionKey}</Badge>
+        )}
+      </HStack>
+      {role.allowedTypes.length > 0 && (
+        <Text size="small" tone="muted">
+          Types: {role.allowedTypes.join(", ")}
+        </Text>
+      )}
+      {role.deniedFields.length > 0 && (
+        <Text size="small" tone="muted">
+          Hidden fields: {role.deniedFields.join(", ")}
+        </Text>
+      )}
+      {role.localeRestricted && (
+        <Text size="small" tone="muted">
+          Locales:{" "}
+          {role.allowedLocales && role.allowedLocales.length > 0
+            ? role.allowedLocales.join(", ")
+            : "none"}
+        </Text>
+      )}
+    </Stack>
+  )
+}
+
+export function RoleDeleteConfirm({
+  role,
+  assignedCount,
+  onCancel,
+}: {
+  role: RoleSummary
+  assignedCount: number
+  onCancel: () => void
+}) {
+  const deleteAction =
+    assignedCount > 0
+      ? `/dashboard/roles/${role.id}?force=true`
+      : `/dashboard/roles/${role.id}`
+
+  return (
+    <Form
+      action={deleteAction}
+      errorBag={`deleteRole-${role.id}`}
+      method="delete"
+      onSuccess={onCancel}
+    >
+      {({ errors, processing }) => (
+        <Stack>
+          {errors.form && (
+            <Text role="alert" tone="destructive">
+              {errors.form}
+            </Text>
+          )}
+          <Text size="small">
+            Delete role &ldquo;{role.name}&rdquo; ({role.key})?{" "}
+            {assignedCount > 0
+              ? `${assignedCount} assigned user${assignedCount === 1 ? "" : "s"} will be unassigned immediately.`
+              : "No staff members are currently assigned."}
+          </Text>
+          <HStack>
+            <Button
+              type="submit"
+              size="sm"
+              variant="destructive"
+              disabled={processing}
+            >
+              {assignedCount > 0
+                ? "Unassign and delete role"
+                : "Confirm delete"}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={processing}
+              onClick={onCancel}
+            >
+              Cancel
+            </Button>
+          </HStack>
+        </Stack>
+      )}
+    </Form>
+  )
+}
+
+export function EditRoleForm({
+  role,
+  onClose,
+}: {
+  role: RoleSummary
+  onClose: () => void
+}) {
+  const [designTypes, setDesignTypes] = useState(role.designTypes)
+  const [activateTypes, setActivateTypes] = useState(role.activateTypes)
+  const [manageContent, setManageContent] = useState(role.manageContent)
+  const [publishContent, setPublishContent] = useState(role.publishContent)
+
+  const [allowedTypes, setAllowedTypes] = useState(() =>
+    role.allowedTypes.join(", "),
+  )
+
+  const [deniedFields, setDeniedFields] = useState(() =>
+    role.deniedFields.join(", "),
+  )
+
+  const [localeRestricted, setLocaleRestricted] = useState(
+    role.localeRestricted ?? false,
+  )
+
+  const [allowedLocales, setAllowedLocales] = useState(() =>
+    (role.allowedLocales ?? []).join(", "),
+  )
+
+  const handleDesignChange = useEventCallback(
+    (checked: boolean | "indeterminate") => {
+      setDesignTypes(checked === true)
+    },
+  )
+
+  const handleActivateChange = useEventCallback(
+    (checked: boolean | "indeterminate") => {
+      setActivateTypes(checked === true)
+    },
+  )
+
+  const handleManageChange = useEventCallback(
+    (checked: boolean | "indeterminate") => {
+      setManageContent(checked === true)
+    },
+  )
+
+  const handlePublishChange = useEventCallback(
+    (checked: boolean | "indeterminate") => {
+      setPublishContent(checked === true)
+    },
+  )
+
+  const handleLocaleRestrictedChange = useEventCallback(
+    (checked: boolean | "indeterminate") => {
+      setLocaleRestricted(checked === true)
+    },
+  )
+
+  const handleAllowedChange = useEventCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      setAllowedTypes(event.target.value)
+    },
+  )
+
+  const handleDeniedChange = useEventCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      setDeniedFields(event.target.value)
+    },
+  )
+
+  const handleAllowedLocalesChange = useEventCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      setAllowedLocales(event.target.value)
+    },
+  )
+
+  const prefix = `edit-role-${role.id}`
+
+  return (
+    <Form
+      action={`/dashboard/roles/${role.id}`}
+      errorBag={prefix}
+      method="patch"
+      onSuccess={onClose}
+    >
+      {({ errors, processing }) => (
+        <Stack>
+          {errors.form && (
+            <Text role="alert" tone="destructive">
+              {errors.form}
+            </Text>
+          )}
+          <Box render={<div {...stylex.props(styles.grid)} />}>
+            <Stack>
+              <Label htmlFor={`${prefix}-name`}>Role name</Label>
+              <Input
+                id={`${prefix}-name`}
+                name="name"
+                defaultValue={role.name}
+                maxLength={120}
+                required
+              />
+            </Stack>
+            <Stack>
+              <Label htmlFor={`${prefix}-key`}>Role key</Label>
+              <Input
+                id={`${prefix}-key`}
+                name="key"
+                defaultValue={role.key}
+                maxLength={64}
+                required
+              />
+            </Stack>
+          </Box>
+          <input
+            type="hidden"
+            name="designTypes"
+            value={designTypes ? "true" : "false"}
+          />
+          <input
+            type="hidden"
+            name="activateTypes"
+            value={activateTypes ? "true" : "false"}
+          />
+          <input
+            type="hidden"
+            name="manageContent"
+            value={manageContent ? "true" : "false"}
+          />
+          <input
+            type="hidden"
+            name="publishContent"
+            value={publishContent ? "true" : "false"}
+          />
+          <input
+            type="hidden"
+            name="allowedTypesJson"
+            value={parseCSVList(allowedTypes)}
+          />
+          <input
+            type="hidden"
+            name="deniedFieldsJson"
+            value={parseCSVList(deniedFields)}
+          />
+          <input
+            type="hidden"
+            name="localeRestricted"
+            value={localeRestricted ? "true" : "false"}
+          />
+          <input
+            type="hidden"
+            name="allowedLocalesJson"
+            value={parseCSVList(allowedLocales)}
+          />
+          <HStack>
+            <Label htmlFor={`${prefix}-design`}>
+              <Checkbox
+                id={`${prefix}-design`}
+                checked={designTypes}
+                onCheckedChange={handleDesignChange}
+              />
+              Design types
+            </Label>
+            <Label htmlFor={`${prefix}-activate`}>
+              <Checkbox
+                id={`${prefix}-activate`}
+                checked={activateTypes}
+                onCheckedChange={handleActivateChange}
+              />
+              Activate types
+            </Label>
+            <Label htmlFor={`${prefix}-content`}>
+              <Checkbox
+                id={`${prefix}-content`}
+                checked={manageContent}
+                onCheckedChange={handleManageChange}
+              />
+              Manage content
+            </Label>
+            <Label htmlFor={`${prefix}-publish`}>
+              <Checkbox
+                id={`${prefix}-publish`}
+                checked={publishContent}
+                onCheckedChange={handlePublishChange}
+              />
+              Publish
+            </Label>
+            <Label htmlFor={`${prefix}-locale-restricted`}>
+              <Checkbox
+                id={`${prefix}-locale-restricted`}
+                checked={localeRestricted}
+                onCheckedChange={handleLocaleRestrictedChange}
+              />
+              Restrict locales
+            </Label>
+          </HStack>
+          <Box render={<div {...stylex.props(styles.grid)} />}>
+            <Stack>
+              <Label htmlFor={`${prefix}-scope`}>Ownership scope</Label>
+              <Select
+                name="contentScope"
+                defaultValue={role.contentScope}
+                required
+              >
+                <SelectTrigger id={`${prefix}-scope`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup>
+                  <SelectItem value="own">Own entries only</SelectItem>
+                  <SelectItem value="all">All entries</SelectItem>
+                </SelectPopup>
+              </Select>
+            </Stack>
+            <Stack>
+              <Label htmlFor={`${prefix}-types`}>Allowed types</Label>
+              <Input
+                id={`${prefix}-types`}
+                value={allowedTypes}
+                onChange={handleAllowedChange}
+              />
+            </Stack>
+            <Stack>
+              <Label htmlFor={`${prefix}-denied`}>Denied fields</Label>
+              <Input
+                id={`${prefix}-denied`}
+                value={deniedFields}
+                onChange={handleDeniedChange}
+              />
+            </Stack>
+            <Stack>
+              <Label htmlFor={`${prefix}-locales`}>Allowed locales</Label>
+              <Input
+                id={`${prefix}-locales`}
+                value={allowedLocales}
+                placeholder="en, id"
+                onChange={handleAllowedLocalesChange}
+              />
+            </Stack>
+          </Box>
+          <HStack>
+            <Button type="submit" size="sm" disabled={processing}>
+              Save role
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={processing}
+              onClick={onClose}
+            >
+              Cancel
+            </Button>
+          </HStack>
+        </Stack>
+      )}
+    </Form>
   )
 }
 
