@@ -24,6 +24,7 @@ import (
 	"github.com/halowebid/halo-cms/handlers/serviceworker"
 	"github.com/halowebid/halo-cms/handlers/site"
 	"github.com/halowebid/halo-cms/handlers/siteindex"
+	"github.com/halowebid/halo-cms/handlers/staff"
 	"github.com/halowebid/halo-cms/handlers/tasks"
 	"github.com/halowebid/halo-cms/handlers/taxonomies"
 	"github.com/halowebid/halo-cms/handlers/welcome"
@@ -201,8 +202,13 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Delete("/dashboard/locales/{code}", locales.Destroy).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/users", accounts.ShowUsers)
 	route.Post("/dashboard/users", accounts.StorePasswordMember).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Get("/dashboard/users/invitations", staff.IndexInvitations).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/users/invitations", staff.StoreInvitation).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/users/{user}", accounts.UpdatePasswordMember).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/users/requests/{request}", accounts.UpdateOIDCMemberAccess).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/auth/invitations/accept", staff.AcceptInvitation).Middleware(middleware.ThrottlePerMinute(12).WithBucket("staff-invite-accept"))
+	route.Post("/auth/password-reset/request", staff.RequestPasswordReset).Middleware(middleware.ThrottlePerMinute(8).WithBucket("password-reset-request"))
+	route.Post("/auth/password-reset/complete", staff.CompletePasswordReset).Middleware(middleware.ThrottlePerMinute(8).WithBucket("password-reset-complete"))
 	route.Get("/auth/access-request", accounts.ShowAccessRequest)
 	route.Get("/setup/complete", accounts.SetupComplete)
 	route.Get("/setup", accounts.Setup)
