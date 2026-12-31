@@ -567,8 +567,13 @@ func TestWordPressTranslationGroupsImportAndRejectDuplicates(t *testing.T) {
 	})
 	auth.Post(postTypesPath+"/"+pt.ID+"/activations", url.Values{"candidateId": {pt.CandidateID}, "activeId": {""}}).AssertValid()
 
-	posts := batchArticles(7)
-	source := `{"installation":"groups","sites":[{"blog_id":1,"prefix":"wp_","posts":[` + strings.Join(posts, ",") + `],"custom_tables":{"wp_icl_translations":[{"trid":10,"element_type":"post_post","element_id":1,"language_code":"en"},{"trid":10,"element_type":"post_post","element_id":2,"language_code":"fr"}]},"translation_groups":[{"plugin":"polylang","id":"20","members":[{"post_id":3,"language":"en"},{"post_id":4,"language":"fr"}]},{"plugin":"polylang","id":"30","members":[{"post_id":5,"language":"en"},{"post_id":6,"language":"fr"},{"post_id":7,"language":"fr"}]}]}]}`
+	posts := batchArticles(10)
+	posts[2] = strings.Replace(posts[2], "Article 3", "Article 1", 1)
+	source := `{"installation":"groups","sites":[{"blog_id":1,"prefix":"wp_","posts":[` + strings.Join(posts, ",") + `],"custom_tables":{"wp_icl_translations":[{"trid":10,"element_type":"post_post","element_id":1,"language_code":"en"},{"trid":10,"element_type":"post_post","element_id":2,"language_code":"fr"},
+		{"trid":40,"element_type":"post_post","element_id":8,"language_code":"en"},
+		{"trid":40,"element_type":"post_post","element_id":9,"language_code":"fr"},
+		{"trid":40,"element_type":"post_post","element_id":10,"language_code":"fr"}
+	]},"translation_groups":[{"plugin":"polylang","id":"20","members":[{"post_id":3,"language":"en"},{"post_id":4,"language":"fr"}]},{"plugin":"polylang","id":"30","members":[{"post_id":5,"language":"en"},{"post_id":6,"language":"fr"},{"post_id":7,"language":"fr"}]}]}]}`
 	const base = "/dashboard/migrations/wordpress"
 	auth.Post(base, url.Values{"name": {"Groups"}, "sourceText": {source}}).AssertValid()
 	sites, err := wpmigrations.ListSites(auth.Context())
@@ -577,9 +582,9 @@ func TestWordPressTranslationGroupsImportAndRejectDuplicates(t *testing.T) {
 	}
 	path := base + "/" + sites[0].ID
 	approval := previewApproval(t, auth, path)
-	auth.Get(path).AssertProp("detail.lastReport.createdCount", 4).AssertProp("detail.lastReport.errorCount", 3)
+	auth.Get(path).AssertProp("detail.lastReport.createdCount", 4).AssertProp("detail.lastReport.errorCount", 6)
 	auth.Post(path+"/run", approval).AssertValid().AssertRedirect(path)
-	auth.Get(path).AssertProp("detail.lastReport.createdCount", 4).AssertProp("detail.lastReport.errorCount", 3)
+	auth.Get(path).AssertProp("detail.lastReport.createdCount", 4).AssertProp("detail.lastReport.errorCount", 6)
 	auth.AssertDatabaseCount("documents", 2)
 	auth.AssertDatabaseCount("document_variants", 4)
 	auth.AssertDatabaseCount("wp_migration_records", 4)
@@ -591,13 +596,16 @@ func TestWordPressTranslationGroupsImportAndRejectDuplicates(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if pair[0] == "3" {
+			auth.AssertDatabaseMissing("wp_migration_records", db.Values{"source_id": "1", "document_id": parent.DocumentID})
+		}
 		auth.AssertDatabaseHas("wp_migration_records", db.Values{"source_id": pair[1], "locale": "fr", "document_id": parent.DocumentID})
 	}
-	for _, id := range []string{"5", "6", "7"} {
+	for _, id := range []string{"5", "6", "7", "8", "9", "10"} {
 		auth.AssertDatabaseMissing("wp_migration_records", db.Values{"source_id": id})
 	}
 	auth.Post(path+"/run", previewApproval(t, auth, path)).AssertValid().AssertRedirect(path)
-	auth.Get(path).AssertProp("detail.lastReport.skippedCount", 4).AssertProp("detail.lastReport.errorCount", 3)
+	auth.Get(path).AssertProp("detail.lastReport.skippedCount", 4).AssertProp("detail.lastReport.errorCount", 6)
 	auth.AssertDatabaseCount("documents", 2)
 }
 
