@@ -292,9 +292,16 @@ func Register(ctx context.Context, manifest models.PluginManifest, artifactRoot,
 			pending = append(pending, capName)
 		}
 	}
+	if err := verifyNodeFixtures(ctx, current.Manifest, manifest, artifactRoot); err != nil {
+		fields := models.FieldErrors{"nodeFixtures": {err.Error()}}
+		if len(pending) > 0 {
+			fields["pendingCapabilities"] = pending
+		}
+		return models.InstalledPlugin{}, &models.ValidationError{Message: "The candidate cannot read historical nodes.", Fields: fields}
+	}
 	approvedJSON, _ := json.Marshal(approved)
 	pendingJSON, _ := json.Marshal(pending)
-	if _, err := db.Table("cms_plugins").WhereEq("id", manifest.ID).Update(ctx, db.Values{
+	count, err := db.Table("cms_plugins").WhereEq("id", manifest.ID).WhereEq("version", current.Version).Update(ctx, db.Values{
 		"name":                       strings.TrimSpace(manifest.Name),
 		"version":                    strings.TrimSpace(manifest.Version),
 		"sdk_range":                  strings.TrimSpace(manifest.SDK),
@@ -302,8 +309,12 @@ func Register(ctx context.Context, manifest models.PluginManifest, artifactRoot,
 		"approved_capabilities_json": string(approvedJSON),
 		"pending_capabilities_json":  string(pendingJSON),
 		"updated_at":                 now,
-	}); err != nil {
+	})
+	if err != nil {
 		return models.InstalledPlugin{}, err
+	}
+	if count != 1 {
+		return models.InstalledPlugin{}, &models.ValidationError{Message: "The installed plugin changed. Review the upgrade again."}
 	}
 	return Get(ctx, manifest.ID)
 }

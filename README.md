@@ -229,6 +229,32 @@ reads module exports without running plugin code. It does not check function
 signatures or replace manifest validation. A failure returns exit code 1 and
 JSON diagnostics with the file, contribution, cause, and repair.
 
+### Upgrade a reviewed plugin
+
+Pass the reviewed local directory to `plugins.Register`. A dashboard manifest
+alone cannot replace an installed plugin. If the catalog is offline, keep the
+installed files in place. The application does not fetch another version.
+
+For an installed node, include `node-fixtures.json` in the reviewed directory.
+Use saved inputs and expected outputs from the previous release. Include each
+installed node type and schema version. For example:
+
+```json
+[
+  {
+    "input": { "type": "cards:listing", "schemaVersion": 1, "id": "villa" },
+    "output": { "propertyId": "villa" }
+  }
+]
+```
+
+Registration runs each named `historicalReader` in the candidate server entry.
+It expects `{ok: true, output: ...}` with the exact fixture output. Use only
+trusted code: the worker receives no grants, but it is not an OS sandbox.
+Use at most 64 fixtures and 512 KiB in total. A failed check keeps the installed
+version. Review `nodeFixtures` and `pendingCapabilities` separately. A successful
+check does not approve new permissions.
+
 ### Production assets
 
 Run `vp run build:ssr` to build the browser and SSR assets. Run `vp run ssr`

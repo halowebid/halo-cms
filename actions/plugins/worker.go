@@ -23,6 +23,7 @@ const (
 )
 
 type WorkerInvocation struct {
+	requireNamedHandler bool
 	RequestID           string         `json:"requestId"`
 	PluginID            string         `json:"pluginId"`
 	Handler             string         `json:"handler"`
@@ -89,7 +90,7 @@ const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
 const envelope = JSON.parse(Buffer.concat(chunks).toString("utf8"));
 const mod = await import(pathToFileURL(entry).href);
-const fn = mod[envelope.handler] ?? mod.default;
+const fn = mod[envelope.handler] ?? (process.argv[2] === "named" ? undefined : mod.default);
 if (typeof fn !== "function") {
   process.stdout.write(JSON.stringify({ ok: false, error: "undeclared handler: " + envelope.handler }));
   process.exit(0);
@@ -98,6 +99,9 @@ const res = await fn(envelope);
 process.stdout.write(JSON.stringify(res));
 `
 	cmd := exec.CommandContext(runCtx, "node", "--input-type=module", "-e", runner, absEntry)
+	if inv.requireNamedHandler {
+		cmd.Args = append(cmd.Args, "named")
+	}
 	// Strip environment variables so host secrets, DB credentials, and tokens are never inherited (J05, H4).
 	safePath := os.Getenv("PATH")
 	cmd.Env = []string{

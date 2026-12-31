@@ -224,7 +224,17 @@ func TestPluginManifestValidationDependenciesCapabilitiesAndIsolatedWorker(t *te
 	upgradedM := depM
 	upgradedM.Version = "1.1.0"
 	upgradedM.Capabilities = append(slices.Clone(depM.Capabilities), "outbound.http")
-	pCard, err = plugins.Register(ctx, upgradedM, "", admin.ID)
+	packageDir := t.TempDir()
+	upgradedM.Entries.Server = "reader.mjs"
+	reader := `export function readListingV1({input}) { return {ok:true, output:{propertyId:input.id}} }`
+	fixtures := `[{"input":{"type":"prop-card:listing","schemaVersion":1,"id":"villa"},"output":{"propertyId":"villa"}}]`
+	if err := os.WriteFile(filepath.Join(packageDir, upgradedM.Entries.Server), []byte(reader), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(packageDir, "node-fixtures.json"), []byte(fixtures), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pCard, err = plugins.Register(ctx, upgradedM, packageDir, admin.ID)
 	if err != nil {
 		t.Fatalf("upgrade plugin: %v", err)
 	}

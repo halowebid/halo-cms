@@ -36,6 +36,11 @@ func TestPluginRuntimeIsolationWorkerSecurityAndLifecycleJ01J20(t *testing.T) {
     }
   };
 }
+export function readCardV1({input, grantedCapabilities}) {
+  if (grantedCapabilities?.length) return {ok: false};
+  return {ok: true, output: {title: input.title, schemaVersion: input.schemaVersion}};
+}
+export default readCardV1;
 export async function crash() {
   throw new Error("simulated worker crash");
 }
@@ -190,13 +195,41 @@ export async function convert(env) {
 		t.Fatalf("installed worker failed during outage: %+v, %v", result, err)
 	}
 
-	// J08: Upgrading js-conv with a new capability ("outbound.http") keeps the new privilege pending until approved!
-	upgraded, err := pluginactions.Register(ctx, models.PluginManifest{
-		ManifestVersion: 1, ID: "js-conv", Name: "JS Converter", Version: "1.1.0", SDK: "^1.0.0",
-		Entries:      models.PluginEntries{Server: "js-worker.mjs"},
-		Capabilities: []string{"migration.convert", "events.subscribe", "content.read:articles", "outbound.http"},
-		Contributes:  jsPlugin.Manifest.Contributes,
-	}, tmpDir, scope.Actor)
+	// B48: A failed reader and a permission request need separate decisions.
+	candidate.Capabilities = append(candidate.Capabilities, "outbound.http")
+	checkRejected := func(candidate models.PluginManifest) {
+		t.Helper()
+		_, err := pluginactions.Register(ctx, candidate, tmpDir, scope.Actor)
+		var validation *models.ValidationError
+		if !errors.As(err, &validation) || len(validation.Fields["nodeFixtures"]) == 0 || !reflect.DeepEqual(validation.Fields["pendingCapabilities"], []string{"outbound.http"}) {
+			t.Fatalf("expected separate compatibility and permission diagnostics: %+v", validation)
+		}
+		unchanged, err := pluginactions.Get(ctx, jsPlugin.ID)
+		if err != nil || !reflect.DeepEqual(unchanged, jsPlugin) {
+			t.Fatalf("failed upgrade changed installation: %+v, %v", unchanged, err)
+		}
+	}
+	checkRejected(candidate)
+	fixturePath := filepath.Join(tmpDir, "node-fixtures.json")
+	fixture := `[{"input":{"type":"js-conv:property-card","schemaVersion":1,"title":"Villa"},"output":{"title":"Villa","schemaVersion":1}}]`
+	for _, invalid := range []string{"[]", "{", strings.Replace(fixture, `"title":"Villa"`, `"title":"Other"`, 1), strings.ReplaceAll(fixture, `"schemaVersion":1`, `"schemaVersion":2`)} {
+		if err := os.WriteFile(fixturePath, []byte(invalid), 0600); err != nil {
+			t.Fatal(err)
+		}
+		checkRejected(candidate)
+	}
+	if err := os.WriteFile(fixturePath, []byte(fixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	missingReader := candidate
+	missingReader.Contributes.Nodes = append([]models.PluginNodeContribution(nil), candidate.Contributes.Nodes...)
+	missingReader.Contributes.Nodes[0].HistoricalReader = "missing"
+	checkRejected(missingReader)
+	missingReader.Contributes.Nodes = nil
+	checkRejected(missingReader)
+
+	// J08: A compatible reader does not authorize the new capability.
+	upgraded, err := pluginactions.Register(ctx, candidate, tmpDir, scope.Actor)
 	if err != nil {
 		t.Fatalf("J08 upgrade: %v", err)
 	}
