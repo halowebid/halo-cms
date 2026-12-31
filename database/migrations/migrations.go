@@ -76,4 +76,7 @@ var All = []db.Migration{
 	{Name: "2026_12_31_000006_create_collab_sessions", Run: createCollabSessions},
 	{Name: "2026_12_31_000007_create_audit_logs", Run: createAuditLogs},
 	{Name: "2026_12_31_000008_create_scheduled_tasks", Run: createScheduledTasks},
+	{Name: "2026_12_31_000009_create_schema_folders", Run: createSchemaFolders},
+	{Name: "2026_12_31_000010_add_post_type_folder_id", Run: addPostTypeFolderID},
+	{Name: "2026_12_31_000011_create_post_type_layouts", Run: createPostTypeLayouts},
 }
