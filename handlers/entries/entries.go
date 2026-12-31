@@ -5,6 +5,7 @@ import (
 	"errors"
 	"go.laravel.com/date"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -549,7 +550,42 @@ func allowPreview(r *web.Request, revision string) {
 	r.Session().Put("draftPreview", previewGrant{Revision: revision, Expires: date.Now(r).Add(10 * time.Minute).Unix()})
 }
 
+func isCrossOriginPreview(r *web.Request) bool {
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
+		return true
+	}
+	reqHost := strings.TrimSpace(r.Host)
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+		parsed, err := url.Parse(origin)
+		if err != nil || parsed.Host == "" {
+			return true
+		}
+		if reqHost != "" && !strings.EqualFold(parsed.Host, reqHost) {
+			return true
+		}
+	}
+	if referer := strings.TrimSpace(r.Header.Get("Referer")); referer != "" && reqHost != "" {
+		if parsed, err := url.Parse(referer); err == nil && parsed.Host != "" && !strings.EqualFold(parsed.Host, reqHost) {
+			return true
+		}
+	}
+	return false
+}
+
+func previewEditPath(typeID, docID, locale string) string {
+	path := "/dashboard/content/" + typeID + "/" + docID + "/edit"
+	if locale != "" {
+		path += "?locale=" + url.QueryEscape(locale)
+	}
+	return path
+}
+
 func Preview(r *web.Request) *web.Response {
+	if isCrossOriginPreview(r) {
+		return web.Abort(http.StatusForbidden).
+			WithHeader("Cache-Control", "private, no-store").
+			WithHeader("X-Robots-Tag", "noindex, nofollow")
+	}
 	query, err := r.Query[previewQuery]()
 	if err != nil {
 		return web.Fail(err)
@@ -560,18 +596,41 @@ func Preview(r *web.Request) *web.Response {
 	}
 	grant, ok := r.Session().Value[previewGrant]("draftPreview")
 	if !ok || query.Revision == "" || grant.Revision != query.Revision || grant.Expires <= date.Now(r).Unix() {
-		return web.Abort(http.StatusNotFound)
+		return web.Abort(http.StatusNotFound).
+			WithHeader("Cache-Control", "private, no-store").
+			WithHeader("X-Robots-Tag", "noindex, nofollow")
 	}
-	doc, err := entries.BuildDraftPreview(r, scope, r.PathValue("type"), r.PathValue("document"), query.Locale, query.Revision)
+	typeID := r.PathValue("type")
+	docID := r.PathValue("document")
+	doc, err := entries.BuildDraftPreview(r, scope, typeID, docID, query.Locale, query.Revision)
 	if err != nil {
+		if errors.Is(err, models.ErrNotFound) || errors.Is(err, models.ErrInvalid) {
+			return inertia.Render("entries/preview", inertia.Props{
+				"document":     nil,
+				"previewError": "This preview route or locale is not available yet. Return to the editor to create or save it.",
+				"editPath":     previewEditPath(typeID, docID, ""),
+			}).WithStatus(http.StatusNotFound).
+				WithHeader("Cache-Control", "private, no-store").
+				WithHeader("X-Robots-Tag", "noindex, nofollow")
+		}
 		return failure(err)
 	}
 	return inertia.Render("entries/preview", inertia.Props{
 		"document": doc,
+		"editPath": previewEditPath(typeID, docID, doc.Locale),
 	}).WithHeader("Cache-Control", "private, no-store").WithHeader("X-Robots-Tag", "noindex, nofollow")
 }
 
 func LivePreview(r *web.Request) *web.Response {
+	if isCrossOriginPreview(r) {
+		return web.JSON(map[string]any{
+			"error":       "Cross-origin preview requests are not permitted.",
+			"code":        "CROSS_ORIGIN_FORBIDDEN",
+			"recoverable": false,
+		}).WithStatus(http.StatusForbidden).
+			WithHeader("Cache-Control", "private, no-store").
+			WithHeader("X-Robots-Tag", "noindex, nofollow")
+	}
 	query, err := r.Query[previewQuery]()
 	if err != nil {
 		return web.Fail(err)
@@ -580,17 +639,58 @@ func LivePreview(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	typeID := r.PathValue("type")
+	docID := r.PathValue("document")
+	editPath := previewEditPath(typeID, docID, query.Locale)
 	grant, ok := r.Session().Value[previewGrant]("draftPreview")
-	if !ok || query.Revision == "" || grant.Revision != query.Revision || grant.Expires <= date.Now(r).Unix() {
-		return web.Abort(http.StatusNotFound)
+	if !ok || query.Revision == "" || grant.Revision != query.Revision {
+		return web.JSON(map[string]any{
+			"error":       "Preview session is not active for this revision.",
+			"code":        "PREVIEW_UNAVAILABLE",
+			"recoverable": true,
+			"editPath":    editPath,
+		}).WithStatus(http.StatusNotFound).
+			WithHeader("Cache-Control", "private, no-store").
+			WithHeader("X-Robots-Tag", "noindex, nofollow")
 	}
-	doc, err := entries.BuildDraftPreview(r, scope, r.PathValue("type"), r.PathValue("document"), query.Locale, query.Revision)
+	if grant.Expires <= date.Now(r).Unix() {
+		return web.JSON(map[string]any{
+			"error":       "Preview session expired. Reopen preview from the editor.",
+			"code":        "PREVIEW_EXPIRED",
+			"recoverable": true,
+			"editPath":    editPath,
+		}).WithStatus(http.StatusNotFound).
+			WithHeader("Cache-Control", "private, no-store").
+			WithHeader("X-Robots-Tag", "noindex, nofollow")
+	}
+	doc, err := entries.BuildDraftPreview(r, scope, typeID, docID, query.Locale, query.Revision)
 	if err != nil {
+		if errors.Is(err, models.ErrNotFound) || errors.Is(err, models.ErrInvalid) {
+			return web.JSON(map[string]any{
+				"error":       "Preview target or locale is not available.",
+				"code":        "PREVIEW_ROUTE_MISSING",
+				"recoverable": true,
+				"editPath":    previewEditPath(typeID, docID, ""),
+			}).WithStatus(http.StatusNotFound).
+				WithHeader("Cache-Control", "private, no-store").
+				WithHeader("X-Robots-Tag", "noindex, nofollow")
+		}
 		return failure(err)
 	}
 	return web.JSON(map[string]any{"document": doc}).
 		WithHeader("Cache-Control", "private, no-store").
 		WithHeader("X-Robots-Tag", "noindex, nofollow")
+}
+
+func ClosePreview(r *web.Request) *web.Response {
+	r.Session().Forget("draftPreview")
+	if strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json") {
+		return web.JSON(map[string]any{"closed": true}).
+			WithHeader("Cache-Control", "private, no-store")
+	}
+	return web.Redirect("/dashboard/content/"+r.PathValue("type")).
+		WithStatus(http.StatusSeeOther).
+		WithHeader("Cache-Control", "private, no-store")
 }
 
 type bulkActionForm struct {
