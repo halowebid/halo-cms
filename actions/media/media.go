@@ -306,6 +306,11 @@ func UploadAsset(ctx context.Context, input UploadInput) (models.MediaAsset, err
 	if err := disk.Put(ctx, storagePath, inspected.data); err != nil {
 		return models.MediaAsset{}, err
 	}
+	thumbPath, err := stageThumbnail(ctx, id, inspected.sha256, inspected.mimeType, inspected.data)
+	if err != nil {
+		_ = disk.Delete(ctx, storagePath)
+		return models.MediaAsset{}, err
+	}
 	name := strings.TrimSpace(input.Name)
 	if name == "" {
 		name = defaultDisplayName(input.File.Name)
@@ -340,6 +345,9 @@ func UploadAsset(ctx context.Context, input UploadInput) (models.MediaAsset, err
 	})
 	if err != nil {
 		_ = disk.Delete(ctx, storagePath)
+		if thumbPath != "" {
+			_ = disk.Delete(ctx, thumbPath)
+		}
 		return models.MediaAsset{}, err
 	}
 	return GetAsset(ctx, id)
@@ -428,6 +436,11 @@ func ReplaceFile(ctx context.Context, assetID string, file *web.Upload) (models.
 	if err := disk.Put(ctx, newPath, inspected.data); err != nil {
 		return models.MediaAsset{}, err
 	}
+	newThumbPath, err := stageThumbnail(ctx, assetID, inspected.sha256, inspected.mimeType, inspected.data)
+	if err != nil {
+		_ = disk.Delete(ctx, newPath)
+		return models.MediaAsset{}, err
+	}
 	filename := filepath.Base(strings.TrimSpace(file.Name))
 	if filename == "" || filename == "." {
 		filename = objectKey + "." + inspected.ext
@@ -435,7 +448,7 @@ func ReplaceFile(ctx context.Context, assetID string, file *web.Upload) (models.
 	if len(filename) > 255 {
 		filename = filename[:255]
 	}
-	var oldPath string
+	var oldPath, oldSHA string
 	err = db.Transaction(ctx, func(ctx context.Context) error {
 		existing, err := lockAsset(ctx, assetID)
 		if err != nil {
@@ -445,6 +458,7 @@ func ReplaceFile(ctx context.Context, assetID string, file *web.Upload) (models.
 			return err
 		}
 		oldPath = existing.StoragePath
+		oldSHA = existing.SHA256
 		_, err = db.Table("media_assets").WhereEq("id", assetID).Update(ctx, db.Values{
 			"filename":     filename,
 			"storage_path": newPath,
@@ -459,10 +473,19 @@ func ReplaceFile(ctx context.Context, assetID string, file *web.Upload) (models.
 	})
 	if err != nil {
 		_ = disk.Delete(ctx, newPath)
+		if newThumbPath != "" {
+			_ = disk.Delete(ctx, newThumbPath)
+		}
 		return models.MediaAsset{}, err
 	}
 	if oldPath != "" && oldPath != newPath {
 		_ = disk.Delete(ctx, oldPath)
+	}
+	// Remove obsolete thumbnail derivative after switching references (M05 / Case 23).
+	if oldSHA != "" && oldSHA != inspected.sha256 {
+		if oldThumb := ThumbnailPath(assetID, oldSHA); oldThumb != "" {
+			_ = disk.Delete(ctx, oldThumb)
+		}
 	}
 	return GetAsset(ctx, assetID)
 }
@@ -482,13 +505,16 @@ func protectPublishedAsset(ctx context.Context, assetID string) error {
 }
 
 func DeleteAsset(ctx context.Context, assetID string) error {
-	var oldPath string
+	var oldPath, oldSHA string
 	err := db.Transaction(ctx, func(ctx context.Context) error {
 		existing, err := lockAsset(ctx, assetID)
 		if err != nil {
 			return err
 		}
 		if err := protectPublishedAsset(ctx, assetID); err != nil {
+			return err
+		}
+		if _, err := db.Table("cms_media_ai_jobs").WhereEq("asset_id", assetID).Delete(ctx); err != nil {
 			return err
 		}
 		if _, err := db.Table("revision_media_references").WhereEq("asset_id", assetID).Delete(ctx); err != nil {
@@ -502,6 +528,7 @@ func DeleteAsset(ctx context.Context, assetID string) error {
 			return models.ErrNotFound
 		}
 		oldPath = existing.StoragePath
+		oldSHA = existing.SHA256
 		return nil
 	})
 	if err != nil {
@@ -509,6 +536,11 @@ func DeleteAsset(ctx context.Context, assetID string) error {
 	}
 	if oldPath != "" {
 		_ = storage.From(ctx).Delete(ctx, oldPath)
+	}
+	if oldSHA != "" {
+		if oldThumb := ThumbnailPath(assetID, oldSHA); oldThumb != "" {
+			_ = storage.From(ctx).Delete(ctx, oldThumb)
+		}
 	}
 	return nil
 }

@@ -27,6 +27,8 @@ func API(route *routing.Router, _ *config.Config) {
 	route.Post("/upload", contentapi.UploadStore).Middleware(middleware.ThrottlePerMinute(60).WithBucket("upload-api"))
 	route.Get("/upload/files", contentapi.UploadList).Middleware(middleware.ThrottlePerMinute(120).WithBucket("upload-api"))
 	route.Get("/upload/files/{id}", contentapi.UploadShow).Middleware(middleware.ThrottlePerMinute(120).WithBucket("upload-api"))
+	route.Get("/upload/files/{id}/thumbnail", contentapi.UploadThumbnail).Middleware(middleware.ThrottlePerMinute(120).WithBucket("upload-api"))
+	route.Post("/upload/files/{id}/attach", contentapi.UploadAttach).Middleware(middleware.ThrottlePerMinute(60).WithBucket("upload-api"))
 	route.Delete("/upload/files/{id}", contentapi.UploadDestroy).Middleware(middleware.ThrottlePerMinute(60).WithBucket("upload-api"))
 	route.Get("/v2/{type}", contentapi.DeliveryList).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
 	route.Post("/v2/{type}", contentapi.DeliveryStore).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
