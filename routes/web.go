@@ -12,6 +12,7 @@ import (
 	"github.com/halowebid/halo-cms/handlers/entries"
 	"github.com/halowebid/halo-cms/handlers/forms"
 	"github.com/halowebid/halo-cms/handlers/integrations"
+	"github.com/halowebid/halo-cms/handlers/locales"
 	"github.com/halowebid/halo-cms/handlers/media"
 	"github.com/halowebid/halo-cms/handlers/plugins"
 	"github.com/halowebid/halo-cms/handlers/posttypeexports"
@@ -190,6 +191,11 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Delete("/dashboard/plugins/{plugin}", plugins.Destroy).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/settings", accounts.ShowSiteSettings)
 	route.Post("/dashboard/settings", accounts.UpdateSiteSettings).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Get("/dashboard/locales", locales.Index).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/locales", locales.Store).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/locales/{code}/default", locales.MakeDefault).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Get("/dashboard/locales/{code}/impact", locales.Impact).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Delete("/dashboard/locales/{code}", locales.Destroy).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/users", accounts.ShowUsers)
 	route.Post("/dashboard/users", accounts.StorePasswordMember).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/users/{user}", accounts.UpdatePasswordMember).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
