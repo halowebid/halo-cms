@@ -3,6 +3,7 @@ package media
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	mediaactions "github.com/halowebid/halo-cms/actions/media"
 	"github.com/halowebid/halo-cms/handlers/accounts"
@@ -191,6 +192,78 @@ func File(r *web.Request) *web.Response {
 		WithHeader("Content-Type", asset.MimeType).
 		WithHeader("X-Content-Type-Options", "nosniff").
 		WithHeader("Cache-Control", "private, max-age=3600")
+}
+
+type usageImpactForm struct {
+	AssetIDsCSV  string `json:"assetIdsCsv"`
+	FolderIDsCSV string `json:"folderIdsCsv"`
+}
+
+func (f *usageImpactForm) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.AssetIDsCSV, rule.Max(4096)),
+		rule.Field(&f.FolderIDsCSV, rule.Max(4096)),
+	)
+}
+
+type referencesQuery struct {
+	Status   string `json:"status"`
+	Search   string `json:"search"`
+	Page     int    `json:"page"`
+	PageSize int    `json:"pageSize"`
+}
+
+func (q *referencesQuery) Rules() validation.Rules {
+	return validation.For(q,
+		rule.Field(&q.Status, rule.Max(32)),
+		rule.Field(&q.Search, rule.Max(255)),
+	)
+}
+
+func UsageImpact(r *web.Request) *web.Response {
+	form, err := r.Validate[usageImpactForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	var assetIDs, folderIDs []string
+	for _, p := range strings.Split(form.AssetIDsCSV, ",") {
+		if v := strings.TrimSpace(p); v != "" {
+			assetIDs = append(assetIDs, v)
+		}
+	}
+	for _, p := range strings.Split(form.FolderIDsCSV, ",") {
+		if v := strings.TrimSpace(p); v != "" {
+			folderIDs = append(folderIDs, v)
+		}
+	}
+	report, err := mediaactions.UsageImpact(r, scope, assetIDs, folderIDs)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(report).WithHeader("Cache-Control", "no-store")
+}
+
+func References(r *web.Request) *web.Response {
+	query, err := r.Query[referencesQuery]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	page, err := mediaactions.ReferenceDetails(r, scope, r.PathValue("asset"), query.Status, query.Search, query.Page, query.PageSize)
+	if errors.Is(err, models.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(page).WithHeader("Cache-Control", "no-store")
 }
 
 func failure(err error) *web.Response {
