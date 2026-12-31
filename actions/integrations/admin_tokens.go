@@ -95,6 +95,89 @@ func CreateScopedAdminToken(ctx context.Context, issuerSubject string, issuerSco
 	return tok, rawToken, nil
 }
 
+// UpdateOwnedAdminToken updates an owner-bound admin token while enforcing ownership and
+// the caller's live effective AccessScope ceiling (T05 / R05).
+func UpdateOwnedAdminToken(ctx context.Context, id, callerSubject string, callerScope models.AccessScope, opts TokenOptions) (models.APIToken, error) {
+	callerSubject = strings.TrimSpace(callerSubject)
+	if callerSubject == "" || !hasDashboardAccess(callerScope) {
+		return models.APIToken{}, models.ErrForbidden
+	}
+	row, err := db.Table("cms_api_tokens").
+		Select("id", "audience", "owner_subject", "revoked").
+		WhereEq("id", id).
+		First[struct {
+		ID           string `db:"id"`
+		Audience     string `db:"audience"`
+		OwnerSubject string `db:"owner_subject"`
+		Revoked      bool   `db:"revoked"`
+	}](ctx)
+	if db.IsNotFound(err) {
+		return models.APIToken{}, models.ErrNotFound
+	}
+	if err != nil {
+		return models.APIToken{}, err
+	}
+	if row.Audience != models.TokenAudienceAdmin {
+		return models.APIToken{}, models.ErrNotFound
+	}
+	if row.Revoked {
+		return models.APIToken{}, models.ErrConflict
+	}
+	if !callerScope.FullAdmin && row.OwnerSubject != callerSubject {
+		return models.APIToken{}, models.ErrForbidden
+	}
+
+	reqScopes := make([]string, 0, len(opts.Scopes))
+	for _, sc := range opts.Scopes {
+		trimmed := strings.TrimSpace(sc)
+		if trimmed == "" {
+			continue
+		}
+		if !slices.Contains(allowedScopes, trimmed) {
+			return models.APIToken{}, &models.ValidationError{
+				Message: "Unsupported scope requested.",
+				Fields:  map[string][]string{"scopesCsv": {"Unknown scope: " + trimmed}},
+			}
+		}
+		if !scopePermittedByAccess(trimmed, callerScope) {
+			return models.APIToken{}, models.ErrForbidden
+		}
+		reqScopes = append(reqScopes, trimmed)
+	}
+	if len(reqScopes) == 0 {
+		reqScopes = []string{"admin:read"}
+	}
+	opts.Scopes = reqScopes
+
+	if !callerScope.FullAdmin && len(callerScope.AllowedTypes) > 0 {
+		if len(opts.AllowedTypes) == 0 {
+			return models.APIToken{}, models.ErrForbidden
+		}
+		for _, typeKey := range opts.AllowedTypes {
+			if !callerScope.CanAccessType(strings.TrimSpace(typeKey)) {
+				return models.APIToken{}, models.ErrForbidden
+			}
+		}
+	}
+	if opts.AllowedTypes == nil {
+		opts.AllowedTypes = []string{}
+	}
+	if opts.AllowedLocales == nil {
+		opts.AllowedLocales = []string{}
+	}
+
+	updated, err := UpdateToken(ctx, id, opts)
+	if err != nil {
+		return models.APIToken{}, err
+	}
+	if strings.TrimSpace(callerScope.Actor) != "" {
+		_, _ = auditactions.Record(ctx, "admin_token.updated", callerScope.Actor, "api_token", updated.ID, map[string]any{
+			"scopes": updated.Scopes,
+		})
+	}
+	return updated, nil
+}
+
 // RegenerateOwnedToken rotates an admin token secret only when called by the token's owner (T05).
 func RegenerateOwnedToken(ctx context.Context, id, callerSubject string) (models.APIToken, string, error) {
 	row, err := db.Table("cms_api_tokens").

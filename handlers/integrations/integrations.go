@@ -225,6 +225,29 @@ func StoreAdminToken(r *web.Request) *web.Response {
 	}).WithStatus(http.StatusCreated).WithHeader("Cache-Control", "no-store")
 }
 
+func UpdateAdminToken(r *web.Request) *web.Response {
+	form, err := r.Validate[createAdminTokenForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	tok, err := intactions.UpdateOwnedAdminToken(r, r.PathValue("token"), accounts.Subject(r), scope, intactions.TokenOptions{
+		Name:           form.Name,
+		Description:    form.Description,
+		Scopes:         splitNonEmptyCSV(form.ScopesCSV),
+		AllowedTypes:   splitNonEmptyCSV(form.AllowedTypesCSV),
+		AllowedLocales: splitNonEmptyCSV(form.AllowedLocalesCSV),
+		ExpiresAt:      form.ExpiresAt,
+	})
+	if err != nil {
+		return adminTokenFailure(err)
+	}
+	return web.JSON(map[string]any{"token": tok}).WithHeader("Cache-Control", "no-store")
+}
+
 func RegenerateAdminToken(r *web.Request) *web.Response {
 	tok, rawToken, err := intactions.RegenerateOwnedToken(r, r.PathValue("token"), accounts.Subject(r))
 	if err != nil {
@@ -309,14 +332,18 @@ func UpdateToken(r *web.Request) *web.Response {
 	if invalid != nil {
 		return invalid
 	}
-	if _, err := intactions.UpdateToken(r, r.PathValue("token"), intactions.TokenOptions{
+	updated, err := intactions.UpdateToken(r, r.PathValue("token"), intactions.TokenOptions{
 		Name:        form.Name,
 		Description: form.Description,
 		Scopes:      strings.Split(form.ScopesCSV, ","),
 		Grants:      grants,
 		ExpiresAt:   form.ExpiresAt,
-	}); err != nil {
+	})
+	if err != nil {
 		return failure(err)
+	}
+	if r.IsJSON() || strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json") {
+		return web.JSON(map[string]any{"token": updated}).WithHeader("Cache-Control", "no-store")
 	}
 	return web.Redirect("/dashboard/integrations").WithStatus(http.StatusSeeOther)
 }

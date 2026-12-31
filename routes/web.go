@@ -194,6 +194,7 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Get("/dashboard/migrations/wordpress/{site}/reconciliation.json", wpmigrations.ReconciliationJSON).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/integrations", integrations.Index).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/admin-tokens", integrations.StoreAdminToken).Middleware(web.MiddlewareFunc(accounts.RequireDashboard))
+	route.Patch("/dashboard/admin-tokens/{token}", integrations.UpdateAdminToken).Middleware(web.MiddlewareFunc(accounts.RequireDashboard))
 	route.Post("/dashboard/admin-tokens/{token}/regenerate", integrations.RegenerateAdminToken).Middleware(web.MiddlewareFunc(accounts.RequireDashboard))
 	route.Post("/dashboard/admin-tokens/{token}/revoke", integrations.RevokeAdminToken).Middleware(web.MiddlewareFunc(accounts.RequireDashboard))
 	route.Post("/dashboard/integrations/tokens", integrations.StoreToken).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))

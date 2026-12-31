@@ -74,24 +74,7 @@ export function IntegrationsIndex({
           Manage scoped API tokens, per-type delivery policies (REST v2,
           GraphQL, OpenAPI), and HMAC-SHA256 signed webhooks.
         </Text>
-        {createdToken && (
-          <Box
-            render={
-              <section aria-live="polite" {...stylex.props(styles.banner)} />
-            }
-          >
-            <Stack>
-              <Heading render={<h2>Copy your new API token now</h2>} />
-              <Text size="small" tone="muted">
-                This secret token is shown once and stored only as a SHA-256
-                hash.
-              </Text>
-              <Box render={<pre {...stylex.props(styles.tokenBox)} />}>
-                {createdToken}
-              </Box>
-            </Stack>
-          </Box>
-        )}
+        {createdToken && <CreatedTokenBanner secret={createdToken} />}
         <CreateTokenPanel />
         <TokensListPanel tokens={apiTokens} />
         {deliverySettings && (
@@ -187,42 +170,249 @@ export function CreateTokenPanel() {
   )
 }
 
+export function CreatedTokenBanner({ secret }: { secret: string }) {
+  const [dismissed, setDismissed] = useState(false)
+  const [copyStatus, setCopyStatus] = useState("")
+
+  const handleCopy = useEventCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(secret)
+      setCopyStatus("Copied to clipboard.")
+    } catch {
+      setCopyStatus("Clipboard unavailable. Copy the secret manually above.")
+    }
+  })
+
+  const handleDismiss = useEventCallback(() => {
+    setDismissed(true)
+  })
+
+  if (dismissed) return null
+
+  return (
+    <Box
+      render={<section aria-live="polite" {...stylex.props(styles.banner)} />}
+    >
+      <Stack>
+        <Heading render={<h2>Copy your new API token now</h2>} />
+        <Text size="small" tone="muted">
+          This secret token is shown once and stored only as a SHA-256 hash.
+        </Text>
+        <Box render={<pre {...stylex.props(styles.tokenBox)} />}>{secret}</Box>
+        <HStack>
+          <Button type="button" size="sm" onClick={handleCopy}>
+            Copy secret
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={handleDismiss}
+          >
+            Done
+          </Button>
+          {copyStatus && (
+            <Text size="small" tone="muted">
+              {copyStatus}
+            </Text>
+          )}
+        </HStack>
+      </Stack>
+    </Box>
+  )
+}
+
 export function TokenRowActions({ token }: { token: APIToken }) {
+  const [mode, setMode] = useState<
+    "idle" | "edit" | "confirm-regenerate" | "confirm-revoke"
+  >("idle")
+
+  const openEdit = useEventCallback(() => {
+    setMode((prev) => (prev === "edit" ? "idle" : "edit"))
+  })
+
+  const openRegenerate = useEventCallback(() => {
+    setMode("confirm-regenerate")
+  })
+
+  const openRevoke = useEventCallback(() => {
+    setMode("confirm-revoke")
+  })
+
+  const resetMode = useEventCallback(() => {
+    setMode("idle")
+  })
+
   if (token.revoked) return null
 
   return (
-    <HStack>
-      <Form
-        action={`/dashboard/integrations/tokens/${token.id}/regenerate`}
-        method="post"
-      >
-        {({ processing }) => (
-          <Button
-            type="submit"
-            size="sm"
-            variant="outline"
-            disabled={processing}
-          >
-            Regenerate
-          </Button>
-        )}
-      </Form>
-      <Form
-        action={`/dashboard/integrations/tokens/${token.id}/revoke`}
-        method="post"
-      >
-        {({ processing }) => (
-          <Button
-            type="submit"
-            size="sm"
-            variant="outline"
-            disabled={processing}
-          >
-            Revoke
-          </Button>
-        )}
-      </Form>
-    </HStack>
+    <Stack>
+      <HStack>
+        <Button type="button" size="sm" variant="outline" onClick={openEdit}>
+          {mode === "edit" ? "Close edit" : "Edit"}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={openRegenerate}
+        >
+          Regenerate
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="destructive"
+          onClick={openRevoke}
+        >
+          Revoke
+        </Button>
+      </HStack>
+      {mode === "edit" && <EditTokenForm token={token} onClose={resetMode} />}
+      {mode === "confirm-regenerate" && (
+        <Form
+          action={`/dashboard/integrations/tokens/${token.id}/regenerate`}
+          method="post"
+          onSuccess={resetMode}
+        >
+          {({ processing }) => (
+            <Stack>
+              <Text size="small">
+                Regenerate &ldquo;{token.name}&rdquo; ({token.tokenPrefix}...)?
+                The current secret stops working immediately.
+              </Text>
+              <HStack>
+                <Button type="submit" size="sm" disabled={processing}>
+                  Confirm regenerate
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={processing}
+                  onClick={resetMode}
+                >
+                  Cancel
+                </Button>
+              </HStack>
+            </Stack>
+          )}
+        </Form>
+      )}
+      {mode === "confirm-revoke" && (
+        <Form
+          action={`/dashboard/integrations/tokens/${token.id}/revoke`}
+          method="post"
+          onSuccess={resetMode}
+        >
+          {({ processing }) => (
+            <Stack>
+              <Text size="small">
+                Revoke &ldquo;{token.name}&rdquo; ({token.tokenPrefix}...)? All
+                requests using this token will fail immediately.
+              </Text>
+              <HStack>
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="destructive"
+                  disabled={processing}
+                >
+                  Confirm revoke
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={processing}
+                  onClick={resetMode}
+                >
+                  Cancel
+                </Button>
+              </HStack>
+            </Stack>
+          )}
+        </Form>
+      )}
+    </Stack>
+  )
+}
+
+export function EditTokenForm({
+  token,
+  onClose,
+}: {
+  token: APIToken
+  onClose: () => void
+}) {
+  const prefix = `edit-token-${token.id}`
+
+  return (
+    <Form
+      action={`/dashboard/integrations/tokens/${token.id}`}
+      errorBag={prefix}
+      method="patch"
+      onSuccess={onClose}
+    >
+      {({ errors, processing }) => (
+        <Stack>
+          <FormErrors errors={errors} />
+          <Box render={<div {...stylex.props(styles.grid)} />}>
+            <Stack>
+              <Label htmlFor={`${prefix}-name`}>Name</Label>
+              <Input
+                id={`${prefix}-name`}
+                name="name"
+                defaultValue={token.name}
+                required
+              />
+            </Stack>
+            <Stack>
+              <Label htmlFor={`${prefix}-scopes`}>
+                Scopes (comma-separated)
+              </Label>
+              <Input
+                id={`${prefix}-scopes`}
+                name="scopesCsv"
+                defaultValue={token.scopes.join(",")}
+              />
+            </Stack>
+            <Stack>
+              <Label htmlFor={`${prefix}-expires`}>Expiration (RFC3339)</Label>
+              <Input
+                id={`${prefix}-expires`}
+                name="expiresAt"
+                defaultValue={token.expiresAt ?? ""}
+              />
+            </Stack>
+            <Stack>
+              <Label htmlFor={`${prefix}-grants`}>
+                Custom grants JSON (empty to clear)
+              </Label>
+              <Input
+                id={`${prefix}-grants`}
+                name="grantsJson"
+                defaultValue={token.grants ? JSON.stringify(token.grants) : ""}
+              />
+            </Stack>
+          </Box>
+          <HStack>
+            <Button type="submit" size="sm" disabled={processing}>
+              Save token
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={processing}
+              onClick={onClose}
+            >
+              Cancel
+            </Button>
+          </HStack>
+        </Stack>
+      )}
+    </Form>
   )
 }
 

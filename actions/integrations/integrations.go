@@ -388,6 +388,9 @@ func UpdateToken(ctx context.Context, id string, opts TokenOptions) (models.APIT
 	if err != nil {
 		return models.APIToken{}, err
 	}
+	if row.Revoked {
+		return models.APIToken{}, models.ErrConflict
+	}
 	name := strings.TrimSpace(opts.Name)
 	if name == "" || len(name) > 120 {
 		return models.APIToken{}, &models.ValidationError{
@@ -422,14 +425,25 @@ func UpdateToken(ctx context.Context, id string, opts TokenOptions) (models.APIT
 		grantsStr = &s
 	}
 	now := date.Now(ctx).UTC()
-	if _, err := db.Table("cms_api_tokens").WhereEq("id", id).Update(ctx, db.Values{
+	updates := db.Values{
 		"name":        name,
 		"description": strings.TrimSpace(opts.Description),
 		"scopes":      strings.Join(cleanScopes, ","),
 		"grants_json": grantsStr,
 		"expires_at":  expiresAt,
 		"updated_at":  now,
-	}); err != nil {
+	}
+	if opts.AllowedTypes != nil {
+		allowedTypesStr := encodeStringList(opts.AllowedTypes)
+		updates["allowed_types_json"] = allowedTypesStr
+		row.AllowedTypesJSON = allowedTypesStr
+	}
+	if opts.AllowedLocales != nil {
+		allowedLocalesStr := encodeStringList(opts.AllowedLocales)
+		updates["allowed_locales_json"] = allowedLocalesStr
+		row.AllowedLocalesJSON = allowedLocalesStr
+	}
+	if _, err := db.Table("cms_api_tokens").WhereEq("id", id).Update(ctx, updates); err != nil {
 		return models.APIToken{}, err
 	}
 	row.Name = name
