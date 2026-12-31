@@ -34,16 +34,16 @@ export function MediaAIBackfillPanel() {
 
       if (res.error) {
         setError(res.error)
-
-        return
+      } else {
+        setJobs(res.jobs)
+        setLoaded(true)
+        router.reload()
       }
-
-      setJobs(res.jobs)
-      setLoaded(true)
-      router.reload()
-    } finally {
-      setBusy(false)
+    } catch {
+      setError("Could not start AI metadata backfill.")
     }
+
+    setBusy(false)
   })
 
   const handleRefresh = useEventCallback(async () => {
@@ -55,15 +55,15 @@ export function MediaAIBackfillPanel() {
 
       if (res.error) {
         setError(res.error)
-
-        return
+      } else {
+        setJobs(res.jobs)
+        setLoaded(true)
       }
-
-      setJobs(res.jobs)
-      setLoaded(true)
-    } finally {
-      setBusy(false)
+    } catch {
+      setError("Could not load AI metadata jobs.")
     }
+
+    setBusy(false)
   })
 
   const handleInterrupt = useEventCallback(async (jobId: string) => {
@@ -75,18 +75,18 @@ export function MediaAIBackfillPanel() {
 
       if (res.error || !res.job) {
         setError(res.error || "Could not interrupt job.")
+      } else {
+        const updated = res.job
 
-        return
+        setJobs((prev) =>
+          prev.map((item) => (item.id === jobId ? updated : item)),
+        )
       }
-
-      const updated = res.job
-
-      setJobs((prev) =>
-        prev.map((item) => (item.id === jobId ? updated : item)),
-      )
-    } finally {
-      setBusy(false)
+    } catch {
+      setError("Could not interrupt job.")
     }
+
+    setBusy(false)
   })
 
   return (

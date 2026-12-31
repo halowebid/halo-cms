@@ -64,18 +64,18 @@ export function TranslationJobsPanel({
 
       if (res.error || !res.job) {
         setError(res.error || "Could not submit translation job.")
+      } else {
+        const created = res.job
 
-        return
+        setJobs((prev) => [created, ...prev])
+        setLoaded(true)
+        setSelectedLocales([])
       }
-
-      const created = res.job
-
-      setJobs((prev) => [created, ...prev])
-      setLoaded(true)
-      setSelectedLocales([])
-    } finally {
-      setBusy(false)
+    } catch {
+      setError("Could not submit translation job.")
     }
+
+    setBusy(false)
   })
 
   const handleRefresh = useEventCallback(async () => {
@@ -87,15 +87,15 @@ export function TranslationJobsPanel({
 
       if (res.error) {
         setError(res.error)
-
-        return
+      } else {
+        setJobs(res.jobs)
+        setLoaded(true)
       }
-
-      setJobs(res.jobs)
-      setLoaded(true)
-    } finally {
-      setBusy(false)
+    } catch {
+      setError("Could not load translation jobs.")
     }
+
+    setBusy(false)
   })
 
   if (targetOptions.length === 0) return null

@@ -34,19 +34,21 @@ export function AISchemaAssistantPanel() {
 
     setOpen(next)
 
-    if (next) {
-      setBusy(true)
-      setError("")
+    if (!next) return
 
-      try {
-        const res = await listSchemaProposals()
+    setBusy(true)
+    setError("")
 
-        if (res.error) setError(res.error)
-        else setProposals(res.proposals)
-      } finally {
-        setBusy(false)
-      }
+    try {
+      const res = await listSchemaProposals()
+
+      if (res.error) setError(res.error)
+      else setProposals(res.proposals)
+    } catch {
+      setError("Could not load schema proposals.")
     }
+
+    setBusy(false)
   })
 
   const handlePromptChange = useEventCallback(
@@ -69,17 +71,17 @@ export function AISchemaAssistantPanel() {
 
         if (res.error || !res.proposal) {
           setError(res.error || "Could not create schema proposal.")
+        } else {
+          const created = res.proposal
 
-          return
+          setPrompt("")
+          setProposals((prev) => [created, ...prev])
         }
-
-        const created = res.proposal
-
-        setPrompt("")
-        setProposals((prev) => [created, ...prev])
-      } finally {
-        setBusy(false)
+      } catch {
+        setError("Could not create schema proposal.")
       }
+
+      setBusy(false)
     },
   )
 
@@ -92,19 +94,19 @@ export function AISchemaAssistantPanel() {
 
       if (res.error || !res.proposal) {
         setError(res.error || "Could not confirm proposal.")
+      } else {
+        const confirmed = res.proposal
 
-        return
+        setProposals((prev) =>
+          prev.map((item) => (item.id === id ? confirmed : item)),
+        )
+        router.reload()
       }
-
-      const confirmed = res.proposal
-
-      setProposals((prev) =>
-        prev.map((item) => (item.id === id ? confirmed : item)),
-      )
-      router.reload()
-    } finally {
-      setBusy(false)
+    } catch {
+      setError("Could not confirm proposal.")
     }
+
+    setBusy(false)
   })
 
   const handleCancel = useEventCallback(async (id: string) => {
@@ -116,18 +118,18 @@ export function AISchemaAssistantPanel() {
 
       if (res.error || !res.proposal) {
         setError(res.error || "Could not cancel proposal.")
+      } else {
+        const cancelled = res.proposal
 
-        return
+        setProposals((prev) =>
+          prev.map((item) => (item.id === id ? cancelled : item)),
+        )
       }
-
-      const cancelled = res.proposal
-
-      setProposals((prev) =>
-        prev.map((item) => (item.id === id ? cancelled : item)),
-      )
-    } finally {
-      setBusy(false)
+    } catch {
+      setError("Could not cancel proposal.")
     }
+
+    setBusy(false)
   })
 
   return (
