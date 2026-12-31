@@ -89,6 +89,59 @@ var wpBlockCommentRe = regexp.MustCompile(`<!--\s*wp:([a-z0-9-]+(?:/[a-z0-9-]+)?
 
 func invalid(msg string) error { return fmt.Errorf("%w: %s", models.ErrInvalid, msg) }
 
+// isSafeMigrationPath rejects escaping archive paths (../, ..\, null bytes, file://, or absolute paths) (W13).
+func isSafeMigrationPath(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return true
+	}
+	if strings.ContainsRune(trimmed, 0) {
+		return false
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "file:") || strings.HasPrefix(lower, "javascript:") || strings.HasPrefix(lower, "data:") {
+		return false
+	}
+	// Reject Windows drive-letter paths (C:\...) or UNC paths (\\...) or root-anchored paths (/etc/...).
+	if strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, `\`) {
+		return false
+	}
+	if len(trimmed) >= 2 && trimmed[1] == ':' && ((trimmed[0] >= 'a' && trimmed[0] <= 'z') || (trimmed[0] >= 'A' && trimmed[0] <= 'Z')) {
+		return false
+	}
+	normalized := strings.ReplaceAll(trimmed, `\`, "/")
+	for _, seg := range strings.Split(normalized, "/") {
+		if seg == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func validateSnapshotPaths(snap NormalizedSnapshot) error {
+	for _, att := range snap.MediaManifest.Attachments {
+		if !isSafeMigrationPath(att.Path) {
+			return invalid("Unsafe escaping file path in media manifest.")
+		}
+	}
+	for _, ref := range snap.MediaReferences {
+		if !isSafeMigrationPath(ref.Path) {
+			return invalid("Unsafe escaping file path in media reference.")
+		}
+	}
+	for _, post := range snap.Posts {
+		if post.AttachmentURL != "" {
+			lower := strings.ToLower(strings.TrimSpace(post.AttachmentURL))
+			if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+				if !isSafeMigrationPath(post.AttachmentURL) {
+					return invalid("Unsafe escaping attachment path in snapshot.")
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func ParseSource(data []byte) (NormalizedSnapshot, error) {
 	if len(data) == 0 {
 		return NormalizedSnapshot{}, invalid("Source file is empty.")
@@ -100,13 +153,22 @@ func ParseSource(data []byte) (NormalizedSnapshot, error) {
 	if len(trimmed) == 0 {
 		return NormalizedSnapshot{}, invalid("Source file is empty.")
 	}
+	var snap NormalizedSnapshot
+	var err error
 	if trimmed[0] == '{' {
-		return parseJSONSnapshot(trimmed)
+		snap, err = parseJSONSnapshot(trimmed)
+	} else if trimmed[0] == '<' {
+		snap, err = parseWXR(trimmed)
+	} else {
+		return NormalizedSnapshot{}, invalid("Unsupported WordPress source format. Upload WXR XML or a JSON snapshot.")
 	}
-	if trimmed[0] == '<' {
-		return parseWXR(trimmed)
+	if err != nil {
+		return NormalizedSnapshot{}, err
 	}
-	return NormalizedSnapshot{}, invalid("Unsupported WordPress source format. Upload WXR XML or a JSON snapshot.")
+	if err := validateSnapshotPaths(snap); err != nil {
+		return NormalizedSnapshot{}, err
+	}
+	return snap, nil
 }
 
 type rawSnapshotFile struct {

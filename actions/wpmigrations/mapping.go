@@ -330,6 +330,32 @@ type transformedPost struct {
 	Hash         string
 }
 
+var (
+	phpObjectPayloadRe  = regexp.MustCompile(`^[OC]:\d+:"`)
+	phpMalformedSerRe   = regexp.MustCompile(`^(?:s:\d+:"|a:\d+:\{|i:[^;]*|d:[^;]*|b:[^;]*)`)
+	pageBuilderMetaKeys = []string{"_elementor_data", "_fl_builder_data", "_et_pb_use_builder", "_wpb_vc_js_status"}
+)
+
+// unsafeSerializedPayloadReason detects PHP object payloads or malformed PHP serialized strings
+// that failed safe decoding in parse.go without echoing raw payloads (W25).
+func unsafeSerializedPayloadReason(raw any) string {
+	s, ok := raw.(string)
+	if !ok {
+		return ""
+	}
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return ""
+	}
+	if phpObjectPayloadRe.MatchString(trimmed) {
+		return "rejected unsafe PHP serialized object payload"
+	}
+	if phpMalformedSerRe.MatchString(trimmed) && (strings.HasPrefix(trimmed, "s:") || strings.HasPrefix(trimmed, "a:")) {
+		return "rejected malformed PHP serialized value"
+	}
+	return ""
+}
+
 func transformPost(
 	snap NormalizedSnapshot,
 	post NormalizedPost,
@@ -350,6 +376,13 @@ func transformPost(
 	mediaIssues := mediaDiagnostics(snap, post)
 	out.Diagnostics = append(out.Diagnostics, mediaIssues...)
 	out.FatalError = len(mediaIssues) > 0
+
+	// Flag page-builder metadata so operators review layout parity before publication (W33).
+	for _, builderKey := range pageBuilderMetaKeys {
+		if val, exists := post.Meta[builderKey]; exists && val != nil && strings.TrimSpace(fmt.Sprint(val)) != "" {
+			out.Diagnostics = append(out.Diagnostics, fmt.Sprintf("Page builder metadata (%s) detected; review rendered layout before publication.", builderKey))
+		}
+	}
 
 	mapped := make(map[string]bool, len(rule.Fields))
 	for _, fr := range rule.Fields {
@@ -410,6 +443,11 @@ func transformPost(
 		default:
 			raw, present := readSourcePath(post, fr.SourcePath)
 			if !present {
+				continue
+			}
+			if reason := unsafeSerializedPayloadReason(raw); reason != "" {
+				out.Diagnostics = append(out.Diagnostics, fmt.Sprintf("%s: %s.", fr.SourcePath, reason))
+				out.FatalError = true
 				continue
 			}
 			yoast, _ := seoSourceKeys(field.Key)

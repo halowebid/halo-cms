@@ -70,6 +70,9 @@ func InventoryMedia(snapshot NormalizedSnapshot, manifest MediaManifest) (MediaI
 		if attachment.ID <= 0 {
 			return MediaInventory{}, invalid("Media attachment ID must be positive.")
 		}
+		if !isSafeMigrationPath(attachment.Path) {
+			return MediaInventory{}, invalid("Unsafe escaping file path in media manifest.")
+		}
 		if _, exists := indices[attachment.ID]; exists {
 			return MediaInventory{}, invalid(fmt.Sprintf("Duplicate media attachment ID %d.", attachment.ID))
 		}
