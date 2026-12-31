@@ -132,9 +132,14 @@ func SubmitTranslationJob(ctx context.Context, scope models.AccessScope, typeID,
 
 	progress := make([]models.TranslationLocaleProgress, 0, len(cleanTargets))
 	for _, loc := range cleanTargets {
+		target, err := entries.Get(ctx, scope, typeID, docID, loc)
+		if err != nil {
+			return models.TranslationJob{}, err
+		}
 		progress = append(progress, models.TranslationLocaleProgress{
-			Locale: loc,
-			Status: models.TranslationJobQueued,
+			Locale:  loc,
+			Status:  models.TranslationJobQueued,
+			DraftID: target.DraftID,
 		})
 	}
 	targetsJSON, _ := json.Marshal(cleanTargets)
@@ -213,16 +218,7 @@ func ExecuteTranslationJob(ctx context.Context, provider Provider, scope models.
 		job.Progress[i].Status = models.TranslationJobRunning
 		persistProgress(ctx, jobID, job.Progress)
 
-		currentTarget, getErr := entries.Get(ctx, scope, job.TypeID, job.DocumentID, loc)
-		if getErr != nil {
-			job.Progress[i].Status = models.TranslationJobFailed
-			job.Progress[i].Error = "Unable to load target locale draft."
-			failed++
-			persistProgress(ctx, jobID, job.Progress)
-			continue
-		}
-
-		if _, trErr := TranslateDraft(ctx, provider, scope, job.TypeID, job.DocumentID, loc, currentTarget.DraftID); trErr != nil {
+		if _, trErr := TranslateDraft(ctx, provider, scope, job.TypeID, job.DocumentID, loc, job.Progress[i].DraftID); trErr != nil {
 			job.Progress[i].Status = models.TranslationJobFailed
 			job.Progress[i].Error = trErr.Error()
 			failed++

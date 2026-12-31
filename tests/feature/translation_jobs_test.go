@@ -21,7 +21,8 @@ import (
 )
 
 type stubTranslationProvider struct {
-	failLocale string
+	failLocale  string
+	onTranslate func()
 }
 
 func (s stubTranslationProvider) ProposeFields(_ context.Context, _ string) (aiassist.SchemaProposal, error) {
@@ -29,6 +30,9 @@ func (s stubTranslationProvider) ProposeFields(_ context.Context, _ string) (aia
 }
 
 func (s stubTranslationProvider) TranslateStrings(_ context.Context, _, targetLocale string, texts map[string]string) (map[string]string, error) {
+	if s.onTranslate != nil {
+		s.onTranslate()
+	}
 	if s.failLocale != "" && targetLocale == s.failLocale {
 		return nil, errors.New("provider timeout for " + targetLocale)
 	}
@@ -197,5 +201,85 @@ func TestMultiLocaleTranslationJobsPreserveOrderNonTextAndGuardDuplicates(t *tes
 	listResp := auth.Get("/dashboard/content/" + articleType.ID + "/" + docID + "/translation-jobs").AssertOK()
 	if !strings.Contains(listResp.Body, "partial_failed") || !strings.Contains(listResp.Body, "provider timeout for de") {
 		t.Fatalf("expected job history with partial failure details, got: %s", listResp.Body)
+	}
+}
+
+func TestTranslationJobRejectsEditsWhilePending(t *testing.T) {
+	for _, timing := range []string{"queued-new", "queued-existing", "provider-new", "provider-existing"} {
+		t.Run(timing, func(t *testing.T) {
+			client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}))
+			client.Post("/setup", url.Values{
+				"setup_token": {setupToken}, "mode": {"on"}, "name": {"Admin"}, "email": {"admin@example.com"},
+				"password": {"sufficiently long password"}, "password_confirmation": {"sufficiently long password"},
+				"site_name": {"Translations"}, "site_language": {"en"}, "site_timezone": {"UTC"},
+			}).AssertRedirect("/setup/complete")
+			admin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").First(client.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			auth := client.ActingAs(&admin)
+			scope := models.FullAccess(admin.Email)
+			pt := createAndActivateType(t, auth, "Article", "Articles", "articles", "collection", `["en","fr"]`, "en", []models.Field{
+				{Key: "title", Label: "Title", Kind: "text", Required: true, Localized: true},
+			})
+			base := "/dashboard/content/" + pt.ID
+			changes, err := json.Marshal(map[string]string{pt.Fields[0].ID: "Source"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			auth.Post(base, url.Values{"schemaRevision": {pt.CandidateID}, "locale": {"en"}, "operationId": {"b43-source"}, "changesJson": {string(changes)}, "clearJson": {"[]"}}).AssertValid()
+			var docID string
+			auth.Get(base).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+				props.Where("entries.0.id", func(v string) bool { docID = v; return v != "" }).Etc()
+			})
+			path := base + "/" + docID
+			edit := func(text, operation string) {
+				target, err := entries.Get(client.Context(), scope, pt.ID, docID, "fr")
+				if err != nil {
+					t.Fatal(err)
+				}
+				payload, err := json.Marshal(map[string]string{pt.Fields[0].ID: text})
+				if err != nil {
+					t.Fatal(err)
+				}
+				auth.Patch(path, url.Values{"schemaRevision": {pt.CandidateID}, "expectedDraft": {target.DraftID}, "locale": {"fr"}, "operationId": {operation}, "changesJson": {string(payload)}, "clearJson": {"[]"}}).AssertValid()
+			}
+			if strings.HasSuffix(timing, "-existing") {
+				edit("Initial", "b43-initial")
+			}
+			response := auth.PostJSON(path+"/translation-jobs", map[string]string{"targetLocalesCsv": "fr"}).AssertStatus(http.StatusCreated)
+			var submitted struct {
+				Job models.TranslationJob `json:"job"`
+			}
+			if err := json.Unmarshal([]byte(response.Body), &submitted); err != nil {
+				t.Fatal(err)
+			}
+			provider := stubTranslationProvider{}
+			if strings.HasPrefix(timing, "provider-") {
+				provider.onTranslate = func() { edit("Editor text", "b43-editor") }
+			} else {
+				edit("Editor text", "b43-editor")
+			}
+			if _, err := aiassist.ExecuteTranslationJob(client.Context(), provider, scope, submitted.Job.ID); err != nil {
+				t.Fatal(err)
+			}
+			listed := auth.Get(path + "/translation-jobs").AssertOK()
+			var history struct {
+				Jobs []models.TranslationJob `json:"jobs"`
+			}
+			if err := json.Unmarshal([]byte(listed.Body), &history); err != nil {
+				t.Fatal(err)
+			}
+			if len(history.Jobs) != 1 || history.Jobs[0].Status != models.TranslationJobFailed || len(history.Jobs[0].Progress) != 1 || history.Jobs[0].Progress[0].Status != models.TranslationJobFailed || !strings.Contains(strings.ToLower(history.Jobs[0].Progress[0].Error), "conflict") {
+				t.Fatalf("expected stale conflict in job history, got %s", listed.Body)
+			}
+			target, err := entries.Get(client.Context(), scope, pt.ID, docID, "fr")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(target.Values[pt.Fields[0].ID]) != `"Editor text"` || target.PublishedID != "" {
+				t.Fatalf("editor draft changed or was published: %+v", target)
+			}
+		})
 	}
 }
