@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	siteactions "github.com/halowebid/halo-cms/actions/site"
+	"github.com/halowebid/halo-cms/actions/taxonomies"
 	"github.com/halowebid/halo-cms/models"
 	"github.com/halowebid/halo-cms/tests"
 	"go.laravel.com/laraveltest"
@@ -68,6 +70,34 @@ func TestLocaleSEO(t *testing.T) {
 			}
 		}
 	}
+	ctx := client.Context()
+	scope := models.FullAccess("locale-seo-test")
+	vocabulary, err := taxonomies.CreateVocabulary(ctx, scope, taxonomies.VocabularyInput{Key: "topics", Singular: "Topic", Plural: "Topics", MaxDepth: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	term, err := taxonomies.CreateTerm(ctx, scope, vocabulary.ID, taxonomies.TermInput{Name: "Travel", Slug: "travel"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for locale, revision := range map[string]string{"en": doc.DraftID, "fr": translation.DraftID} {
+		if err := taxonomies.AssignTerms(ctx, scope, pt.ID, doc.ID, taxonomies.AssignmentInput{Locale: locale, RevisionID: revision, TermIDs: []string{term.ID}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	menu, err := siteactions.SaveMenu(ctx, siteactions.SaveMenuInput{Key: "french", Name: "French", Location: "header", Items: []models.MenuItem{{Label: "Bonjour", URL: "/content/guides/bonjour"}, {Label: "Travel", URL: "/archive/topics/" + term.ID}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	menus, err := siteactions.ListMenus(ctx)
+	if err != nil || len(menus) != 1 {
+		t.Fatalf("list menus: %v, %v", menus, err)
+	}
+	if err := siteactions.PublishMenu(ctx, menu.ID, menus[0].Revision, "fr"); err != nil {
+		t.Fatal(err)
+	}
+	client.Get("/content/guides/bonjour?locale=fr").AssertOK().AssertProp("headerMenu.items.0.label", "Bonjour").AssertProp("headerMenu.items.1.url", "/archive/topics/"+term.ID+"?locale=fr")
+	client.Get("/archive/topics/" + term.ID + "?locale=fr").AssertOK().AssertSee("Bonjour").AssertDontSee("Hello")
 	client.Get("/sitemap.xml").AssertOK().AssertSee("https://halo.example/content/guides/hello").AssertSee("https://halo.example/content/guides/bonjour?locale=fr").AssertDontSee("locale=de")
 	client.Get("/robots.txt").AssertOK().AssertSee("Sitemap: https://halo.example/sitemap.xml").AssertSee("Disallow: /dashboard").AssertSee("Disallow: /auth/")
 	client.Post(base+"/unpublish", url.Values{"schemaRevision": {pt.CandidateID}, "expectedDraft": {doc.DraftID}, "expectedPublished": {doc.DraftID}, "locale": {"en"}}).AssertValid()
@@ -77,6 +107,13 @@ func TestLocaleSEO(t *testing.T) {
 	client.Post(base+"/unpublish", url.Values{"schemaRevision": {pt.CandidateID}, "expectedDraft": {translation.DraftID}, "expectedPublished": {translation.DraftID}, "locale": {"fr"}}).AssertValid()
 	client.Get("/content/guides/hello").AssertOK().AssertPropMissing("alternates.1").AssertDontSee("bonjour")
 	client.Get("/sitemap.xml").AssertOK().AssertDontSee("bonjour")
+	client.Get("/content/guides/bonjour?locale=fr").AssertStatus(404)
+	client.Get("/archive/topics/" + term.ID + "?locale=fr").AssertOK().AssertDontSee("Bonjour").AssertDontSee("Hello")
+	client.Get("/archive/topics/" + term.ID).AssertOK().AssertSee("Hello")
+	publishedMenu, err := siteactions.PublishedMenu(ctx, "header", "fr")
+	if err != nil || publishedMenu == nil || len(publishedMenu.Items) != 1 || publishedMenu.Items[0].URL != "/archive/topics/"+term.ID+"?locale=fr" {
+		t.Fatalf("withdrawn translation menu: %+v, %v", publishedMenu, err)
+	}
 }
 
 func TestLocaleSEOSitemapBeyondCollectionLimit(t *testing.T) {

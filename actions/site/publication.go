@@ -147,6 +147,9 @@ func menuTarget(ctx context.Context, raw, locale string, store bool) (string, er
 	if parts[0] == "dashboard" || parts[0] == "auth" || parts[0] == "api" || parts[0] == "setup" || parts[0] == "account" {
 		return "", nil
 	}
+	if parts[0] == "archive" && len(parts) == 3 {
+		return localizedMenuURL(u, locale), nil
+	}
 	if parts[0] != "content" {
 		return u.String(), nil
 	}
@@ -177,11 +180,15 @@ func menuTarget(ctx context.Context, raw, locale string, store bool) (string, er
 	}
 	u.Path = "/" + strings.Join(parts, "/")
 	u.RawPath = ""
+	return localizedMenuURL(u, locale), nil
+}
+
+func localizedMenuURL(u *url.URL, locale string) string {
 	q := u.Query()
 	q.Del("locale")
 	if locale != "" {
 		q.Set("locale", locale)
 	}
 	u.RawQuery = q.Encode()
-	return u.String(), nil
+	return u.String()
 }
