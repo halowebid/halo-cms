@@ -199,6 +199,23 @@ trace with
 | `vp run check` | Check formatting and lint rules. |
 | `vp run types:check` | Check TypeScript types. |
 
+### Create a migration converter
+
+Run these commands from the repository root. Use a new plugin ID. The tool
+creates a directory with the same name and does not replace existing files.
+
+```sh
+go run ./tools/converter -id example-text -language ts
+pnpm exec tsc --ignoreConfig --strict --target ES2022 --module NodeNext example-text/converter.mts
+```
+
+For JavaScript, use `-language js` and omit the compile step. Both options
+use `plugin.json`, `fixture.json`, and the `convert` export in `converter.mjs`.
+The example trims `input.text` and reports missing or blank text. Run
+`go test -mod=readonly ./tools/converter -run '^TestConverterCLI$'` to check
+both examples in the plugin worker. This does not install a plugin or start
+an import.
+
 ### Production assets
 
 Run `vp run build:ssr` to build the browser and SSR assets. Run `vp run ssr`
