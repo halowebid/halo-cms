@@ -638,6 +638,31 @@ func FillFromLocale(r *web.Request) *web.Response {
 	return web.JSON(preview).WithHeader("Cache-Control", "no-store")
 }
 
+type permanentDeleteForm struct {
+	ConfirmID string `json:"confirmId"`
+}
+
+func (f *permanentDeleteForm) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.ConfirmID, rule.Required, rule.Max(64)))
+}
+
+func PermanentDelete(r *web.Request) *web.Response {
+	confirmID := strings.TrimSpace(r.URL.Query().Get("confirmId"))
+	if confirmID == "" {
+		if form, err := r.Validate[permanentDeleteForm](); err == nil {
+			confirmID = form.ConfirmID
+		}
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := entries.PermanentDelete(r, scope, r.PathValue("type"), r.PathValue("document"), confirmID); err != nil {
+		return failure(err)
+	}
+	return web.NoContent().WithHeader("Cache-Control", "no-store")
+}
+
 func Autosave(r *web.Request) *web.Response {
 	form, err := r.Validate[input]()
 	if err != nil {
