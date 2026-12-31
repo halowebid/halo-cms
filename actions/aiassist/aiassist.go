@@ -151,6 +151,11 @@ func collectTranslatableStrings(fields []models.Field, values map[string]json.Ra
 			if json.Unmarshal(raw, &s) == nil && s != "" {
 				dst[path] = s
 			}
+		case "group":
+			var nested map[string]json.RawMessage
+			if json.Unmarshal(raw, &nested) == nil {
+				collectTranslatableStrings(f.Fields, nested, path, dst)
+			}
 		case "repeater":
 			var rows []struct {
 				ID     string                     `json:"id"`
@@ -159,6 +164,23 @@ func collectTranslatableStrings(fields []models.Field, values map[string]json.Ra
 			if json.Unmarshal(raw, &rows) == nil {
 				for i, r := range rows {
 					collectTranslatableStrings(f.Fields, r.Values, fmt.Sprintf("%s[%d]", path, i), dst)
+				}
+			}
+		case "flexible":
+			var blocks []struct {
+				ID     string                     `json:"id"`
+				Layout string                     `json:"layout"`
+				Values map[string]json.RawMessage `json:"values"`
+			}
+			if json.Unmarshal(raw, &blocks) == nil {
+				byLayout := map[string][]models.Field{}
+				for _, l := range f.Layouts {
+					byLayout[l.Key] = l.Fields
+				}
+				for i, b := range blocks {
+					if lf, ok := byLayout[b.Layout]; ok {
+						collectTranslatableStrings(lf, b.Values, fmt.Sprintf("%s[%d]", path, i), dst)
+					}
 				}
 			}
 		}
@@ -174,6 +196,17 @@ func applyTranslations(f models.Field, raw json.RawMessage, path string, transla
 		var s string
 		if json.Unmarshal(raw, &s) == nil {
 			return s
+		}
+	case "group":
+		var nested map[string]json.RawMessage
+		if json.Unmarshal(raw, &nested) == nil {
+			out := map[string]any{}
+			for _, child := range f.Fields {
+				if cv, ok := nested[child.ID]; ok {
+					out[child.ID] = applyTranslations(child, cv, path+"."+child.ID, translated)
+				}
+			}
+			return out
 		}
 	case "repeater":
 		var rows []struct {
@@ -192,6 +225,32 @@ func applyTranslations(f models.Field, raw json.RawMessage, path string, transla
 					}
 				}
 				out = append(out, map[string]any{"id": newID, "values": rowVals})
+			}
+			return out
+		}
+	case "flexible":
+		var blocks []struct {
+			ID     string                     `json:"id"`
+			Layout string                     `json:"layout"`
+			Values map[string]json.RawMessage `json:"values"`
+		}
+		if json.Unmarshal(raw, &blocks) == nil {
+			byLayout := map[string][]models.Field{}
+			for _, l := range f.Layouts {
+				byLayout[l.Key] = l.Fields
+			}
+			out := make([]map[string]any, 0, len(blocks))
+			for i, b := range blocks {
+				newID, _ := nanoid.New()
+				blockVals := map[string]any{}
+				if lf, ok := byLayout[b.Layout]; ok {
+					for _, child := range lf {
+						if cv, ok := b.Values[child.ID]; ok {
+							blockVals[child.ID] = applyTranslations(child, cv, fmt.Sprintf("%s[%d].%s", path, i, child.ID), translated)
+						}
+					}
+				}
+				out = append(out, map[string]any{"id": newID, "layout": b.Layout, "values": blockVals})
 			}
 			return out
 		}

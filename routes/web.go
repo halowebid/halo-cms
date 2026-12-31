@@ -4,6 +4,7 @@ import (
 	"github.com/halowebid/halo-cms/handlers/accounts"
 	"github.com/halowebid/halo-cms/handlers/acfimports"
 	"github.com/halowebid/halo-cms/handlers/activations"
+	"github.com/halowebid/halo-cms/handlers/aiassist"
 	"github.com/halowebid/halo-cms/handlers/analytics"
 	"github.com/halowebid/halo-cms/handlers/audit"
 	"github.com/halowebid/halo-cms/handlers/authoring"
@@ -67,6 +68,8 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Post("/dashboard/content/{type}", entries.Store).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Get("/dashboard/content/{type}/{document}/edit", entries.Edit).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Get("/dashboard/content/{type}/{document}/fill-locale", entries.FillFromLocale).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Get("/dashboard/content/{type}/{document}/translation-jobs", aiassist.ListTranslationJobs).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
+	route.Post("/dashboard/content/{type}/{document}/translation-jobs", aiassist.SubmitTranslationJob).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Patch("/dashboard/content/{type}/{document}", entries.Update).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/autosave", entries.Autosave).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/content/{type}/{document}/duplicates", entries.Duplicate).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
