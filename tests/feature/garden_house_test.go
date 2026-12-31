@@ -128,7 +128,7 @@ func TestGardenHouseMixedContentRecovery(t *testing.T) {
 	if revisions[1].ID != first.DraftID || !revisions[0].Current {
 		t.Fatalf("unexpected revisions: %+v", revisions)
 	}
-	client.ActingAs(&admin).Get(workspace + "/" + docID + "/preview").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+	client.ActingAs(&admin).Get(workspace + "/" + docID + "/preview?revision=" + current.DraftID).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("document", func(document entries.RenderedDocument) bool {
 			if !document.IsPreview || document.Title != "Garden House" {
 				return false

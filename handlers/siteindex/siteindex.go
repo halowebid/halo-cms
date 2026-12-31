@@ -6,6 +6,8 @@ import (
 
 	siteactions "github.com/halowebid/halo-cms/actions/site"
 	"go.laravel.com/config"
+	"go.laravel.com/db"
+	"go.laravel.com/schema"
 	"go.laravel.com/web"
 )
 
@@ -17,12 +19,16 @@ func Robots(r *web.Request) *web.Response {
 func Sitemap(r *web.Request) *web.Response {
 	base := strings.TrimRight(config.From(r).App.URL, "/")
 	urls := []string{base + "/"}
-	published, err := siteactions.ListPublishedPaths(r)
-	if err != nil {
-		return web.Abort(500)
-	}
-	for _, path := range published {
-		urls = append(urls, base+path)
+	if db.From(r) != nil {
+		if ready, err := schema.HasTable(r, "post_types"); err == nil && ready {
+			published, err := siteactions.ListPublishedPaths(r)
+			if err != nil {
+				return web.Abort(500)
+			}
+			for _, path := range published {
+				urls = append(urls, base+path)
+			}
+		}
 	}
 	var builder strings.Builder
 	builder.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n")
