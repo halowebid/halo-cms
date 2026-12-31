@@ -517,6 +517,132 @@ func DiscardDraft(ctx context.Context, scope models.AccessScope, typeID, docID s
 	})
 }
 
+type DiscardLocalesResult struct {
+	DiscardedLocales []string `json:"discardedLocales"`
+	SkippedLocales   []string `json:"skippedLocales"`
+}
+
+// DiscardLocales discards uncommitted drafts across one or more locales (Scenario 21).
+// Refuses when none of the requested locales has a published counterpart; on mixed requests,
+// resets only locales with a live version and preserves draft-only translations untouched.
+func DiscardLocales(ctx context.Context, scope models.AccessScope, typeID, docID, schemaRevision string, requestedLocales []string) (DiscardLocalesResult, error) {
+	result := DiscardLocalesResult{
+		DiscardedLocales: []string{},
+		SkippedLocales:   []string{},
+	}
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		pt, err := posttypes.Get(ctx, typeID, true)
+		if err != nil {
+			return err
+		}
+		if !scope.CanAccessType(pt.Key) {
+			return models.ErrForbidden
+		}
+		if schemaRevision != "" && schemaRevision != pt.ActiveID {
+			return conflict("The active schema has changed.")
+		}
+		row, err := findDocument(ctx, typeID, docID)
+		if err != nil {
+			return err
+		}
+		if scope.OwnContentOnly && row.Creator != scope.Actor {
+			return models.ErrNotFound
+		}
+
+		targets := make([]string, 0, len(requestedLocales))
+		if len(requestedLocales) == 0 {
+			if len(pt.Locales) > 0 {
+				targets = append(targets, pt.Locales...)
+			} else {
+				targets = append(targets, "")
+			}
+		} else {
+			for _, raw := range requestedLocales {
+				loc, _, err := resolveLocale(pt, strings.TrimSpace(raw))
+				if err != nil {
+					return err
+				}
+				if !slices.Contains(targets, loc) {
+					targets = append(targets, loc)
+				}
+			}
+		}
+
+		type candidate struct {
+			locale    string
+			isDefault bool
+			v         variant
+		}
+		var discardable []candidate
+		defLoc := defaultLocaleFor(pt)
+
+		for _, loc := range targets {
+			v, vErr := findVariant(ctx, docID, loc)
+			if vErr != nil {
+				if vErr == models.ErrNotFound {
+					result.SkippedLocales = append(result.SkippedLocales, loc)
+					continue
+				}
+				return vErr
+			}
+			if v.PublishedID == "" {
+				result.SkippedLocales = append(result.SkippedLocales, loc)
+				continue
+			}
+			discardable = append(discardable, candidate{
+				locale:    loc,
+				isDefault: len(pt.Locales) == 0 || loc == defLoc,
+				v:         v,
+			})
+		}
+
+		if len(discardable) == 0 {
+			return invalid("None of the requested locales have a published version to restore.")
+		}
+
+		now := date.Now(ctx).UTC()
+		for _, c := range discardable {
+			if c.v.DraftID != c.v.PublishedID {
+				pubValues, err := loadRevisionValues(ctx, c.v.ID, c.v.PublishedID)
+				if err != nil {
+					return err
+				}
+				claimFields := pt.Fields
+				if !c.isDefault {
+					claimFields = localizedFieldsOnly(pt.Fields)
+				}
+				if err := syncUniqueClaims(ctx, typeID, docID, c.locale, claimFields, pubValues); err != nil {
+					return err
+				}
+				count, err := db.Table("document_variants").
+					WhereEq("id", c.v.ID).
+					WhereEq("version", c.v.Version).
+					Update(ctx, db.Values{
+						"draft_id": c.v.PublishedID,
+						"version":  c.v.Version + 1,
+					})
+				if err != nil {
+					return err
+				}
+				if count != 1 {
+					return conflict("The draft has changed.")
+				}
+				if c.isDefault {
+					if _, err := db.Table("documents").WhereEq("id", docID).Update(ctx, db.Values{
+						"title":      titleFor(pt.Fields, pubValues),
+						"updated_at": now,
+					}); err != nil {
+						return err
+					}
+				}
+			}
+			result.DiscardedLocales = append(result.DiscardedLocales, c.locale)
+		}
+		return nil
+	})
+	return result, err
+}
+
 func slugFor(fields []models.Field, values map[string]json.RawMessage, fallbackID string) string {
 	for _, f := range fields {
 		if f.Kind == "slug" || f.Key == "slug" {

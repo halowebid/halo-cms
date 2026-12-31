@@ -537,6 +537,50 @@ func Discard(r *web.Request) *web.Response {
 	return web.Redirect(path).WithStatus(http.StatusSeeOther)
 }
 
+type discardLocalesForm struct {
+	SchemaRevision string `json:"schemaRevision"`
+	LocalesCSV     string `json:"localesCsv"`
+}
+
+func (f *discardLocalesForm) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.SchemaRevision, rule.Max(64)),
+		rule.Field(&f.LocalesCSV, rule.Max(512)),
+	)
+}
+
+func DiscardLocales(r *web.Request) *web.Response {
+	form, err := r.Validate[discardLocalesForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	var locales []string
+	for _, part := range strings.Split(form.LocalesCSV, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			locales = append(locales, trimmed)
+		}
+	}
+	typeID := r.PathValue("type")
+	docID := r.PathValue("document")
+	res, err := entries.DiscardLocales(r, scope, typeID, docID, form.SchemaRevision, locales)
+	if err != nil {
+		return failure(err)
+	}
+	payload := map[string]any{"typeId": typeID, "documentId": docID, "discardedLocales": res.DiscardedLocales, "skippedLocales": res.SkippedLocales}
+	if pt, ptErr := posttypes.Get(r, typeID, true); ptErr == nil {
+		payload["typeKey"] = pt.Key
+	}
+	integrations.DispatchEvent(r, "entry.discard", payload, nil)
+	if r.IsJSON() || strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json") {
+		return web.JSON(res).WithHeader("Cache-Control", "no-store")
+	}
+	return web.Redirect("/dashboard/content/" + typeID + "/" + docID + "/edit").WithStatus(http.StatusSeeOther)
+}
+
 type previewQuery struct {
 	Locale   string `json:"locale"`
 	Revision string `json:"revision"`
