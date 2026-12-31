@@ -47,6 +47,7 @@ import { EditorialWorkflowPanel } from "./editorial-panel"
 import { InverseRelationsPanel } from "./inverse-relations-panel"
 import { PublishBar } from "./publish-bar"
 import { RevisionsPanel } from "./revisions-panel"
+import { TranslationJobsPanel } from "./translation-jobs-panel"
 
 const emptyComments: EditorialComment[] = []
 
@@ -518,6 +519,14 @@ export function EntryFooterPanels({
             entry={entry}
             postType={postType}
             revisions={revisions}
+          />
+        )}
+        {postType.locales && postType.locales.length > 1 && (
+          <TranslationJobsPanel
+            base={base}
+            defaultLocale={postType.defaultLocale ?? postType.locales[0] ?? ""}
+            entryId={entry.id}
+            locales={postType.locales}
           />
         )}
       </Box>

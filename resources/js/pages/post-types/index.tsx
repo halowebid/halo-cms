@@ -4,6 +4,7 @@ import { PlusIcon } from "lucide-react"
 
 import type { PostType } from "@/types/content"
 
+import { AISchemaAssistantPanel } from "@/components/ai-schema-assistant"
 import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
@@ -20,6 +21,7 @@ export function PostTypesIndex({ types }: { types: PostType[] }) {
           New post type
         </Button>
       </Box>
+      <AISchemaAssistantPanel />
       {types.length === 0 ? (
         <Text>No post types yet. Create one to start.</Text>
       ) : (

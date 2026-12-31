@@ -5,6 +5,7 @@ import { useState } from "react"
 
 import type { MediaAsset, MediaFolder } from "@/types/content"
 
+import { MediaAIBackfillPanel } from "@/components/media-ai-backfill"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import {
@@ -77,6 +78,7 @@ export function MediaLibrary({
       }
     >
       <Stack>
+        <MediaAIBackfillPanel />
         <MediaFilterBar
           currentFolder={currentFolder}
           folders={folders}
