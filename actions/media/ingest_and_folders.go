@@ -202,18 +202,25 @@ func IngestFromURL(ctx context.Context, input URLIngestInput) (models.MediaAsset
 		maxBytes = MaxUploadBytes
 	}
 
-	httpClient := input.HTTPClient
-	if httpClient == nil {
-		httpClient = &http.Client{
-			Timeout: 15 * time.Second,
-			CheckRedirect: func(req *http.Request, via []*http.Request) error {
-				if len(via) >= 3 {
-					return invalid("Too many redirects while fetching media URL.")
-				}
-				_, vErr := validateIngestURL(req.URL.String(), input.AllowedHosts, input.AllowPrivate)
-				return vErr
-			},
+	var httpClient *http.Client
+	if input.HTTPClient == nil {
+		httpClient = &http.Client{Timeout: 15 * time.Second}
+	} else {
+		cloned := *input.HTTPClient
+		httpClient = &cloned
+	}
+	origCheckRedirect := httpClient.CheckRedirect
+	httpClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 3 {
+			return invalid("Too many redirects while fetching media URL.")
 		}
+		if _, vErr := validateIngestURL(req.URL.String(), input.AllowedHosts, input.AllowPrivate); vErr != nil {
+			return vErr
+		}
+		if origCheckRedirect != nil {
+			return origCheckRedirect(req, via)
+		}
+		return nil
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
 	if err != nil {
