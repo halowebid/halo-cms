@@ -1,4 +1,4 @@
-import { Link } from "@inertiajs/react"
+import { Form, Link } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 import { PlusIcon, FileTextIcon, ChevronRightIcon } from "lucide-react"
 
@@ -12,9 +12,13 @@ import {
   SiteSettingsForm,
   type SiteSettings,
 } from "@/components/site-settings-form"
+import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Heading } from "@/components/ui/heading"
+import { HStack } from "@/components/ui/hstack"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { Workspace } from "@/layouts/workspace"
@@ -109,100 +113,331 @@ export function DashboardContent({
   return <ContentOverview overview={overview} />
 }
 
+interface RecentItem {
+  id: string
+  typeId: string
+  title: string
+  plural: string
+  updatedAt?: string
+  publishedAt?: string
+}
+
 interface Overview {
   activeTypes: number
   drafts: number
+  published?: number
+  modified?: number
   trashed: number
-  recent: { id: string; typeId: string; title: string; plural: string }[]
+  recent: RecentItem[]
+  recentlyPublished?: RecentItem[]
+  assignedReviews?: {
+    documentId: string
+    typeId: string
+    title: string
+    locale: string
+    stage: string
+  }[]
+  upcomingReleases?: {
+    id: string
+    name: string
+    scheduledAt?: string
+    timezone: string
+  }[]
+  personalLayout?: {
+    widgetOrder: string[]
+    hiddenWidgets: string[]
+  }
 }
 
-export function ContentOverview({ overview }: { overview: Overview }) {
+const defaultWidgetOrder = [
+  "metrics",
+  "recent_updated",
+  "recent_published",
+  "assigned_reviews",
+  "upcoming_releases",
+]
+
+const emptyRecent: RecentItem[] = []
+
+const emptyReviews: NonNullable<Overview["assignedReviews"]> = []
+
+const emptyReleases: NonNullable<Overview["upcomingReleases"]> = []
+
+const emptyHidden: string[] = []
+
+export function OverviewMetrics({ overview }: { overview: Overview }) {
   const metrics = [
     { label: "Active post types", value: overview.activeTypes },
-    { label: "Private drafts", value: overview.drafts },
+    { label: "Drafts", value: overview.drafts },
+    { label: "Published", value: overview.published ?? 0 },
+    { label: "Modified", value: overview.modified ?? 0 },
     { label: "In trash", value: overview.trashed },
   ]
 
   return (
-    <Box render={<div {...stylex.props(styles.overview)} />}>
-      <Box render={<div {...stylex.props(styles.metrics)} />}>
-        {metrics.map(({ label, value }, index) => (
-          <Box
-            key={label}
-            render={
-              <div
-                {...stylex.props(styles.metric, index > 0 && styles.divider)}
-              />
-            }
+    <Box render={<div {...stylex.props(styles.metrics)} />}>
+      {metrics.map(({ label, value }, index) => (
+        <Box
+          key={label}
+          render={
+            <div
+              {...stylex.props(styles.metric, index > 0 && styles.divider)}
+            />
+          }
+        >
+          <Text tone="muted" size="small">
+            {label}
+          </Text>
+          <Box render={<div {...stylex.props(styles.count)} />}>{value}</Box>
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
+export function RecentUpdatedSection({ overview }: { overview: Overview }) {
+  return (
+    <Box render={<section />}>
+      <Stack>
+        <Box render={<div {...stylex.props(styles.actions)} />}>
+          <Heading render={<h2>Recently updated</h2>} />
+          <Button
+            size="sm"
+            variant="outline"
+            render={<Link href="/dashboard/post-types" />}
           >
-            <Text tone="muted" size="small">
-              {label}
+            Manage post types
+          </Button>
+        </Box>
+        {overview.recent.length > 0 ? (
+          <Box render={<ul {...stylex.props(styles.list)} />}>
+            {overview.recent.map((entry) => (
+              <Box key={entry.id} render={<li />}>
+                <Link
+                  href={`/dashboard/content/${entry.typeId}/${entry.id}/edit`}
+                  {...stylex.props(styles.row)}
+                >
+                  <FileTextIcon aria-hidden size={18} />
+                  <Box>
+                    <Text variant="label">{entry.title || entry.id}</Text>
+                    <Text tone="muted" size="small">
+                      {entry.plural}
+                    </Text>
+                  </Box>
+                  <ChevronRightIcon aria-hidden size={16} />
+                </Link>
+              </Box>
+            ))}
+          </Box>
+        ) : (
+          <Stack>
+            <Text tone="muted">
+              {overview.activeTypes
+                ? "Open a post type to write your first draft."
+                : "Start with a template or design your own entry form."}
             </Text>
-            <Box render={<div {...stylex.props(styles.count)} />}>{value}</Box>
-          </Box>
-        ))}
-      </Box>
-      <Box render={<section />}>
-        <Stack>
-          <Box render={<div {...stylex.props(styles.actions)} />}>
-            <Heading render={<h2>Recent drafts</h2>} />
-            <Button
-              size="sm"
-              variant="outline"
-              render={<Link href="/dashboard/post-types" />}
-            >
-              Manage post types
-            </Button>
-          </Box>
-          {overview.recent.length > 0 ? (
-            <Box render={<ul {...stylex.props(styles.list)} />}>
-              {overview.recent.map((entry) => (
-                <Box key={entry.id} render={<li />}>
+            <Box>
+              <Button
+                render={
                   <Link
-                    href={`/dashboard/content/${entry.typeId}/${entry.id}/edit`}
-                    {...stylex.props(styles.row)}
-                  >
-                    <FileTextIcon aria-hidden size={18} />
-                    <Box>
-                      <Text variant="label">{entry.title || "Untitled"}</Text>
-                      <Text tone="muted" size="small">
-                        {entry.plural}
-                      </Text>
-                    </Box>
-                    <ChevronRightIcon aria-hidden size={16} />
-                  </Link>
-                </Box>
-              ))}
-            </Box>
-          ) : (
-            <Stack>
-              <Text tone="muted">
+                    href={
+                      overview.activeTypes
+                        ? "/dashboard/post-types"
+                        : "/dashboard/post-types/create"
+                    }
+                  />
+                }
+              >
+                <PlusIcon size={16} aria-hidden />
                 {overview.activeTypes
-                  ? "Open a post type to write your first draft."
-                  : "Start with a template or design your own entry form."}
-              </Text>
+                  ? "Choose a post type"
+                  : "Create your first post type"}
+              </Button>
+            </Box>
+          </Stack>
+        )}
+      </Stack>
+    </Box>
+  )
+}
+
+export function RecentPublishedSection({ items }: { items: RecentItem[] }) {
+  if (items.length === 0) return null
+
+  return (
+    <Box render={<section />}>
+      <Stack>
+        <Heading render={<h2>Recently published</h2>} />
+        <Box render={<ul {...stylex.props(styles.list)} />}>
+          {items.map((entry) => (
+            <Box key={entry.id} render={<li />}>
+              <Link
+                href={`/dashboard/content/${entry.typeId}/${entry.id}/edit`}
+                {...stylex.props(styles.row)}
+              >
+                <FileTextIcon aria-hidden size={18} />
+                <Box>
+                  <Text variant="label">{entry.title || entry.id}</Text>
+                  <Text tone="muted" size="small">
+                    {entry.plural}
+                    {entry.publishedAt ? ` · ${entry.publishedAt}` : ""}
+                  </Text>
+                </Box>
+                <ChevronRightIcon aria-hidden size={16} />
+              </Link>
+            </Box>
+          ))}
+        </Box>
+      </Stack>
+    </Box>
+  )
+}
+
+export function AssignedReviewsSection({
+  reviews,
+}: {
+  reviews: NonNullable<Overview["assignedReviews"]>
+}) {
+  if (reviews.length === 0) return null
+
+  return (
+    <Box render={<section />}>
+      <Stack>
+        <Heading render={<h2>Assigned to you</h2>} />
+        <Box render={<ul {...stylex.props(styles.list)} />}>
+          {reviews.map((review) => (
+            <Box key={`${review.documentId}-${review.locale}`} render={<li />}>
+              <Link
+                href={`/dashboard/content/${review.typeId}/${review.documentId}/edit`}
+                {...stylex.props(styles.row)}
+              >
+                <FileTextIcon aria-hidden size={18} />
+                <HStack>
+                  <Text variant="label">{review.title}</Text>
+                  <Badge variant="outline">{review.stage}</Badge>
+                </HStack>
+                <ChevronRightIcon aria-hidden size={16} />
+              </Link>
+            </Box>
+          ))}
+        </Box>
+      </Stack>
+    </Box>
+  )
+}
+
+export function UpcomingReleasesSection({
+  releases,
+}: {
+  releases: NonNullable<Overview["upcomingReleases"]>
+}) {
+  if (releases.length === 0) return null
+
+  return (
+    <Box render={<section />}>
+      <Stack>
+        <Heading render={<h2>Upcoming releases</h2>} />
+        <Box render={<ul {...stylex.props(styles.list)} />}>
+          {releases.map((rel) => (
+            <Box key={rel.id} render={<li />}>
+              <Link href="/dashboard/releases" {...stylex.props(styles.row)}>
+                <FileTextIcon aria-hidden size={18} />
+                <Box>
+                  <Text variant="label">{rel.name}</Text>
+                  <Text tone="muted" size="small">
+                    {rel.scheduledAt
+                      ? `${rel.scheduledAt} (${rel.timezone})`
+                      : "Manual release"}
+                  </Text>
+                </Box>
+                <ChevronRightIcon aria-hidden size={16} />
+              </Link>
+            </Box>
+          ))}
+        </Box>
+      </Stack>
+    </Box>
+  )
+}
+
+export function PersonalLayoutForm({
+  order,
+  hidden,
+}: {
+  order: string[]
+  hidden: string[]
+}) {
+  return (
+    <Box render={<section {...stylex.props(styles.layoutCard)} />}>
+      <Stack>
+        <Heading render={<h2>Personal dashboard layout</h2>} />
+        <Form action="/dashboard/layout" method="put">
+          {({ processing }) => (
+            <Stack>
+              <Box render={<div {...stylex.props(styles.layoutGrid)} />}>
+                <Stack>
+                  <Label htmlFor="dash-order">Widget order</Label>
+                  <Input
+                    id="dash-order"
+                    name="widgetOrderCsv"
+                    defaultValue={order.join(",")}
+                  />
+                </Stack>
+                <Stack>
+                  <Label htmlFor="dash-hidden">Hidden widgets</Label>
+                  <Input
+                    id="dash-hidden"
+                    name="hiddenWidgetsCsv"
+                    defaultValue={hidden.join(",")}
+                    placeholder="upcoming_releases"
+                  />
+                </Stack>
+              </Box>
               <Box>
                 <Button
-                  render={
-                    <Link
-                      href={
-                        overview.activeTypes
-                          ? "/dashboard/post-types"
-                          : "/dashboard/post-types/create"
-                      }
-                    />
-                  }
+                  type="submit"
+                  size="sm"
+                  variant="outline"
+                  disabled={processing}
                 >
-                  <PlusIcon size={16} aria-hidden />
-                  {overview.activeTypes
-                    ? "Choose a post type"
-                    : "Create your first post type"}
+                  Save personal layout
                 </Button>
               </Box>
             </Stack>
           )}
-        </Stack>
-      </Box>
+        </Form>
+      </Stack>
+    </Box>
+  )
+}
+
+export function ContentOverview({ overview }: { overview: Overview }) {
+  const hiddenList = overview.personalLayout?.hiddenWidgets ?? emptyHidden
+  const hidden = new Set(hiddenList)
+  const order = overview.personalLayout?.widgetOrder ?? defaultWidgetOrder
+
+  return (
+    <Box render={<div {...stylex.props(styles.overview)} />}>
+      {!hidden.has("metrics") && <OverviewMetrics overview={overview} />}
+      {!hidden.has("recent_updated") && (
+        <RecentUpdatedSection overview={overview} />
+      )}
+      {!hidden.has("recent_published") && (
+        <RecentPublishedSection
+          items={overview.recentlyPublished ?? emptyRecent}
+        />
+      )}
+      {!hidden.has("assigned_reviews") && (
+        <AssignedReviewsSection
+          reviews={overview.assignedReviews ?? emptyReviews}
+        />
+      )}
+      {!hidden.has("upcoming_releases") && (
+        <UpcomingReleasesSection
+          releases={overview.upcomingReleases ?? emptyReleases}
+        />
+      )}
+      <PersonalLayoutForm order={order} hidden={hiddenList} />
     </Box>
   )
 }
@@ -218,13 +453,25 @@ const styles = stylex.create({
   metrics: {
     display: "grid",
     gridTemplateColumns: {
-      default: "repeat(3, minmax(0, 1fr))",
+      default: "repeat(auto-fit, minmax(9rem, 1fr))",
       "@media (max-width: 640px)": "1fr",
     },
     borderRadius: tokens["--radius"],
     borderStyle: "solid",
     borderWidth: 1,
     borderColor: tokens["--border"],
+  },
+  layoutCard: {
+    borderRadius: tokens["--radius"],
+    borderStyle: "solid",
+    borderWidth: 1,
+    borderColor: tokens["--border"],
+    padding: "1.25rem",
+  },
+  layoutGrid: {
+    display: "grid",
+    gap: "0.75rem",
+    gridTemplateColumns: "repeat(auto-fit, minmax(14rem, 1fr))",
   },
   metric: {
     padding: "clamp(1rem, 2vw, 1.5rem)",

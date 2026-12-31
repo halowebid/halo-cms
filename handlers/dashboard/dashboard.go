@@ -1,20 +1,25 @@
 package dashboard
 
 import (
-	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
 
+	dashactions "github.com/halowebid/halo-cms/actions/dashboard"
 	"github.com/halowebid/halo-cms/handlers/accounts"
-	"go.laravel.com/db"
+	"github.com/halowebid/halo-cms/models"
 	"go.laravel.com/inertia"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 )
 
-type recentEntry struct {
-	ID         string `db:"id" json:"id"`
-	TypeID     string `db:"type_id" json:"typeId"`
-	Title      string `db:"title" json:"title"`
-	Definition string `db:"definition" json:"-"`
-	Plural     string `json:"plural"`
+func dashboardSubject(r *web.Request) string {
+	actor := strings.TrimSpace(accounts.Actor(r))
+	if strings.HasPrefix(actor, "staff:") {
+		return strings.TrimPrefix(actor, "staff:")
+	}
+	return actor
 }
 
 func Show(r *web.Request) *web.Response {
@@ -25,54 +30,68 @@ func Show(r *web.Request) *web.Response {
 	if !scope.CanManageContent {
 		return inertia.Render("dashboard", inertia.Props{"section": "overview"}).WithHeader("Cache-Control", "no-store")
 	}
-	allowedKeys := make([]any, 0, len(scope.AllowedTypes))
-	for key := range scope.AllowedTypes {
-		allowedKeys = append(allowedKeys, key)
+	overview, err := dashactions.BuildOverview(r, scope, dashboardSubject(r))
+	if err != nil {
+		return web.Fail(err)
 	}
-	types := db.Table("post_types").Join("type_revisions", "type_revisions.id", "=", "post_types.active_id").
-		WhereColumn("type_revisions.type_id", "=", "post_types.id").WhereEq("post_types.status", "active")
-	if scope.AllowedTypes != nil {
-		if len(allowedKeys) == 0 {
-			return inertia.Render("dashboard", inertia.Props{"section": "overview", "overview": inertia.Props{"activeTypes": 0, "drafts": 0, "trashed": 0, "recent": []recentEntry{}}}).WithHeader("Cache-Control", "no-store")
+	return inertia.Render("dashboard", inertia.Props{
+		"section":  "overview",
+		"overview": overview,
+	}).WithHeader("Cache-Control", "no-store")
+}
+
+type dashboardLayoutForm struct {
+	WidgetOrderCSV   string `json:"widgetOrderCsv"`
+	HiddenWidgetsCSV string `json:"hiddenWidgetsCsv"`
+}
+
+func (f *dashboardLayoutForm) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.WidgetOrderCSV, rule.Max(512)),
+		rule.Field(&f.HiddenWidgetsCSV, rule.Max(512)),
+	)
+}
+
+func SaveLayout(r *web.Request) *web.Response {
+	form, err := r.Validate[dashboardLayoutForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	var order, hidden []string
+	if strings.TrimSpace(form.WidgetOrderCSV) != "" {
+		for _, p := range strings.Split(form.WidgetOrderCSV, ",") {
+			if v := strings.TrimSpace(p); v != "" {
+				order = append(order, v)
+			}
 		}
-		types = types.WhereIn("post_types.type_key", allowedKeys)
 	}
-	activeTypes, err := types.Count(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	documents := db.Table("documents").Join("post_types", "post_types.id", "=", "documents.type_id").
-		Join("type_revisions", "type_revisions.id", "=", "post_types.active_id").
-		WhereColumn("type_revisions.type_id", "=", "post_types.id").WhereEq("post_types.status", "active")
-	if scope.AllowedTypes != nil {
-		documents = documents.WhereIn("post_types.type_key", allowedKeys)
-	}
-	if scope.OwnContentOnly {
-		documents = documents.WhereEq("documents.creator", scope.Actor)
-	}
-	drafts, err := documents.WhereEq("documents.status", "draft").Count(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	trashed, err := documents.WhereEq("documents.status", "in_trash").Count(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	recent, err := documents.WhereEq("documents.status", "draft").Select("documents.id", "documents.type_id", "documents.title", "type_revisions.definition").OrderByDesc("documents.updated_at").OrderBy("documents.id").Limit(5).Get[recentEntry](r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	if recent == nil {
-		recent = []recentEntry{}
-	}
-	for i := range recent {
-		var definition struct {
-			Plural string `json:"plural"`
+	if strings.TrimSpace(form.HiddenWidgetsCSV) != "" {
+		for _, p := range strings.Split(form.HiddenWidgetsCSV, ",") {
+			if v := strings.TrimSpace(p); v != "" {
+				hidden = append(hidden, v)
+			}
 		}
-		if err := json.Unmarshal([]byte(recent[i].Definition), &definition); err != nil {
-			return web.Fail(err)
-		}
-		recent[i].Plural = definition.Plural
 	}
-	return inertia.Render("dashboard", inertia.Props{"section": "overview", "overview": inertia.Props{"activeTypes": activeTypes, "drafts": drafts, "trashed": trashed, "recent": recent}}).WithHeader("Cache-Control", "no-store")
+	layout, err := dashactions.SavePersonalLayout(r, dashboardSubject(r), order, hidden)
+	if errors.Is(err, models.ErrForbidden) {
+		return web.Abort(http.StatusForbidden)
+	}
+	var ve *models.ValidationError
+	if errors.As(err, &ve) {
+		var invalid validation.Errors
+		invalid.Add("form", ve.Message)
+		for field, msgs := range ve.Fields {
+			for _, m := range msgs {
+				invalid.Add(field, m)
+			}
+		}
+		return web.InvalidErrors(invalid)
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	if r.Header.Get("X-Inertia") == "true" {
+		return web.Redirect("/dashboard").WithStatus(http.StatusSeeOther)
+	}
+	return web.JSON(layout).WithHeader("Cache-Control", "no-store")
 }

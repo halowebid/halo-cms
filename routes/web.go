@@ -41,6 +41,7 @@ func Web(route *routing.Router, _ *config.Config) {
 	)
 	route.Get("/account", accounts.Show).Middleware(web.MiddlewareFunc(accounts.Require))
 	route.Get("/dashboard", dashboard.Show).Middleware(web.MiddlewareFunc(accounts.RequireDashboard))
+	route.Put("/dashboard/layout", dashboard.SaveLayout).Middleware(web.MiddlewareFunc(accounts.RequireDashboard))
 	route.Get("/dashboard/post-types", posttypes.Index).Middleware(web.MiddlewareFunc(accounts.RequireDesignTypes))
 	route.Get("/dashboard/schema-folders", posttypes.ListFolders).Middleware(web.MiddlewareFunc(accounts.RequireDesignTypes))
 	route.Post("/dashboard/schema-folders", posttypes.StoreFolder).Middleware(web.MiddlewareFunc(accounts.RequireDesignTypes))
