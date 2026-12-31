@@ -130,8 +130,10 @@ func ResolveSharedValuesForLocale(
 			resolved[field.ID] = raw
 			continue
 		}
-		// Unresolved shared relation in this locale: preserve prior resolved value instead of
-		// silently emptying or overwriting with an unresolved target (D10).
+		// Unresolved shared relation in this locale: if a prior resolved link exists in
+		// fallbackShared or an ancestor revision, skip syncing the unresolved update so the
+		// existing link is preserved rather than overwritten or emptied (D10). If no prior
+		// locale-resolved value exists yet, retain the shared value rather than emptying it.
 		if fbRaw, hasFB := fallbackShared[field.ID]; hasFB {
 			fbOK, fbErr := relationResolvedInLocale(ctx, field, fbRaw, locale, requirePublished, targetLocalesCache)
 			if fbErr == nil && fbOK {
@@ -142,14 +144,19 @@ func ResolveSharedValuesForLocale(
 		if err := loadAncestors(); err != nil {
 			return nil, err
 		}
+		preserved := false
 		for _, anc := range ancestorPayloads {
 			if ancRaw, hasAnc := anc[field.ID]; hasAnc {
 				ancOK, ancErr := relationResolvedInLocale(ctx, field, ancRaw, locale, requirePublished, targetLocalesCache)
 				if ancErr == nil && ancOK {
 					resolved[field.ID] = ancRaw
+					preserved = true
 					break
 				}
 			}
+		}
+		if !preserved {
+			resolved[field.ID] = raw
 		}
 	}
 	return resolved, nil
