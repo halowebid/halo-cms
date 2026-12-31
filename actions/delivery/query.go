@@ -1532,20 +1532,21 @@ func translateWritePayload(pt models.PostType, policy models.DeliveryPolicy, dat
 
 	for rawKey, rawVal := range data {
 		canonical := rawKey
-		if mapped, isAlias := policy.KeyAliases[rawKey]; isAlias {
-			canonical = mapped
+		if _, isField := byKey[rawKey]; !isField {
+			if mapped, isAlias := policy.KeyAliases[rawKey]; isAlias {
+				canonical = mapped
+			}
 		}
-		if prevRaw, conflict := resolvedKeys[canonical]; conflict && prevRaw != rawKey {
-			fieldErrors.Add(canonical, fmt.Sprintf("Conflicting input: cannot supply both %q and %q in the same request.", prevRaw, rawKey))
-			continue
-		}
-		resolvedKeys[canonical] = rawKey
-
 		field, ok := byKey[canonical]
 		if !ok || privateSet[canonical] {
 			fieldErrors.Add(rawKey, "Unknown or restricted field.")
 			continue
 		}
+		if previous, conflict := resolvedKeys[canonical]; conflict {
+			message := fmt.Sprintf("Conflicting input: cannot supply both %q and %q in the same request.", min(previous, rawKey), max(previous, rawKey))
+			return nil, nil, &models.ValidationError{Message: message, Fields: models.FieldErrors{canonical: {message}}}
+		}
+		resolvedKeys[canonical] = rawKey
 		trimmed := strings.TrimSpace(string(rawVal))
 		if trimmed == "null" {
 			clears = append(clears, field.ID)

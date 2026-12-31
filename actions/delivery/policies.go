@@ -229,7 +229,8 @@ func SavePolicy(ctx context.Context, input PolicyInput) (models.DeliveryPolicy, 
 		if oldKey == "" || targetKey == "" || oldKey == targetKey {
 			continue
 		}
-		if !aliasKeyPattern.MatchString(oldKey) || !validKeys[targetKey] {
+		_, duplicate := cleanAliases[oldKey]
+		if !aliasKeyPattern.MatchString(oldKey) || duplicate || validKeys[oldKey] || !validKeys[targetKey] {
 			return models.DeliveryPolicy{}, &models.ValidationError{
 				Message: "Invalid public key alias.",
 				Fields:  map[string][]string{"keyAliases": {"Map valid alias keys to existing fields on this type."}},
