@@ -470,9 +470,46 @@ export interface Webhook {
   name: string
   url: string
   events: string[]
+  typeKeys?: string[]
+  headers?: Record<string, string>
   enabled: boolean
   lastStatus: number
   lastError: string
+}
+
+export interface EmailTemplate {
+  key: string
+  subject: string
+  textBody: string
+  htmlBody: string
+  updatedAt?: string
+}
+
+export interface InstalledPlugin {
+  id: string
+  name: string
+  version: string
+  sdkRange: string
+  approvedCapabilities: string[]
+  pendingCapabilities: string[]
+  enabled: boolean
+  serverWorkerEnabled: boolean
+  status: string
+  lastError?: string
+  installedBy: string
+  updatedAt?: string
+}
+
+export interface SyncedBlock {
+  id: string
+  name: string
+  locale: string
+  draftPayload: JsonValue
+  publishedPayload?: JsonValue
+  draftRevision: string
+  publishedRevision?: string
+  creator: string
+  updatedAt: string
 }
 
 export interface EditorialReview {

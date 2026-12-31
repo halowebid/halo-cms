@@ -9,6 +9,7 @@ import (
 	pluginactions "github.com/halowebid/halo-cms/actions/plugins"
 	"github.com/halowebid/halo-cms/handlers/accounts"
 	"github.com/halowebid/halo-cms/models"
+	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -45,7 +46,12 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	return web.JSON(map[string]any{"plugins": items}).WithHeader("Cache-Control", "no-store")
+	if r.IsJSON() || (r.Header.Get("X-Inertia") == "" && strings.Contains(r.Header.Get("Accept"), "application/json")) {
+		return web.JSON(map[string]any{"plugins": items}).WithHeader("Cache-Control", "no-store")
+	}
+	return inertia.Render("plugins/index", inertia.Props{
+		"plugins": items,
+	})
 }
 
 func Store(r *web.Request) *web.Response {
@@ -64,7 +70,7 @@ func Store(r *web.Request) *web.Response {
 	if r.IsJSON() {
 		return web.JSON(plugin).WithStatus(http.StatusCreated).WithHeader("Cache-Control", "no-store")
 	}
-	return web.Redirect("/dashboard/integrations").WithStatus(http.StatusSeeOther)
+	return web.Redirect("/dashboard/plugins").WithStatus(http.StatusSeeOther)
 }
 
 func Approve(r *web.Request) *web.Response {
@@ -86,7 +92,7 @@ func Approve(r *web.Request) *web.Response {
 	if r.IsJSON() {
 		return web.JSON(plugin).WithHeader("Cache-Control", "no-store")
 	}
-	return web.Redirect("/dashboard/integrations").WithStatus(http.StatusSeeOther)
+	return web.Redirect("/dashboard/plugins").WithStatus(http.StatusSeeOther)
 }
 
 func Update(r *web.Request) *web.Response {
@@ -101,7 +107,7 @@ func Update(r *web.Request) *web.Response {
 	if r.IsJSON() {
 		return web.JSON(plugin).WithHeader("Cache-Control", "no-store")
 	}
-	return web.Redirect("/dashboard/integrations").WithStatus(http.StatusSeeOther)
+	return web.Redirect("/dashboard/plugins").WithStatus(http.StatusSeeOther)
 }
 
 func Destroy(r *web.Request) *web.Response {
@@ -111,7 +117,7 @@ func Destroy(r *web.Request) *web.Response {
 	if r.IsJSON() {
 		return web.NoContent().WithHeader("Cache-Control", "no-store")
 	}
-	return web.Redirect("/dashboard/integrations").WithStatus(http.StatusSeeOther)
+	return web.Redirect("/dashboard/plugins").WithStatus(http.StatusSeeOther)
 }
 
 func failure(err error) *web.Response {

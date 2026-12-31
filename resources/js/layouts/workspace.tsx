@@ -18,6 +18,7 @@ import {
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PlusIcon,
+  PuzzleIcon,
   SettingsIcon,
   UsersIcon,
 } from "lucide-react"
@@ -354,6 +355,13 @@ export function WorkspaceNavigation({
                   title="API & Webhooks"
                   icon={KeyRoundIcon}
                   active={path.startsWith("/dashboard/integrations")}
+                  onNavigate={onNavigate}
+                />
+                <WorkspaceLink
+                  href="/dashboard/plugins"
+                  title="Plugins"
+                  icon={PuzzleIcon}
+                  active={path.startsWith("/dashboard/plugins")}
                   onNavigate={onNavigate}
                 />
                 <WorkspaceLink
