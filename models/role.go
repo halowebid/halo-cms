@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -492,4 +493,49 @@ func ResolveAccessScope(ctx context.Context, subject, actor string, fullAdmin bo
 		scope.DeniedFields = effectiveDenied
 	}
 	return scope, nil
+}
+
+// DeleteRole removes a role while protecting assigned staff from being silently stranded (U08, U13).
+// When forceUnassign is false and one or more assignments exist, it returns a ValidationError with the count.
+func DeleteRole(ctx context.Context, roleID string, forceUnassign bool) (int, error) {
+	roleID = strings.TrimSpace(roleID)
+	if roleID == "" {
+		return 0, ErrNotFound
+	}
+	exists, err := db.Table("cms_roles").WhereEq("id", roleID).Exists(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if !exists {
+		return 0, ErrNotFound
+	}
+	assignedCount64, err := db.Table("cms_role_assignments").WhereEq("role_id", roleID).Count(ctx)
+	if err != nil {
+		return 0, err
+	}
+	assignedCount := int(assignedCount64)
+	if assignedCount > 0 && !forceUnassign {
+		return assignedCount, &ValidationError{
+			Message: "Cannot delete a role while staff members are assigned to it.",
+			Fields: map[string][]string{
+				"role": {fmt.Sprintf("%d staff member(s) are assigned to this role. Reassign them or confirm forced removal.", assignedCount)},
+			},
+		}
+	}
+	err = db.Transaction(ctx, func(ctx context.Context) error {
+		if assignedCount > 0 {
+			if _, err := db.Table("cms_role_assignments").WhereEq("role_id", roleID).Delete(ctx); err != nil {
+				return err
+			}
+		}
+		deleted, err := db.Table("cms_roles").WhereEq("id", roleID).Delete(ctx)
+		if err != nil {
+			return err
+		}
+		if deleted == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
+	return assignedCount, err
 }

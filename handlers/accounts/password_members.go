@@ -1,7 +1,9 @@
 package accounts
 
 import (
+	"context"
 	"net/http"
+	"strings"
 
 	"github.com/halowebid/halo-cms/models"
 	"go.laravel.com/db"
@@ -124,6 +126,121 @@ func UpdatePasswordMember(r *web.Request) *web.Response {
 			return private(web.Abort(http.StatusNotFound))
 		}
 		return web.Fail(err)
+	}
+	return private(web.Redirect(usersPath).WithStatus(http.StatusSeeOther))
+}
+
+type bulkPasswordMembersForm struct {
+	Action     string `json:"action"`
+	UserIDsCSV string `json:"userIdsCsv"`
+}
+
+func (f *bulkPasswordMembersForm) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Action, rule.Required, rule.In("deactivate", "activate", "delete")),
+		rule.Field(&f.UserIDsCSV, rule.Required, rule.Max(4096)),
+	)
+}
+
+type BulkStaffOutcome struct {
+	UserID string `json:"userId"`
+	Status string `json:"status"` // succeeded | skipped | failed
+	Reason string `json:"reason,omitempty"`
+}
+
+// BulkUpdatePasswordMembers applies deactivate/activate/delete across selected staff accounts
+// with explicit row-level outcomes while protecting the current user and primary admin (U07).
+func BulkUpdatePasswordMembers(r *web.Request) *web.Response {
+	installed := installation(r)
+	if installed.AuthMode != models.AuthLaravel || installed.AdminUserID == nil {
+		return private(web.Abort(http.StatusNotFound))
+	}
+	form, err := r.Validate[bulkPasswordMembersForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	currentSub := Subject(r)
+	primaryAdminID := *installed.AdminUserID
+
+	seen := map[string]bool{}
+	var ids []string
+	for _, part := range strings.Split(form.UserIDsCSV, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" && !seen[trimmed] {
+			seen[trimmed] = true
+			ids = append(ids, trimmed)
+		}
+	}
+
+	outcomes := make([]BulkStaffOutcome, 0, len(ids))
+	succeeded, skipped, failed := 0, 0, 0
+
+	for _, id := range ids {
+		if id == primaryAdminID {
+			skipped++
+			outcomes = append(outcomes, BulkStaffOutcome{UserID: id, Status: "skipped", Reason: "protected_administrator"})
+			continue
+		}
+		if id == currentSub {
+			skipped++
+			outcomes = append(outcomes, BulkStaffOutcome{UserID: id, Status: "skipped", Reason: "cannot_modify_self"})
+			continue
+		}
+		userRow, uErr := db.Table("users").Select("id", "name").WhereEq("id", id).First[struct {
+			ID   string `db:"id"`
+			Name string `db:"name"`
+		}](r)
+		if db.IsNotFound(uErr) {
+			failed++
+			outcomes = append(outcomes, BulkStaffOutcome{UserID: id, Status: "failed", Reason: "not_found"})
+			continue
+		}
+		if uErr != nil {
+			failed++
+			outcomes = append(outcomes, BulkStaffOutcome{UserID: id, Status: "failed", Reason: "lookup_error"})
+			continue
+		}
+
+		switch form.Action {
+		case "deactivate":
+			if err := models.UpdatePasswordMember(r, id, userRow.Name, models.MemberInactive); err != nil {
+				failed++
+				outcomes = append(outcomes, BulkStaffOutcome{UserID: id, Status: "failed", Reason: "update_failed"})
+				continue
+			}
+		case "activate":
+			if err := models.UpdatePasswordMember(r, id, userRow.Name, models.MemberActive); err != nil {
+				failed++
+				outcomes = append(outcomes, BulkStaffOutcome{UserID: id, Status: "failed", Reason: "update_failed"})
+				continue
+			}
+		case "delete":
+			if err := db.Transaction(r, func(ctx context.Context) error {
+				if _, err := db.Table("cms_role_assignments").WhereEq("subject", id).Delete(ctx); err != nil {
+					return err
+				}
+				if _, err := db.Table("cms_password_members").WhereEq("user_id", id).Delete(ctx); err != nil {
+					return err
+				}
+				_, err := db.Table("users").WhereEq("id", id).Delete(ctx)
+				return err
+			}); err != nil {
+				failed++
+				outcomes = append(outcomes, BulkStaffOutcome{UserID: id, Status: "failed", Reason: "delete_failed"})
+				continue
+			}
+		}
+		succeeded++
+		outcomes = append(outcomes, BulkStaffOutcome{UserID: id, Status: "succeeded"})
+	}
+
+	if r.IsJSON() || strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json") {
+		return private(web.JSON(map[string]any{
+			"action":    form.Action,
+			"succeeded": succeeded,
+			"skipped":   skipped,
+			"failed":    failed,
+			"outcomes":  outcomes,
+		}))
 	}
 	return private(web.Redirect(usersPath).WithStatus(http.StatusSeeOther))
 }

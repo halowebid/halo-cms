@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/halowebid/halo-cms/models"
 	"github.com/halowebid/halo-cms/rules"
@@ -113,6 +114,35 @@ func Revoke(r *web.Request) *web.Response {
 	}
 	if err != nil {
 		return web.Fail(err)
+	}
+	return web.Redirect("/dashboard/users").WithStatus(http.StatusSeeOther)
+}
+
+func Destroy(r *web.Request) *web.Response {
+	force := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("force")), "true")
+	assignedCount, err := models.DeleteRole(r, r.PathValue("role"), force)
+	if errors.Is(err, models.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	}
+	var ve *models.ValidationError
+	if errors.As(err, &ve) {
+		if r.IsJSON() || strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json") {
+			return web.JSON(map[string]any{
+				"message":       ve.Message,
+				"errors":        ve.Fields,
+				"assignedCount": assignedCount,
+			}).WithStatus(http.StatusUnprocessableEntity).WithHeader("Cache-Control", "no-store")
+		}
+		return web.Invalid("form", ve.Message)
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	if r.IsJSON() || strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json") {
+		return web.JSON(map[string]any{
+			"deleted":       r.PathValue("role"),
+			"unassignedCnt": assignedCount,
+		}).WithHeader("Cache-Control", "no-store")
 	}
 	return web.Redirect("/dashboard/users").WithStatus(http.StatusSeeOther)
 }
