@@ -274,7 +274,11 @@ func parseDeliveryQuery(q url.Values) (delivery.QueryOptions, error) {
 		case key == "sort":
 			for _, part := range strings.Split(val, ",") {
 				if p := strings.TrimSpace(part); p != "" {
-					opts.Sort = append(opts.Sort, parseSortParam(p))
+					spec, err := parseSortParam(p)
+					if err != nil {
+						return delivery.QueryOptions{}, err
+					}
+					opts.Sort = append(opts.Sort, spec)
 				}
 			}
 		case strings.HasPrefix(key, "sort["):
@@ -337,6 +341,11 @@ func parseDeliveryQuery(q url.Values) (delivery.QueryOptions, error) {
 					return delivery.QueryOptions{}, &models.ValidationError{Message: "Invalid pagination[withCount]."}
 				}
 				opts.Pagination.WithCount = b
+			default:
+				return delivery.QueryOptions{}, &models.ValidationError{
+					Message: "Unsupported pagination parameter: " + segs[1],
+					Fields:  map[string][]string{"pagination": {"Unsupported parameter: " + segs[1]}},
+				}
 			}
 		case strings.HasPrefix(key, "filters["):
 			segs := parseBracketSegments(key)
@@ -354,11 +363,21 @@ func parseDeliveryQuery(q url.Values) (delivery.QueryOptions, error) {
 			}
 		}
 	}
+	if opts.Pagination.HasPage && opts.Pagination.HasOffset {
+		return delivery.QueryOptions{}, &models.ValidationError{
+			Message: "Cannot combine page/pageSize with start/limit pagination.",
+			Fields:  map[string][]string{"pagination": {"Use either page/pageSize or start/limit, not both."}},
+		}
+	}
 	if len(indexedSort) > 0 {
 		idxs := sortedIntKeys(indexedSort)
 		for _, idx := range idxs {
 			if indexedSort[idx] != "" {
-				opts.Sort = append(opts.Sort, parseSortParam(indexedSort[idx]))
+				spec, err := parseSortParam(indexedSort[idx])
+				if err != nil {
+					return delivery.QueryOptions{}, err
+				}
+				opts.Sort = append(opts.Sort, spec)
 			}
 		}
 	}
@@ -370,12 +389,33 @@ func parseDeliveryQuery(q url.Values) (delivery.QueryOptions, error) {
 	return opts, nil
 }
 
-func parseSortParam(raw string) delivery.SortSpec {
+func parseSortParam(raw string) (delivery.SortSpec, error) {
 	field, dir, hasDir := strings.Cut(strings.TrimSpace(raw), ":")
-	return delivery.SortSpec{
-		Field: strings.TrimSpace(field),
-		Desc:  hasDir && strings.EqualFold(strings.TrimSpace(dir), "desc"),
+	field = strings.TrimSpace(field)
+	if field == "" {
+		return delivery.SortSpec{}, &models.ValidationError{
+			Message: "Sort field cannot be empty.",
+			Fields:  map[string][]string{"sort": {"Sort field is required."}},
+		}
 	}
+	desc := false
+	if hasDir {
+		switch strings.ToLower(strings.TrimSpace(dir)) {
+		case "asc":
+			desc = false
+		case "desc":
+			desc = true
+		default:
+			return delivery.SortSpec{}, &models.ValidationError{
+				Message: "Sort direction must be asc or desc.",
+				Fields:  map[string][]string{"sort": {"Invalid direction: " + strings.TrimSpace(dir)}},
+			}
+		}
+	}
+	return delivery.SortSpec{
+		Field: field,
+		Desc:  desc,
+	}, nil
 }
 
 func parseBracketSegments(key string) []string {

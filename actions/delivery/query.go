@@ -450,8 +450,10 @@ func List(ctx context.Context, caller Caller, typeKey string, opts QueryOptions)
 		endIdx = min(startIdx+pageSize, total)
 		meta.Page = page
 		meta.PageSize = pageSize
-		meta.PageCount = pageCount
-		meta.Total = &total
+		if opts.Pagination.WithCount {
+			meta.PageCount = pageCount
+			meta.Total = &total
+		}
 	}
 
 	pageSlice := records[startIdx:endIdx]
@@ -573,6 +575,12 @@ func GetOne(ctx context.Context, caller Caller, typeKey, documentID string, opts
 }
 
 func validateQueryBounds(ctx context.Context, caller Caller, pt models.PostType, allowedByKey map[string]models.Field, opts QueryOptions, settings models.DeliverySettings) error {
+	if opts.Pagination.HasPage && opts.Pagination.HasOffset {
+		return &models.ValidationError{
+			Message: "Cannot combine page/pageSize with start/limit pagination.",
+			Fields:  map[string][]string{"pagination": {"Use either page/pageSize or start/limit, not both."}},
+		}
+	}
 	for _, s := range opts.Sort {
 		if s.Field == "documentId" || s.Field == "publishedAt" || s.Field == "firstPublishedAt" {
 			continue
@@ -876,11 +884,28 @@ func validateOpsMap(val any) error {
 	if !ok {
 		return nil
 	}
-	for k := range m {
+	for k, v := range m {
 		if !allowedFilterOps[k] {
 			return &models.ValidationError{
 				Message: "Unsupported filter operator: " + k,
 				Fields:  map[string][]string{"filters": {"Unsupported operator: " + k}},
+			}
+		}
+		switch k {
+		case "$between":
+			bounds, ok := v.([]any)
+			if !ok || len(bounds) != 2 {
+				return &models.ValidationError{
+					Message: "$between requires an array of exactly 2 values.",
+					Fields:  map[string][]string{"filters": {"$between requires two bounds."}},
+				}
+			}
+		case "$in", "$notIn":
+			if _, ok := v.([]any); !ok {
+				return &models.ValidationError{
+					Message: k + " requires an array of values.",
+					Fields:  map[string][]string{"filters": {k + " requires an array."}},
+				}
 			}
 		}
 	}
