@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	authoringactions "github.com/halowebid/halo-cms/actions/authoring"
 	"github.com/halowebid/halo-cms/actions/entries"
 	"github.com/halowebid/halo-cms/handlers/accounts"
 	"github.com/halowebid/halo-cms/models"
+	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -150,6 +152,10 @@ func (q *presenceQuery) Rules() validation.Rules {
 	)
 }
 
+func isInertiaRequest(r *web.Request) bool {
+	return r.Header.Get("X-Inertia") == "true"
+}
+
 func IndexSyncedBlocks(r *web.Request) *web.Response {
 	scope, err := accounts.AccessScope(r)
 	if err != nil {
@@ -159,7 +165,12 @@ func IndexSyncedBlocks(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	return web.JSON(map[string]any{"blocks": blocks}).WithHeader("Cache-Control", "no-store")
+	if r.IsJSON() || (!isInertiaRequest(r) && strings.Contains(r.Header.Get("Accept"), "application/json")) {
+		return web.JSON(map[string]any{"blocks": blocks}).WithHeader("Cache-Control", "no-store")
+	}
+	return inertia.Render("synced-blocks/index", inertia.Props{
+		"blocks": blocks,
+	})
 }
 
 func StoreSyncedBlock(r *web.Request) *web.Response {
@@ -178,6 +189,9 @@ func StoreSyncedBlock(r *web.Request) *web.Response {
 	})
 	if err != nil {
 		return failure(err)
+	}
+	if isInertiaRequest(r) {
+		return web.Redirect("/dashboard/synced-blocks").WithStatus(http.StatusSeeOther)
 	}
 	return web.JSON(block).WithStatus(http.StatusCreated).WithHeader("Cache-Control", "no-store")
 }
@@ -199,6 +213,9 @@ func UpdateSyncedBlock(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
+	if isInertiaRequest(r) {
+		return web.Redirect("/dashboard/synced-blocks").WithStatus(http.StatusSeeOther)
+	}
 	return web.JSON(block).WithHeader("Cache-Control", "no-store")
 }
 
@@ -210,6 +227,9 @@ func PublishSyncedBlock(r *web.Request) *web.Response {
 	block, err := authoringactions.PublishSyncedBlock(r, scope, r.PathValue("block"))
 	if err != nil {
 		return failure(err)
+	}
+	if isInertiaRequest(r) {
+		return web.Redirect("/dashboard/synced-blocks").WithStatus(http.StatusSeeOther)
 	}
 	return web.JSON(block).WithHeader("Cache-Control", "no-store")
 }

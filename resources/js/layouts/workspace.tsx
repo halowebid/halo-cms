@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex"
 import {
   ArrowLeftRightIcon,
   ArrowUpRightIcon,
+  BlocksIcon,
   CalendarClockIcon,
   CheckSquareIcon,
   CornerUpRightIcon,
@@ -278,6 +279,13 @@ export function WorkspaceNavigation({
                     title="Releases"
                     icon={CalendarClockIcon}
                     active={path.startsWith("/dashboard/releases")}
+                    onNavigate={onNavigate}
+                  />
+                  <WorkspaceLink
+                    href="/dashboard/synced-blocks"
+                    title="Synced blocks"
+                    icon={BlocksIcon}
+                    active={path.startsWith("/dashboard/synced-blocks")}
                     onNavigate={onNavigate}
                   />
                 </>
