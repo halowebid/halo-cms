@@ -7,6 +7,7 @@ import (
 	staffactions "github.com/halowebid/halo-cms/actions/staff"
 	"github.com/halowebid/halo-cms/handlers/accounts"
 	"github.com/halowebid/halo-cms/models"
+	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -64,6 +65,25 @@ func (f *resetCompleteInput) Rules() validation.Rules {
 	)
 }
 
+func isInertiaRequest(r *web.Request) bool {
+	return r.Header.Get("X-Inertia") != ""
+}
+
+func Workspace(r *web.Request) *web.Response {
+	items, err := staffactions.ListInvitations(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	roles, err := models.ListRoles(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return inertia.Render("staff/invitations", inertia.Props{
+		"invitations": items,
+		"roles":       roles,
+	})
+}
+
 func IndexInvitations(r *web.Request) *web.Response {
 	items, err := staffactions.ListInvitations(r)
 	if err != nil {
@@ -79,7 +99,10 @@ func StoreInvitation(r *web.Request) *web.Response {
 	}
 	inv, err := staffactions.CreateInvitation(r, accounts.Actor(r), input.Email, input.Name, input.RoleID)
 	if err != nil {
-		return respondError(err)
+		return respondError(r, err)
+	}
+	if isInertiaRequest(r) {
+		return web.Redirect("/dashboard/settings/invitations").WithStatus(http.StatusSeeOther)
 	}
 	return web.JSON(map[string]any{"invitation": inv}).WithStatus(http.StatusCreated).WithHeader("Cache-Control", "no-store")
 }
@@ -91,7 +114,7 @@ func AcceptInvitation(r *web.Request) *web.Response {
 	}
 	user, err := staffactions.AcceptInvitation(r, input.Token, input.Password)
 	if err != nil {
-		return respondError(err)
+		return respondError(r, err)
 	}
 	return web.JSON(map[string]any{
 		"user": map[string]string{
@@ -108,7 +131,7 @@ func RequestPasswordReset(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if err := staffactions.RequestPasswordReset(r, input.Email); err != nil {
-		return respondError(err)
+		return respondError(r, err)
 	}
 	// Constant generic response prevents account enumeration (P01).
 	return web.JSON(map[string]any{
@@ -122,16 +145,24 @@ func CompletePasswordReset(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if err := staffactions.CompletePasswordReset(r, input.Token, input.Password); err != nil {
-		return respondError(err)
+		return respondError(r, err)
 	}
 	return web.JSON(map[string]any{
 		"message": "Your password has been updated.",
 	}).WithHeader("Cache-Control", "no-store")
 }
 
-func respondError(err error) *web.Response {
+func respondError(r *web.Request, err error) *web.Response {
 	var valErr *models.ValidationError
 	if errors.As(err, &valErr) {
+		if isInertiaRequest(r) {
+			for k, msgs := range valErr.Fields {
+				if len(msgs) > 0 {
+					return web.Invalid(k, msgs[0])
+				}
+			}
+			return web.Invalid("form", valErr.Message)
+		}
 		return web.JSON(map[string]any{
 			"message": valErr.Message,
 			"errors":  valErr.Fields,

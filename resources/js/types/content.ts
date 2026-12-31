@@ -473,6 +473,17 @@ export interface LocaleItem {
   createdAt?: string
 }
 
+export interface StaffInvitation {
+  id: string
+  email: string
+  name: string
+  roleId?: string
+  expiresAt: string
+  usedAt?: string
+  createdBy: string
+  createdAt: string
+}
+
 export interface Webhook {
   id: string
   name: string

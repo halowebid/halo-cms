@@ -209,6 +209,11 @@ export function ReleaseCardActions({
 
   const canRun = canPublish && isPending && release.readiness === "ready"
 
+  const canRetrySkipped =
+    canPublish &&
+    (release.status === "partial" || release.status === "failed") &&
+    release.skippedCount > 0
+
   return (
     <HStack>
       {isPending && canPublish && (
@@ -220,6 +225,26 @@ export function ReleaseCardActions({
             <Button type="submit" size="sm" disabled={processing || !canRun}>
               Run release
             </Button>
+          )}
+        </Form>
+      )}
+      {canRetrySkipped && (
+        <Form
+          action={`/dashboard/releases/${release.id}/retry-skipped`}
+          method="post"
+        >
+          {({ processing }) => (
+            <>
+              <input type="hidden" name="refreshExpected" value="true" />
+              <Button
+                type="submit"
+                size="sm"
+                variant="outline"
+                disabled={processing}
+              >
+                Retry skipped
+              </Button>
+            </>
           )}
         </Form>
       )}

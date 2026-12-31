@@ -221,6 +221,7 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Delete("/dashboard/locales/{code}", locales.Destroy).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/users", accounts.ShowUsers)
 	route.Post("/dashboard/users", accounts.StorePasswordMember).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Get("/dashboard/settings/invitations", staff.Workspace).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/users/invitations", staff.IndexInvitations).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/users/invitations", staff.StoreInvitation).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/users/{user}", accounts.UpdatePasswordMember).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))

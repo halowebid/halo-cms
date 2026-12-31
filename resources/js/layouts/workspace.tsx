@@ -23,6 +23,7 @@ import {
   PuzzleIcon,
   ScrollTextIcon,
   SettingsIcon,
+  UserPlusIcon,
   UsersIcon,
 } from "lucide-react"
 import { useState, useSyncExternalStore } from "react"
@@ -386,6 +387,13 @@ export function WorkspaceNavigation({
                   title="Locales"
                   icon={LanguagesIcon}
                   active={path.startsWith("/dashboard/settings/locales")}
+                  onNavigate={onNavigate}
+                />
+                <WorkspaceLink
+                  href="/dashboard/settings/invitations"
+                  title="Staff invitations"
+                  icon={UserPlusIcon}
+                  active={path.startsWith("/dashboard/settings/invitations")}
                   onNavigate={onNavigate}
                 />
                 <WorkspaceLink
