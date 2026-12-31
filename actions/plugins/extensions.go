@@ -420,3 +420,122 @@ func (m *LifecycleManager) Shutdown(ctx context.Context) error {
 	m.startedOrder = nil
 	return firstErr
 }
+
+// AuthorizePluginOperation enforces J06 destination isolation and J07 strict permission intersection:
+// neither caller nor plugin can elevate the other's effective grants.
+func AuthorizePluginOperation(
+	plugin models.InstalledPlugin,
+	expectedDestination, requestedDestination string,
+	callerScope models.AccessScope,
+	typeKey, fieldKey, requiredCapability string,
+) error {
+	if !plugin.Enabled {
+		return models.ErrForbidden
+	}
+	if strings.TrimSpace(expectedDestination) == "" || strings.TrimSpace(requestedDestination) != strings.TrimSpace(expectedDestination) {
+		return models.ErrForbidden
+	}
+	if requiredCapability != "" && !slices.Contains(plugin.ApprovedCapabilities, requiredCapability) {
+		return models.ErrForbidden
+	}
+	if typeKey != "" {
+		if !callerScope.CanAccessType(typeKey) {
+			return models.ErrForbidden
+		}
+		if fieldKey != "" && !callerScope.CanAccessField(typeKey, fieldKey) {
+			return models.ErrForbidden
+		}
+	}
+	return nil
+}
+
+// PluginEventDelivery records the isolated outcome of one post-commit event delivery to a plugin (J12).
+type PluginEventDelivery struct {
+	PluginID    string `json:"pluginId"`
+	Event       string `json:"event"`
+	DeliveryKey string `json:"deliveryKey"`
+	Status      string `json:"status"` // delivered | deduplicated | blocked_recursion | failed
+	Error       string `json:"error,omitempty"`
+}
+
+// PluginEventBus dispatches post-commit events to subscribed plugins with delivery-key deduplication,
+// recursion-depth bounding, and per-plugin failure isolation (J12).
+type PluginEventBus struct {
+	mu       sync.Mutex
+	maxDepth int
+	seen     map[string]bool
+	history  []PluginEventDelivery
+}
+
+func NewPluginEventBus(maxDepth int) *PluginEventBus {
+	if maxDepth <= 0 {
+		maxDepth = 3
+	}
+	return &PluginEventBus{
+		maxDepth: maxDepth,
+		seen:     map[string]bool{},
+		history:  []PluginEventDelivery{},
+	}
+}
+
+func (b *PluginEventBus) Deliver(
+	ctx context.Context,
+	plugin models.InstalledPlugin,
+	eventName, deliveryKey string,
+	depth int,
+	fn func(ctx context.Context) error,
+) PluginEventDelivery {
+	outcome := PluginEventDelivery{
+		PluginID:    plugin.ID,
+		Event:       eventName,
+		DeliveryKey: deliveryKey,
+	}
+	if !plugin.Enabled || !slices.Contains(plugin.ApprovedCapabilities, "events.subscribe") {
+		outcome.Status = "failed"
+		outcome.Error = "plugin lacks active events.subscribe capability"
+		b.record(outcome)
+		return outcome
+	}
+
+	b.mu.Lock()
+	if depth > b.maxDepth {
+		b.mu.Unlock()
+		outcome.Status = "blocked_recursion"
+		outcome.Error = fmt.Sprintf("event recursion depth %d exceeded max %d", depth, b.maxDepth)
+		b.record(outcome)
+		return outcome
+	}
+	dedupKey := plugin.ID + ":" + deliveryKey
+	if deliveryKey != "" && b.seen[dedupKey] {
+		b.mu.Unlock()
+		outcome.Status = "deduplicated"
+		b.record(outcome)
+		return outcome
+	}
+	if deliveryKey != "" {
+		b.seen[dedupKey] = true
+	}
+	b.mu.Unlock()
+
+	if err := fn(ctx); err != nil {
+		outcome.Status = "failed"
+		outcome.Error = err.Error()
+		b.record(outcome)
+		return outcome
+	}
+	outcome.Status = "delivered"
+	b.record(outcome)
+	return outcome
+}
+
+func (b *PluginEventBus) record(d PluginEventDelivery) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.history = append(b.history, d)
+}
+
+func (b *PluginEventBus) History() []PluginEventDelivery {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.history)
+}
