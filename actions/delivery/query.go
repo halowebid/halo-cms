@@ -276,6 +276,32 @@ func loadVariantValues(ctx context.Context, pt models.PostType, docID, locale st
 	return vals, v, true, nil
 }
 
+func validatePublicationFilter(filter string) error {
+	switch strings.TrimSpace(filter) {
+	case "", "published", "unmodified", "modified", "draft_only", "never_published":
+		return nil
+	default:
+		return &models.ValidationError{
+			Message: "Invalid publicationFilter parameter.",
+			Fields:  map[string][]string{"publicationFilter": {"Must be published, unmodified, modified, draft_only, or never_published."}},
+		}
+	}
+}
+
+func validateWriteStatus(raw string) (bool, error) {
+	switch strings.TrimSpace(raw) {
+	case "", "published":
+		return true, nil
+	case "draft":
+		return false, nil
+	default:
+		return false, &models.ValidationError{
+			Message: "Invalid status parameter.",
+			Fields:  map[string][]string{"status": {"Status must be published or draft."}},
+		}
+	}
+}
+
 func matchesPublicationFilter(v varRow, filter string) bool {
 	switch filter {
 	case "":
@@ -316,6 +342,9 @@ func List(ctx context.Context, caller Caller, typeKey string, opts QueryOptions)
 			Message: "Invalid status parameter.",
 			Fields:  map[string][]string{"status": {"Status must be published or draft."}},
 		}
+	}
+	if err := validatePublicationFilter(opts.PublicationFilter); err != nil {
+		return ListResult{}, err
 	}
 	if opts.Pagination.HasPage && opts.Pagination.HasOffset {
 		return ListResult{}, &models.ValidationError{
@@ -487,6 +516,9 @@ func GetOne(ctx context.Context, caller Caller, typeKey, documentID string, opts
 			Message: "Invalid status parameter.",
 			Fields:  map[string][]string{"status": {"Status must be published or draft."}},
 		}
+	}
+	if err := validatePublicationFilter(opts.PublicationFilter); err != nil {
+		return SingleResult{}, err
 	}
 	pt, err := ResolveActiveType(ctx, typeKey)
 	if err != nil {
@@ -1231,7 +1263,10 @@ func Create(ctx context.Context, caller Caller, typeKey string, input WriteInput
 	if err != nil {
 		return SingleResult{}, err
 	}
-	wantPublish := strings.TrimSpace(input.Status) != "draft"
+	wantPublish, err := validateWriteStatus(input.Status)
+	if err != nil {
+		return SingleResult{}, err
+	}
 	if wantPublish && !integrations.TokenAllows(*caller.Token, pt.Key, "publish") {
 		return SingleResult{}, models.ErrForbidden
 	}
@@ -1301,7 +1336,10 @@ func Update(ctx context.Context, caller Caller, typeKey, documentID string, inpu
 	if err != nil {
 		return SingleResult{}, err
 	}
-	wantPublish := strings.TrimSpace(input.Status) != "draft"
+	wantPublish, err := validateWriteStatus(input.Status)
+	if err != nil {
+		return SingleResult{}, err
+	}
 	if wantPublish && !integrations.TokenAllows(*caller.Token, pt.Key, "publish") {
 		return SingleResult{}, models.ErrForbidden
 	}
@@ -1331,6 +1369,24 @@ func Update(ctx context.Context, caller Caller, typeKey, documentID string, inpu
 		if !exists {
 			operation = "create"
 		} else {
+			if existing.Status == "in_trash" {
+				restoreOp, rErr := nanoid.New()
+				if rErr != nil {
+					return SingleResult{}, rErr
+				}
+				if _, rErr := entries.Write(ctx, scope, pt.ID, existing.ID, "restore", entries.Input{
+					SchemaRevision: pt.ActiveID,
+					ExpectedDraft:  existing.DraftID,
+					OperationID:    "api-restore-" + restoreOp,
+					Locale:         locale,
+				}); rErr != nil {
+					return SingleResult{}, rErr
+				}
+				existing, err = entries.Get(ctx, scope, pt.ID, existing.ID, locale)
+				if err != nil {
+					return SingleResult{}, err
+				}
+			}
 			documentID = existing.ID
 			expectedDraft = existing.DraftID
 		}
