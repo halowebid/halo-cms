@@ -3,8 +3,11 @@ package entries
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
 	"time"
 
+	auditactions "github.com/halowebid/halo-cms/actions/audit"
 	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/models"
 	nanoid "github.com/matoous/go-nanoid/v2"
@@ -106,6 +109,8 @@ func RestoreRevision(ctx context.Context, scope models.AccessScope, typeID, docI
 	key := digest(keyBytes)
 	fingerprint := commandFingerprint(actor, typeID, docID, operation, input)
 	result := ""
+	var restoredLocale, restoredNewRevID string
+	var prunedFields []string
 	err := db.Transaction(ctx, func(ctx context.Context) error {
 		pt, err := posttypes.Get(ctx, typeID, true)
 		if err != nil {
@@ -230,6 +235,13 @@ func RestoreRevision(ctx context.Context, scope models.AccessScope, typeID, docI
 			storedValues = pickLocalizedValues(pt.Fields, restored)
 			claimFields = localizedFieldsOnly(pt.Fields)
 		}
+		// Gracefully prune references whose target document or media asset was deleted since the
+		// historical snapshot was captured (D14 / Scenarios 10 & 22).
+		pruned, err := pruneDeletedReferencesForRestore(ctx, claimFields, storedValues)
+		if err != nil {
+			return err
+		}
+		prunedFields = pruned
 		refs, mediaRefs, err := validateAndCollectReferences(ctx, scope, claimFields, storedValues)
 		if err != nil {
 			return err
@@ -279,6 +291,8 @@ func RestoreRevision(ctx context.Context, scope models.AccessScope, typeID, docI
 			return err
 		}
 		result = row.ID
+		restoredLocale = locale
+		restoredNewRevID = newRevisionID
 		return db.Table("entry_operations").Insert(ctx, db.Values{
 			"id":          key,
 			"fingerprint": fingerprint,
@@ -295,5 +309,243 @@ func RestoreRevision(ctx context.Context, scope models.AccessScope, typeID, docI
 			return previous.DocumentID, nil
 		}
 	}
+	if err == nil && restoredNewRevID != "" && strings.TrimSpace(actor) != "" {
+		_, _ = auditactions.Record(ctx, "entry.revision_restored", actor, "document", result, map[string]any{
+			"typeId":           typeID,
+			"locale":           restoredLocale,
+			"sourceRevisionId": revisionID,
+			"newRevisionId":    restoredNewRevID,
+			"prunedFields":     prunedFields,
+		})
+	}
 	return result, err
+}
+
+func pruneDeletedReferencesForRestore(ctx context.Context, fields []models.Field, values map[string]json.RawMessage) ([]string, error) {
+	pruned := make([]string, 0)
+	if err := pruneDeletedRefsScope(ctx, fields, values, "", &pruned); err != nil {
+		return nil, err
+	}
+	return pruned, nil
+}
+
+func pruneDeletedRefsScope(ctx context.Context, fields []models.Field, values map[string]json.RawMessage, prefix string, pruned *[]string) error {
+	for _, field := range fields {
+		raw, ok := values[field.ID]
+		if !ok || len(raw) == 0 || string(raw) == "null" {
+			continue
+		}
+		path := joinPath(prefix, field.Key)
+		switch field.Kind {
+		case "relation":
+			if field.Constraints == nil {
+				continue
+			}
+			if field.Constraints.Cardinality == "many" {
+				var ids []string
+				if json.Unmarshal(raw, &ids) != nil {
+					continue
+				}
+				kept := make([]string, 0, len(ids))
+				for _, targetID := range ids {
+					exists, err := db.Table("documents").WhereEq("id", targetID).Where("status", "!=", "in_trash").Exists(ctx)
+					if err != nil {
+						return err
+					}
+					if exists {
+						kept = append(kept, targetID)
+					}
+				}
+				if len(kept) != len(ids) {
+					*pruned = append(*pruned, path)
+					if len(kept) == 0 {
+						delete(values, field.ID)
+					} else {
+						enc, _ := json.Marshal(kept)
+						values[field.ID] = enc
+					}
+				}
+			} else {
+				var single string
+				if json.Unmarshal(raw, &single) != nil || single == "" {
+					continue
+				}
+				exists, err := db.Table("documents").WhereEq("id", single).Where("status", "!=", "in_trash").Exists(ctx)
+				if err != nil {
+					return err
+				}
+				if !exists {
+					*pruned = append(*pruned, path)
+					delete(values, field.ID)
+				}
+			}
+		case "media":
+			if field.Constraints != nil && field.Constraints.Cardinality == "many" {
+				var ids []string
+				if json.Unmarshal(raw, &ids) != nil {
+					continue
+				}
+				kept := make([]string, 0, len(ids))
+				for _, assetID := range ids {
+					exists, err := db.Table("media_assets").WhereEq("id", assetID).Exists(ctx)
+					if err != nil {
+						return err
+					}
+					if exists {
+						kept = append(kept, assetID)
+					}
+				}
+				if len(kept) != len(ids) {
+					*pruned = append(*pruned, path)
+					if len(kept) == 0 {
+						delete(values, field.ID)
+					} else {
+						enc, _ := json.Marshal(kept)
+						values[field.ID] = enc
+					}
+				}
+			} else {
+				var single string
+				if json.Unmarshal(raw, &single) != nil || single == "" {
+					continue
+				}
+				exists, err := db.Table("media_assets").WhereEq("id", single).Exists(ctx)
+				if err != nil {
+					return err
+				}
+				if !exists {
+					*pruned = append(*pruned, path)
+					delete(values, field.ID)
+				}
+			}
+		case "group":
+			var nested map[string]json.RawMessage
+			if json.Unmarshal(raw, &nested) == nil && nested != nil {
+				if err := pruneDeletedRefsScope(ctx, field.Fields, nested, path, pruned); err != nil {
+					return err
+				}
+				enc, _ := json.Marshal(nested)
+				values[field.ID] = enc
+			}
+		case "repeater":
+			var rows []struct {
+				ID     string                     `json:"id"`
+				Values map[string]json.RawMessage `json:"values"`
+			}
+			if json.Unmarshal(raw, &rows) == nil && len(rows) > 0 {
+				for i := range rows {
+					if rows[i].Values != nil {
+						if err := pruneDeletedRefsScope(ctx, field.Fields, rows[i].Values, path, pruned); err != nil {
+							return err
+						}
+					}
+				}
+				enc, _ := json.Marshal(rows)
+				values[field.ID] = enc
+			}
+		case "flexible":
+			var blocks []struct {
+				ID     string                     `json:"id"`
+				Layout string                     `json:"layout"`
+				Values map[string]json.RawMessage `json:"values"`
+			}
+			if json.Unmarshal(raw, &blocks) == nil && len(blocks) > 0 {
+				byLayout := map[string][]models.Field{}
+				for _, l := range field.Layouts {
+					byLayout[l.Key] = l.Fields
+				}
+				for i := range blocks {
+					if lf, ok := byLayout[blocks[i].Layout]; ok && blocks[i].Values != nil {
+						if err := pruneDeletedRefsScope(ctx, lf, blocks[i].Values, path, pruned); err != nil {
+							return err
+						}
+					}
+				}
+				enc, _ := json.Marshal(blocks)
+				values[field.ID] = enc
+			}
+		}
+	}
+	return nil
+}
+
+// PruneExpiredRevisions removes superseded historical snapshots older than retentionDays
+// without ever deleting active draft, published, or shared_published revisions (D14).
+func PruneExpiredRevisions(ctx context.Context, actor string, retentionDays int) (int64, error) {
+	if retentionDays < 1 || retentionDays > 3650 {
+		return 0, &models.ValidationError{
+			Message: "Retention days must be between 1 and 3650.",
+			Fields:  map[string][]string{"retentionDays": {"Enter a value between 1 and 3650 days."}},
+		}
+	}
+	threshold := date.Now(ctx).UTC().Add(-time.Duration(retentionDays) * 24 * time.Hour)
+	var prunedCount int64
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		variants, err := db.Table("document_variants").
+			Select("draft_id", "published_id", "shared_published_id").
+			Get[struct {
+			DraftID           string `db:"draft_id"`
+			PublishedID       string `db:"published_id"`
+			SharedPublishedID string `db:"shared_published_id"`
+		}](ctx)
+		if err != nil {
+			return err
+		}
+		protected := map[string]bool{}
+		for _, v := range variants {
+			if v.DraftID != "" {
+				protected[v.DraftID] = true
+			}
+			if v.PublishedID != "" {
+				protected[v.PublishedID] = true
+			}
+			if v.SharedPublishedID != "" {
+				protected[v.SharedPublishedID] = true
+			}
+		}
+
+		candidates, err := db.Table("content_revisions").
+			Select("id").
+			Where("created_at", "<", threshold).
+			Get[struct {
+			ID string `db:"id"`
+		}](ctx)
+		if err != nil {
+			return err
+		}
+		toDelete := make([]string, 0, len(candidates))
+		for _, c := range candidates {
+			if !protected[c.ID] && !slices.Contains(toDelete, c.ID) {
+				toDelete = append(toDelete, c.ID)
+			}
+		}
+		if len(toDelete) == 0 {
+			return nil
+		}
+		if _, err := db.Table("revision_references").WhereIn("revision_id", toDelete).Delete(ctx); err != nil {
+			return err
+		}
+		if _, err := db.Table("revision_media_references").WhereIn("revision_id", toDelete).Delete(ctx); err != nil {
+			return err
+		}
+		if _, err := db.Table("term_assignments").WhereIn("revision_id", toDelete).Delete(ctx); err != nil {
+			return err
+		}
+		deleted, err := db.Table("content_revisions").WhereIn("id", toDelete).Delete(ctx)
+		if err != nil {
+			return err
+		}
+		prunedCount = deleted
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	if strings.TrimSpace(actor) != "" {
+		_, _ = auditactions.Record(ctx, "revisions.pruned", actor, "content_revisions", "", map[string]any{
+			"retentionDays": retentionDays,
+			"prunedCount":   prunedCount,
+		})
+	}
+	return prunedCount, nil
 }

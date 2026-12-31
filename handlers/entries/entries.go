@@ -341,6 +341,29 @@ func Duplicate(r *web.Request) *web.Response { return write(r, "duplicate") }
 func Trash(r *web.Request) *web.Response     { return write(r, "trash") }
 func Restore(r *web.Request) *web.Response   { return write(r, "restore") }
 
+type pruneRevisionsForm struct {
+	RetentionDays int `json:"retentionDays"`
+}
+
+func (f *pruneRevisionsForm) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.RetentionDays, rule.Required))
+}
+
+func PruneRevisions(r *web.Request) *web.Response {
+	form, err := r.Validate[pruneRevisionsForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	pruned, err := entries.PruneExpiredRevisions(r, accounts.Actor(r), form.RetentionDays)
+	if err != nil {
+		return failure(err)
+	}
+	return web.JSON(map[string]any{
+		"pruned":        pruned,
+		"retentionDays": form.RetentionDays,
+	}).WithHeader("Cache-Control", "no-store")
+}
+
 func RestoreRevision(r *web.Request) *web.Response {
 	form, err := r.Validate[input]()
 	if err != nil {

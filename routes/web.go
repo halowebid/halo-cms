@@ -116,6 +116,7 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Get("/dashboard/audit", audit.Index).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/audit/export.csv", audit.ExportCSV).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/audit/prune", audit.Prune).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/revisions/prune", entries.PruneRevisions).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/tasks", tasks.Index).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/tasks", tasks.Store).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Patch("/dashboard/tasks/{task}", tasks.Update).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
