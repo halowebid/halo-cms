@@ -58,9 +58,33 @@ func ShowUsers(r *web.Request) *web.Response {
 		if installed.AuthMode == models.AuthOIDC {
 			return showOIDCMembers(r)
 		}
-		members, err := db.Table("users").LeftJoin("cms_password_members", "users.id", "=", "cms_password_members.user_id").
-			Select("users.id", "users.name", "users.email", "cms_password_members.status").OrderBy("users.email").
-			Paginate[managedPasswordUser](r, r.Page(20))
+		search := strings.TrimSpace(r.URL.Query().Get("search"))
+		statusFilter := strings.TrimSpace(r.URL.Query().Get("status"))
+		sortBy := strings.TrimSpace(r.URL.Query().Get("sort"))
+		if statusFilter != models.MemberActive && statusFilter != models.MemberInactive {
+			statusFilter = ""
+		}
+		q := db.Table("users").LeftJoin("cms_password_members", "users.id", "=", "cms_password_members.user_id").
+			Select("users.id", "users.name", "users.email", "cms_password_members.status")
+		if search != "" {
+			like := "%" + strings.ToLower(search) + "%"
+			q = q.WhereRaw("(LOWER(users.name) LIKE ? OR LOWER(users.email) LIKE ?)", like, like)
+		}
+		if statusFilter != "" {
+			q = q.WhereEq("cms_password_members.status", statusFilter)
+		}
+		switch sortBy {
+		case "email_desc":
+			q = q.OrderByDesc("users.email")
+		case "name_asc":
+			q = q.OrderBy("users.name").OrderBy("users.email")
+		case "name_desc":
+			q = q.OrderByDesc("users.name").OrderBy("users.email")
+		default:
+			sortBy = "email_asc"
+			q = q.OrderBy("users.email")
+		}
+		members, err := q.Paginate[managedPasswordUser](r, r.Page(20))
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -79,6 +103,9 @@ func ShowUsers(r *web.Request) *web.Response {
 			"adminID":         installed.AdminUserID,
 			"roles":           rolesList,
 			"roleAssignments": assignments,
+			"staffSearch":     search,
+			"staffStatus":     statusFilter,
+			"staffSort":       sortBy,
 		}))
 	})
 }

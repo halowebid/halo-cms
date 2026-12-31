@@ -636,3 +636,62 @@ func DeleteAsset(ctx context.Context, assetID string) error {
 	}
 	return nil
 }
+
+// DeleteAssets atomically deletes multiple media assets if none are referenced by published content (U16).
+func DeleteAssets(ctx context.Context, assetIDs []string) error {
+	seen := make(map[string]bool, len(assetIDs))
+	unique := make([]string, 0, len(assetIDs))
+	for _, raw := range assetIDs {
+		id := strings.TrimSpace(raw)
+		if id != "" && !seen[id] {
+			seen[id] = true
+			unique = append(unique, id)
+		}
+	}
+	if len(unique) == 0 {
+		return invalid("Select at least one media asset to delete.")
+	}
+	type cleanupTarget struct {
+		id   string
+		path string
+		sha  string
+	}
+	var cleanups []cleanupTarget
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		for _, id := range unique {
+			existing, err := lockAsset(ctx, id)
+			if err != nil {
+				return err
+			}
+			if err := protectPublishedAsset(ctx, id); err != nil {
+				return err
+			}
+			cleanups = append(cleanups, cleanupTarget{id: id, path: existing.StoragePath, sha: existing.SHA256})
+		}
+		for _, item := range cleanups {
+			if _, err := db.Table("cms_media_ai_jobs").WhereEq("asset_id", item.id).Delete(ctx); err != nil {
+				return err
+			}
+			if _, err := db.Table("revision_media_references").WhereEq("asset_id", item.id).Delete(ctx); err != nil {
+				return err
+			}
+			if _, err := db.Table("media_assets").WhereEq("id", item.id).Delete(ctx); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	disk := storage.From(ctx)
+	for _, item := range cleanups {
+		if item.path != "" {
+			_ = disk.Delete(ctx, item.path)
+		}
+		if item.sha != "" {
+			deleteAllDerivatives(ctx, item.id, item.sha)
+		}
+	}
+	return nil
+}

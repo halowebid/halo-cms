@@ -251,6 +251,26 @@ func DestroyAsset(r *web.Request) *web.Response {
 	return web.Redirect("/dashboard/media").WithStatus(http.StatusSeeOther)
 }
 
+type bulkDeleteAssetsForm struct {
+	AssetIDsCSV string `json:"assetIdsCsv"`
+}
+
+func (f *bulkDeleteAssetsForm) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.AssetIDsCSV, rule.Required, rule.Max(4096)))
+}
+
+func BulkDestroyAssets(r *web.Request) *web.Response {
+	form, err := r.Validate[bulkDeleteAssetsForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	ids := strings.Split(form.AssetIDsCSV, ",")
+	if err := mediaactions.DeleteAssets(r, ids); err != nil {
+		return failure(err)
+	}
+	return web.Redirect("/dashboard/media").WithStatus(http.StatusSeeOther)
+}
+
 func File(r *web.Request) *web.Response {
 	asset, err := mediaactions.GetAsset(r, r.PathValue("asset"))
 	if err != nil {
