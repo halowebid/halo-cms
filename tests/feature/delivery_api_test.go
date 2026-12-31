@@ -3,6 +3,7 @@ package feature_test
 import (
 	"bytes"
 	"encoding/json"
+	"image/color"
 	"net/http"
 	"net/url"
 	"testing"
@@ -427,4 +428,84 @@ func TestDeliveryGraphQLParityWithRESTBoundsAndDeterministicOpenAPI(t *testing.T
 	if spec1.Body != spec2.Body {
 		t.Fatalf("expected deterministic OpenAPI output across consecutive requests")
 	}
+}
+
+func TestDeliveryUploadAPI(t *testing.T) {
+	const password = "sufficiently long password"
+	client := tests.Uninstalled(t, laraveltest.Env(map[string]string{"SETUP_TOKEN": setupToken, "AUTH_MODE": "on"}), laraveltest.FakeDisk())
+	client.Post("/setup", url.Values{
+		"setup_token": {setupToken}, "mode": {"on"}, "name": {"CMS Admin"}, "email": {"admin@example.com"},
+		"password": {password}, "password_confirmation": {password},
+		"site_name": {"Delivery Studio"}, "site_language": {"en"}, "site_timezone": {"UTC"},
+	}).AssertRedirect("/setup/complete")
+
+	readTok, readRaw, err := integrations.CreateTokenWithOptions(client.Context(), integrations.TokenOptions{
+		Name: "Media Reader", Audience: models.TokenAudienceContent, Scopes: []string{"media:read"}, Creator: "admin",
+	})
+	if err != nil || readTok.ID == "" {
+		t.Fatalf("create read token: %v", err)
+	}
+	writeTok, writeRaw, err := integrations.CreateTokenWithOptions(client.Context(), integrations.TokenOptions{
+		Name: "Media Writer", Audience: models.TokenAudienceContent, Scopes: []string{"media:read", "media:write"}, Creator: "admin",
+	})
+	if err != nil || writeTok.ID == "" {
+		t.Fatalf("create write token: %v", err)
+	}
+
+	readClient := client.WithHeader("Authorization", "Bearer "+readRaw)
+	writeClient := client.WithHeader("Authorization", "Bearer "+writeRaw)
+
+	pngBytes := tinyPNG(t, 4, 4, color.RGBA{R: 40, G: 120, B: 200, A: 255})
+	pngReplacement := tinyPNG(t, 8, 8, color.RGBA{R: 200, G: 60, B: 40, A: 255})
+
+	// Anonymous upload rejected (401) and read-only token upload rejected (403) with zero orphaned rows.
+	client.Upload("/api/upload", url.Values{"name": {"Anon"}}, webtest.File{Field: "files", Name: "anon.png", Content: pngBytes}).
+		AssertStatus(http.StatusUnauthorized)
+	readClient.Upload("/api/upload", url.Values{"name": {"ReadOnly"}}, webtest.File{Field: "files", Name: "ro.png", Content: pngBytes}).
+		AssertStatus(http.StatusForbidden)
+	client.AssertDatabaseCount("media_assets", 0)
+
+	// Corrupt image and disallowed HTML/script payloads rejected (400) with zero orphaned rows.
+	writeClient.Upload("/api/upload", url.Values{"name": {"BadPNG"}}, webtest.File{Field: "files", Name: "bad.png", Content: []byte("\x89PNG\r\n\x1a\nnot-a-valid-ihdr")}).
+		AssertStatus(http.StatusBadRequest)
+	writeClient.Upload("/api/upload", url.Values{"name": {"BadHTML"}}, webtest.File{Field: "files", Name: "evil.html", Content: []byte("<!doctype html><script>alert(1)</script>")}).
+		AssertStatus(http.StatusBadRequest)
+	client.AssertDatabaseCount("media_assets", 0)
+
+	// Authorized upload returns 201 and metadata.
+	created := writeClient.Upload("/api/upload", url.Values{"name": {"Cover Photo"}, "altText": {"Garden view"}}, webtest.File{
+		Field: "files", Name: "cover.png", Content: pngBytes,
+	}).AssertStatus(http.StatusCreated)
+	var createRes struct {
+		Data models.MediaAsset `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(created.Body), &createRes); err != nil {
+		t.Fatalf("decode upload response: %v", err)
+	}
+	if createRes.Data.ID == "" || createRes.Data.Width != 4 || createRes.Data.AltText != "Garden view" {
+		t.Fatalf("unexpected upload response: %+v", createRes.Data)
+	}
+
+	// List and show permitted files with read-only token.
+	readClient.Get("/api/upload/files").AssertOK().AssertSee(createRes.Data.ID).AssertSee("Cover Photo")
+	readClient.Get("/api/upload/files/" + createRes.Data.ID).AssertOK().AssertSee(createRes.Data.SHA256)
+
+	// Replace via POST /api/upload?id={id}.
+	replaced := writeClient.Upload("/api/upload?id="+createRes.Data.ID, url.Values{}, webtest.File{
+		Field: "files", Name: "cover-v2.png", Content: pngReplacement,
+	}).AssertOK()
+	var replaceRes struct {
+		Data models.MediaAsset `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(replaced.Body), &replaceRes); err != nil {
+		t.Fatalf("decode replace response: %v", err)
+	}
+	if replaceRes.Data.Width != 8 || replaceRes.Data.SHA256 == createRes.Data.SHA256 {
+		t.Fatalf("expected replaced dimensions and digest, got %+v", replaceRes.Data)
+	}
+
+	// Delete returns 204 and subsequent read returns 404.
+	readClient.Delete("/api/upload/files/" + createRes.Data.ID).AssertStatus(http.StatusForbidden)
+	writeClient.Delete("/api/upload/files/" + createRes.Data.ID).AssertStatus(http.StatusNoContent)
+	readClient.Get("/api/upload/files/" + createRes.Data.ID).AssertStatus(http.StatusNotFound)
 }

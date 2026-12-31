@@ -28,6 +28,8 @@ var allowedScopes = []string{
 	"content:write",
 	"content:publish",
 	"content:draft",
+	"media:read",
+	"media:write",
 	"menus:read",
 	"admin:read",
 	"admin:write",
