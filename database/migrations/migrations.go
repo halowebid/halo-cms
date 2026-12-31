@@ -75,4 +75,5 @@ var All = []db.Migration{
 	{Name: "2026_12_31_000005_add_comment_anchors", Run: addCommentAnchors},
 	{Name: "2026_12_31_000006_create_collab_sessions", Run: createCollabSessions},
 	{Name: "2026_12_31_000007_create_audit_logs", Run: createAuditLogs},
+	{Name: "2026_12_31_000008_create_scheduled_tasks", Run: createScheduledTasks},
 }

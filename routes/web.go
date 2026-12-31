@@ -23,6 +23,7 @@ import (
 	"github.com/halowebid/halo-cms/handlers/serviceworker"
 	"github.com/halowebid/halo-cms/handlers/site"
 	"github.com/halowebid/halo-cms/handlers/siteindex"
+	"github.com/halowebid/halo-cms/handlers/tasks"
 	"github.com/halowebid/halo-cms/handlers/taxonomies"
 	"github.com/halowebid/halo-cms/handlers/welcome"
 	"github.com/halowebid/halo-cms/handlers/workflows"
@@ -101,6 +102,11 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Get("/dashboard/audit", audit.Index).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/audit/export.csv", audit.ExportCSV).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/audit/prune", audit.Prune).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Get("/dashboard/tasks", tasks.Index).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/tasks", tasks.Store).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Patch("/dashboard/tasks/{task}", tasks.Update).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Delete("/dashboard/tasks/{task}", tasks.Destroy).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
+	route.Post("/dashboard/tasks/run-due", tasks.RunDue).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/backups/export.json", editorial.ExportBackup).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/backups/preview", editorial.PreviewBackup).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Post("/dashboard/backups/restore", editorial.RestoreBackup).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))

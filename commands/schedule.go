@@ -9,4 +9,5 @@ import (
 func Schedule(ctx context.Context, s *schedule.Schedule) {
 	s.Command("inspire").Hourly()
 	s.Command("releases:process").EveryMinute()
+	s.Command("tasks:run").EveryMinute()
 }
