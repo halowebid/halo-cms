@@ -78,19 +78,13 @@ func validateEntryPath(rawPath, artifactRoot string) error {
 		return fmt.Errorf("entry path %q escapes the package root", rawPath)
 	}
 	if artifactRoot != "" {
-		absRoot, err := filepath.Abs(artifactRoot)
+		root, err := os.OpenRoot(artifactRoot)
 		if err != nil {
-			return err
+			return fmt.Errorf("package directory is unavailable")
 		}
-		absEntry, err := filepath.Abs(filepath.Join(absRoot, cleaned))
-		if err != nil {
-			return err
-		}
-		if !strings.HasPrefix(absEntry, absRoot+string(filepath.Separator)) && absEntry != absRoot {
-			return fmt.Errorf("entry path %q escapes the package root", rawPath)
-		}
-		info, err := os.Stat(absEntry)
-		if err != nil || info.IsDir() {
+		defer root.Close()
+		info, err := root.Stat(cleaned)
+		if err != nil || !info.Mode().IsRegular() {
 			return fmt.Errorf("declared entry %q is missing from artifact", rawPath)
 		}
 	}
@@ -126,12 +120,19 @@ func ValidateManifest(manifest models.PluginManifest, artifactRoot string, exist
 	}
 
 	// Verify admin bundle does not import server-only modules when artifactRoot is provided.
-	if artifactRoot != "" && manifest.Entries.Admin != "" {
-		if raw, err := os.ReadFile(filepath.Join(artifactRoot, filepath.Clean(manifest.Entries.Admin))); err == nil {
-			src := string(raw)
-			if strings.Contains(src, "node:fs") || strings.Contains(src, "node:child_process") || strings.Contains(src, "./server") {
-				fields.Add("entries.admin", "Admin bundle must not import server-only modules.")
-			}
+	if artifactRoot != "" && manifest.Entries.Admin != "" && len(fields["entries.admin"]) == 0 {
+		root, err := os.OpenRoot(artifactRoot)
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+		data, err := root.ReadFile(filepath.Clean(manifest.Entries.Admin))
+		if err != nil {
+			return err
+		}
+		src := string(data)
+		if strings.Contains(src, "node:fs") || strings.Contains(src, "node:child_process") || strings.Contains(src, "./server") {
+			fields.Add("entries.admin", "Admin bundle must not import server-only modules.")
 		}
 	}
 
@@ -275,6 +276,10 @@ func Register(ctx context.Context, manifest models.PluginManifest, artifactRoot,
 			return models.InstalledPlugin{}, err
 		}
 		return Get(ctx, manifest.ID)
+	}
+
+	if info, err := os.Stat(artifactRoot); err != nil || !info.IsDir() {
+		return models.InstalledPlugin{}, &models.ValidationError{Message: "The reviewed package is unavailable. Keep the installed version until the package is available."}
 	}
 
 	// Upgrade: keep previously approved capabilities that are still requested, and put NEW capabilities into pending (J08, B48).

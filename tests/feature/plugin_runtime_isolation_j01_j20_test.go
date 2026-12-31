@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -134,9 +136,10 @@ export async function convert(env) {
 	t.Setenv("APP_KEY", "super-secret-host-key")
 	t.Setenv("DATABASE_URL", "postgres://secret:pass@localhost/halo")
 
-	jsRes, err := pluginactions.InvokeWorker(ctx, jsPlugin, tmpDir, "js-worker.mjs", "migration.convert", pluginactions.WorkerInvocation{
+	conversion := pluginactions.WorkerInvocation{
 		RequestID: "req-1", Handler: "convert", Destination: "site-a", Input: map[string]any{"title": "  Villa Sunset  "},
-	}, 3*time.Second)
+	}
+	jsRes, err := pluginactions.InvokeWorker(ctx, jsPlugin, tmpDir, "js-worker.mjs", "migration.convert", conversion, 3*time.Second)
 	if err != nil || !jsRes.OK {
 		t.Fatalf("J01 js worker failed: err=%v res=%+v", err, jsRes)
 	}
@@ -151,6 +154,40 @@ export async function convert(env) {
 	}
 	if jsRes.Output["hasAppKey"] != false || jsRes.Output["hasDatabaseUrl"] != false {
 		t.Fatalf("J05: host secrets leaked into isolated worker env: %+v", jsRes.Output)
+	}
+
+	// The private catalog mount is offline. A different version is still on disk.
+	catalog := t.TempDir()
+	candidate := jsPlugin.Manifest
+	candidate.Version = "1.1.0"
+	unavailable := filepath.Join(catalog, candidate.Version)
+	if err := os.Mkdir(unavailable, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(tmpDir, "ts-compiled-worker.mjs"), filepath.Join(unavailable, candidate.Entries.Server)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pluginactions.Register(ctx, candidate, unavailable, scope.Actor); err == nil {
+		t.Fatal("accepted a worker outside the reviewed package")
+	}
+	if err := os.Rename(unavailable, filepath.Join(catalog, "1.2.0")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pluginactions.Register(ctx, candidate, unavailable, scope.Actor); err == nil {
+		t.Fatal("replaced the installed version without its requested artifact")
+	}
+	manifestJSON, err := json.Marshal(candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth.Post("/dashboard/plugins", url.Values{"manifestJson": {string(manifestJSON)}}).AssertInvalid("form")
+	retained, err := pluginactions.Get(ctx, jsPlugin.ID)
+	if err != nil || !reflect.DeepEqual(retained, jsPlugin) {
+		t.Fatalf("catalog outage changed installed plugin: %+v, %v", retained, err)
+	}
+	result, err := pluginactions.InvokeWorker(ctx, retained, tmpDir, retained.Manifest.Entries.Server, "migration.convert", conversion, 3*time.Second)
+	if err != nil || !result.OK || !reflect.DeepEqual(result.Output, jsRes.Output) {
+		t.Fatalf("installed worker failed during outage: %+v, %v", result, err)
 	}
 
 	// J08: Upgrading js-conv with a new capability ("outbound.http") keeps the new privilege pending until approved!
