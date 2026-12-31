@@ -101,8 +101,10 @@ func validateRichTextURL(raw string) bool {
 		return false
 	}
 	switch strings.ToLower(parsed.Scheme) {
-	case "https", "http", "mailto":
-		return parsed.Host != "" || strings.ToLower(parsed.Scheme) == "mailto"
+	case "https", "http":
+		return parsed.Host != ""
+	case "mailto", "tel":
+		return strings.TrimSpace(parsed.Opaque) != ""
 	default:
 		return false
 	}
@@ -233,11 +235,14 @@ func validateLexicalNode(node LexicalNode, preset string, depth int, count *int,
 		}
 	case "link":
 		if !validateRichTextURL(node.URL) {
-			return "Link URLs must use https, http, mailto, or a safe relative path."
+			return "Link URLs must use https, http, mailto, tel, or a safe relative path."
 		}
 	case "list":
 		if node.ListType != "bullet" && node.ListType != "number" && node.ListType != "check" {
 			return "List nodes must use bullet, number, or check listType."
+		}
+		if len(node.Children) == 0 {
+			return "List nodes must contain at least one list item."
 		}
 	case "image":
 		if strings.TrimSpace(node.AssetID) == "" || len(node.AssetID) > 64 {
