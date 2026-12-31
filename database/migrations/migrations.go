@@ -81,4 +81,5 @@ var All = []db.Migration{
 	{Name: "2026_12_31_000011_create_post_type_layouts", Run: createPostTypeLayouts},
 	{Name: "2026_12_31_000012_create_dashboard_layouts", Run: createDashboardLayouts},
 	{Name: "2026_12_31_000013_create_locales", Run: createLocales},
+	{Name: "2026_12_31_000014_create_media_ai_jobs", Run: createMediaAIJobs},
 }

@@ -266,6 +266,83 @@ func References(r *web.Request) *web.Response {
 	return web.JSON(page).WithHeader("Cache-Control", "no-store")
 }
 
+type aiBackfillForm struct {
+	Mode        string `json:"mode"`
+	AssetIDsCSV string `json:"assetIdsCsv"`
+}
+
+func (f *aiBackfillForm) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Mode, rule.Max(16)),
+		rule.Field(&f.AssetIDsCSV, rule.Max(4096)),
+	)
+}
+
+type aiJobsQuery struct {
+	AssetID string `json:"assetId"`
+}
+
+func (q *aiJobsQuery) Rules() validation.Rules {
+	return validation.For(q, rule.Field(&q.AssetID, rule.Max(21)))
+}
+
+func ListAIJobs(r *web.Request) *web.Response {
+	query, err := r.Query[aiJobsQuery]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	jobs, err := mediaactions.ListAIMetadataJobs(r, query.AssetID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(map[string]any{"jobs": jobs}).WithHeader("Cache-Control", "no-store")
+}
+
+func QueueAIJobs(r *web.Request) *web.Response {
+	form, err := r.Validate[aiBackfillForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	var assetIDs []string
+	for _, p := range strings.Split(form.AssetIDsCSV, ",") {
+		if v := strings.TrimSpace(p); v != "" {
+			assetIDs = append(assetIDs, v)
+		}
+	}
+	jobs, err := mediaactions.QueueAIMetadataJobs(r, accounts.Actor(r), form.Mode, assetIDs)
+	if err != nil {
+		return aiFailure(err)
+	}
+	return web.JSON(map[string]any{"jobs": jobs}).WithStatus(http.StatusCreated)
+}
+
+func InterruptAIJob(r *web.Request) *web.Response {
+	job, err := mediaactions.InterruptAIMetadataJob(r, accounts.Actor(r), r.PathValue("job"))
+	if err != nil {
+		return aiFailure(err)
+	}
+	return web.JSON(map[string]any{"job": job})
+}
+
+func aiFailure(err error) *web.Response {
+	var valErr *models.ValidationError
+	if errors.As(err, &valErr) {
+		return web.JSON(map[string]any{
+			"message": valErr.Message,
+			"errors":  valErr.Fields,
+		}).WithStatus(http.StatusUnprocessableEntity)
+	}
+	if errors.Is(err, models.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	}
+	if errors.Is(err, models.ErrConflict) {
+		return web.JSON(map[string]any{
+			"message": "AI metadata job is already in a terminal state.",
+		}).WithStatus(http.StatusConflict)
+	}
+	return failure(err)
+}
+
 func failure(err error) *web.Response {
 	if errors.Is(err, models.ErrNotFound) {
 		return web.Abort(http.StatusNotFound)
