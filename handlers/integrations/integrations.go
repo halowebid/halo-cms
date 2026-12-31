@@ -38,10 +38,12 @@ func (f *createTokenForm) Rules() validation.Rules {
 }
 
 type createWebhookForm struct {
-	Name      string `json:"name"`
-	URL       string `json:"url"`
-	EventsCSV string `json:"eventsCsv"`
-	Secret    string `json:"secret"`
+	Name        string `json:"name"`
+	URL         string `json:"url"`
+	EventsCSV   string `json:"eventsCsv"`
+	TypeKeysCSV string `json:"typeKeysCsv"`
+	HeadersJSON string `json:"headersJson"`
+	Secret      string `json:"secret"`
 }
 
 func (f *createWebhookForm) Rules() validation.Rules {
@@ -49,7 +51,25 @@ func (f *createWebhookForm) Rules() validation.Rules {
 		rule.Field(&f.Name, rule.Required, rule.Max(120)),
 		rule.Field(&f.URL, rule.Required, rule.Max(512)),
 		rule.Field(&f.EventsCSV, rule.Max(255)),
+		rule.Field(&f.TypeKeysCSV, rule.Max(512)),
+		rule.Field(&f.HeadersJSON, rule.Max(4096)),
 		rule.Field(&f.Secret, rule.Max(128)),
+	)
+}
+
+type emailTemplateForm struct {
+	Key      string `json:"key"`
+	Subject  string `json:"subject"`
+	TextBody string `json:"textBody"`
+	HTMLBody string `json:"htmlBody"`
+}
+
+func (f *emailTemplateForm) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Key, rule.Required, rule.Max(64)),
+		rule.Field(&f.Subject, rule.Required, rule.Max(255)),
+		rule.Field(&f.TextBody, rule.Required, rule.Max(16384)),
+		rule.Field(&f.HTMLBody, rule.Max(32768)),
 	)
 }
 
@@ -109,6 +129,10 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	emailTemplates, err := intactions.ListEmailTemplates(r)
+	if err != nil {
+		return web.Fail(err)
+	}
 	allTypes, err := posttypes.List(r)
 	if err != nil {
 		return web.Fail(err)
@@ -134,6 +158,7 @@ func Index(r *web.Request) *web.Response {
 	return inertia.Render("integrations/index", inertia.Props{
 		"tokens":           tokens,
 		"webhooks":         webhooks,
+		"emailTemplates":   emailTemplates,
 		"createdToken":     createdToken,
 		"deliveryPolicies": policies,
 		"deliverySettings": settings,
@@ -262,8 +287,48 @@ func StoreWebhook(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	var headers map[string]string
+	if strings.TrimSpace(form.HeadersJSON) != "" {
+		if err := json.Unmarshal([]byte(form.HeadersJSON), &headers); err != nil {
+			return web.Invalid("headersJson", "Submit valid JSON mapping header names to values.")
+		}
+	}
+	var typeKeys []string
+	if strings.TrimSpace(form.TypeKeysCSV) != "" {
+		for _, part := range strings.Split(form.TypeKeysCSV, ",") {
+			if k := strings.TrimSpace(part); k != "" {
+				typeKeys = append(typeKeys, k)
+			}
+		}
+	}
 	events := strings.Split(form.EventsCSV, ",")
-	if _, _, err := intactions.CreateWebhook(r, form.Name, form.URL, events, form.Secret, false); err != nil {
+	if _, _, err := intactions.CreateWebhookWithOptions(r, intactions.WebhookOptions{
+		Name:     form.Name,
+		URL:      form.URL,
+		Events:   events,
+		TypeKeys: typeKeys,
+		Headers:  headers,
+		Secret:   form.Secret,
+	}); err != nil {
+		return failure(err)
+	}
+	return web.Redirect("/dashboard/integrations").WithStatus(http.StatusSeeOther)
+}
+
+func TestWebhook(r *web.Request) *web.Response {
+	_, _, err := intactions.TestWebhook(r, r.PathValue("webhook"), nil)
+	if errors.Is(err, models.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	}
+	return web.Redirect("/dashboard/integrations").WithStatus(http.StatusSeeOther)
+}
+
+func SaveEmailTemplate(r *web.Request) *web.Response {
+	form, err := r.Validate[emailTemplateForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	if _, err := intactions.SaveEmailTemplate(r, form.Key, form.Subject, form.TextBody, form.HTMLBody); err != nil {
 		return failure(err)
 	}
 	return web.Redirect("/dashboard/integrations").WithStatus(http.StatusSeeOther)

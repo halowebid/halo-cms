@@ -260,6 +260,9 @@ func RestoreBackup(r *web.Request) *web.Response {
 		}
 		return failure(err)
 	}
+	if r.Header.Get("X-Inertia") == "true" {
+		return web.Redirect("/dashboard/integrations").WithStatus(http.StatusSeeOther)
+	}
 	return web.JSON(res).WithHeader("Cache-Control", "no-store")
 }
 

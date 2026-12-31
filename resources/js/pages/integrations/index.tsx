@@ -6,6 +6,7 @@ import type {
   APIToken,
   DeliveryPolicy,
   DeliverySettings,
+  EmailTemplate,
   Webhook,
 } from "@/types/content"
 
@@ -27,6 +28,7 @@ import {
 } from "@/components/ui/select"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
+import { Textarea } from "@/components/ui/textarea"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { Workspace } from "@/layouts/workspace"
 import { tokens } from "@/styles/tokens.stylex"
@@ -46,9 +48,12 @@ const audienceOptions = {
 
 const emptyPolicies: DeliveryPolicy[] = []
 
+const emptyTemplates: EmailTemplate[] = []
+
 export function IntegrationsIndex({
   tokens: apiTokens,
   webhooks,
+  emailTemplates,
   createdToken,
   deliveryPolicies,
   deliverySettings,
@@ -56,6 +61,7 @@ export function IntegrationsIndex({
 }: {
   tokens: APIToken[]
   webhooks: Webhook[]
+  emailTemplates?: EmailTemplate[]
   createdToken?: string
   deliveryPolicies?: DeliveryPolicy[]
   deliverySettings?: DeliverySettings
@@ -99,26 +105,8 @@ export function IntegrationsIndex({
         )}
         <CreateWebhookPanel />
         <WebhooksListPanel webhooks={webhooks} />
-        <Box render={<section {...stylex.props(styles.card)} />}>
-          <Stack>
-            <Heading render={<h2>Content backup export</h2>} />
-            <Text size="small" tone="muted">
-              Download a full JSON snapshot of post types, menus, redirects, and
-              entries.
-            </Text>
-            <Box>
-              <Button
-                size="sm"
-                variant="outline"
-                render={
-                  <a href="/dashboard/backups/export.json">
-                    Download CMS JSON backup
-                  </a>
-                }
-              />
-            </Box>
-          </Stack>
-        </Box>
+        <EmailTemplatesPanel templates={emailTemplates ?? emptyTemplates} />
+        <BackupPortabilityPanel />
       </Stack>
     </Workspace>
   )
@@ -523,6 +511,26 @@ export function CreateWebhookPanel() {
                   />
                 </Stack>
                 <Stack>
+                  <Label htmlFor="wh-types">
+                    Content types (optional, comma-separated keys)
+                  </Label>
+                  <Input
+                    id="wh-types"
+                    name="typeKeysCsv"
+                    placeholder="properties,articles"
+                  />
+                </Stack>
+                <Stack>
+                  <Label htmlFor="wh-headers">
+                    Custom headers JSON (optional)
+                  </Label>
+                  <Input
+                    id="wh-headers"
+                    name="headersJson"
+                    placeholder='{"X-Environment":"staging"}'
+                  />
+                </Stack>
+                <Stack>
                   <Label htmlFor="wh-secret">
                     Signing secret (auto-generated if blank)
                   </Label>
@@ -570,6 +578,9 @@ export function WebhooksListPanel({ webhooks }: { webhooks: Webhook[] }) {
                 </HStack>
                 <Text size="small" tone="muted">
                   {wh.url} · Events: {wh.events.join(", ")}
+                  {wh.typeKeys && wh.typeKeys.length > 0
+                    ? ` · Types: ${wh.typeKeys.join(", ")}`
+                    : ""}
                 </Text>
                 {wh.lastError && (
                   <Text size="small" tone="destructive">
@@ -591,6 +602,21 @@ export function WebhooksListPanel({ webhooks }: { webhooks: Webhook[] }) {
 export function WebhookRowActions({ webhook }: { webhook: Webhook }) {
   return (
     <>
+      <Form
+        action={`/dashboard/integrations/webhooks/${webhook.id}/test`}
+        method="post"
+      >
+        {({ processing }) => (
+          <Button
+            type="submit"
+            size="sm"
+            variant="outline"
+            disabled={processing}
+          >
+            Send test
+          </Button>
+        )}
+      </Form>
       <Form
         action={`/dashboard/integrations/webhooks/${webhook.id}`}
         method="patch"
@@ -629,6 +655,167 @@ export function WebhookRowActions({ webhook }: { webhook: Webhook }) {
         )}
       </Form>
     </>
+  )
+}
+
+export function EmailTemplatesPanel({
+  templates,
+}: {
+  templates: EmailTemplate[]
+}) {
+  return (
+    <Box render={<section {...stylex.props(styles.card)} />}>
+      <Stack>
+        <Heading render={<h2>Email templates</h2>} />
+        <Text size="small" tone="muted">
+          Configure reusable transactional email templates using{" "}
+          {"{{variable}}"} placeholders. HTML output automatically escapes
+          substituted values.
+        </Text>
+        <Form action="/dashboard/integrations/email-templates" method="post">
+          {({ errors, processing }) => (
+            <Stack>
+              <FormErrors errors={errors} />
+              <Box render={<div {...stylex.props(styles.grid)} />}>
+                <Stack>
+                  <Label htmlFor="tpl-key">Template key</Label>
+                  <Input
+                    id="tpl-key"
+                    name="key"
+                    placeholder="release.published"
+                    required
+                  />
+                </Stack>
+                <Stack>
+                  <Label htmlFor="tpl-subject">Subject</Label>
+                  <Input
+                    id="tpl-subject"
+                    name="subject"
+                    placeholder="Release {{name}} published"
+                    required
+                  />
+                </Stack>
+              </Box>
+              <Stack>
+                <Label htmlFor="tpl-text">Plain-text body</Label>
+                <Textarea
+                  id="tpl-text"
+                  name="textBody"
+                  rows={3}
+                  placeholder="Hello {{recipient}}, {{name}} is now live."
+                  required
+                />
+              </Stack>
+              <Stack>
+                <Label htmlFor="tpl-html">HTML body (optional)</Label>
+                <Textarea
+                  id="tpl-html"
+                  name="htmlBody"
+                  rows={3}
+                  placeholder="<p>Hello {{recipient}}, <strong>{{name}}</strong> is now live.</p>"
+                />
+              </Stack>
+              <Box>
+                <Button type="submit" size="sm" disabled={processing}>
+                  Save email template
+                </Button>
+              </Box>
+            </Stack>
+          )}
+        </Form>
+        {templates.length > 0 && (
+          <Stack>
+            {templates.map((tpl) => (
+              <Box key={tpl.key} render={<div {...stylex.props(styles.row)} />}>
+                <Stack>
+                  <HStack>
+                    <strong>{tpl.key}</strong>
+                    <Badge variant="outline">{tpl.subject}</Badge>
+                  </HStack>
+                  <Text size="small" tone="muted">
+                    {tpl.textBody}
+                  </Text>
+                </Stack>
+              </Box>
+            ))}
+          </Stack>
+        )}
+      </Stack>
+    </Box>
+  )
+}
+
+export function BackupPortabilityPanel() {
+  return (
+    <Box render={<section {...stylex.props(styles.card)} />}>
+      <Stack>
+        <Heading render={<h2>Backup export and atomic restore</h2>} />
+        <Text size="small" tone="muted">
+          Download a scoped JSON snapshot or restore a portable version 1.0
+          backup. Staff accounts, password hashes, and target API tokens are
+          always preserved.
+        </Text>
+        <Box>
+          <Button
+            size="sm"
+            variant="outline"
+            render={
+              <a href="/dashboard/backups/export.json">
+                Download CMS JSON backup
+              </a>
+            }
+          />
+        </Box>
+        <Form action="/dashboard/backups/restore" method="post">
+          {({ errors, processing }) => (
+            <Stack>
+              <FormErrors errors={errors} />
+              <Stack>
+                <Label htmlFor="restore-stages">
+                  Stages to restore (optional, comma-separated)
+                </Label>
+                <Input
+                  id="restore-stages"
+                  name="stagesCsv"
+                  placeholder="schemas,content,menus,redirects"
+                />
+              </Stack>
+              <Stack>
+                <Label htmlFor="restore-bundle">Portable backup JSON</Label>
+                <Textarea
+                  id="restore-bundle"
+                  name="bundleJson"
+                  rows={5}
+                  placeholder='{"version":"1.0","postTypes":[],"documents":[]}'
+                  required
+                />
+              </Stack>
+              <HStack>
+                <Checkbox
+                  id="restore-confirm"
+                  name="confirmReplace"
+                  value="true"
+                />
+                <Label htmlFor="restore-confirm">
+                  Confirm replacing selected target stages (preserves staff
+                  accounts and tokens)
+                </Label>
+              </HStack>
+              <Box>
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="outline"
+                  disabled={processing}
+                >
+                  Apply atomic restore
+                </Button>
+              </Box>
+            </Stack>
+          )}
+        </Form>
+      </Stack>
+    </Box>
   )
 }
 
