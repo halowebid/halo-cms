@@ -115,6 +115,63 @@ func StoreFolder(r *web.Request) *web.Response {
 	return web.Redirect("/dashboard/media").WithStatus(http.StatusSeeOther)
 }
 
+type moveFolderInput struct {
+	ParentID string `json:"parentId"`
+}
+
+func (f *moveFolderInput) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.ParentID, rule.Max(21)))
+}
+
+type urlIngestInput struct {
+	URL      string `json:"url"`
+	Name     string `json:"name"`
+	AltText  string `json:"altText"`
+	Caption  string `json:"caption"`
+	FolderID string `json:"folderId"`
+}
+
+func (f *urlIngestInput) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.URL, rule.Required, rule.Max(2048)),
+		rule.Field(&f.Name, rule.Max(255)),
+		rule.Field(&f.AltText, rule.Max(500)),
+		rule.Field(&f.Caption, rule.Max(1000)),
+		rule.Field(&f.FolderID, rule.Max(21)),
+	)
+}
+
+func MoveFolder(r *web.Request) *web.Response {
+	form, err := r.Validate[moveFolderInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	folder, err := mediaactions.MoveFolder(r, r.PathValue("folder"), form.ParentID)
+	if err != nil {
+		return aiFailure(err)
+	}
+	return web.JSON(map[string]any{"folder": folder}).WithHeader("Cache-Control", "no-store")
+}
+
+func StoreAssetFromURL(r *web.Request) *web.Response {
+	form, err := r.Validate[urlIngestInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	asset, err := mediaactions.IngestFromURL(r, mediaactions.URLIngestInput{
+		URL:      form.URL,
+		Name:     form.Name,
+		AltText:  form.AltText,
+		Caption:  form.Caption,
+		FolderID: form.FolderID,
+		Actor:    accounts.Actor(r),
+	})
+	if err != nil {
+		return aiFailure(err)
+	}
+	return web.JSON(map[string]any{"asset": asset}).WithStatus(http.StatusCreated).WithHeader("Cache-Control", "no-store")
+}
+
 func DestroyFolder(r *web.Request) *web.Response {
 	if err := mediaactions.DeleteFolder(r, r.PathValue("folder")); err != nil {
 		return failure(err)
