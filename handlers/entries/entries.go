@@ -5,6 +5,7 @@ import (
 	"errors"
 	"go.laravel.com/date"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/halowebid/halo-cms/actions/editorial"
@@ -567,6 +568,74 @@ func LivePreview(r *web.Request) *web.Response {
 	return web.JSON(map[string]any{"document": doc}).
 		WithHeader("Cache-Control", "private, no-store").
 		WithHeader("X-Robots-Tag", "noindex, nofollow")
+}
+
+type bulkActionForm struct {
+	Action         string `json:"action"`
+	Locale         string `json:"locale"`
+	DocumentIDsCSV string `json:"documentIdsCsv"`
+}
+
+func (f *bulkActionForm) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Action, rule.Required, rule.In("publish", "unpublish", "trash", "restore")),
+		rule.Field(&f.Locale, rule.Max(64)),
+		rule.Field(&f.DocumentIDsCSV, rule.Required, rule.Max(4096)),
+	)
+}
+
+func Bulk(r *web.Request) *web.Response {
+	form, err := r.Validate[bulkActionForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	var ids []string
+	for _, part := range strings.Split(form.DocumentIDsCSV, ",") {
+		if id := strings.TrimSpace(part); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	res, err := entries.BulkExecute(r, scope, r.PathValue("type"), entries.BulkInput{
+		Action:      form.Action,
+		Locale:      form.Locale,
+		DocumentIDs: ids,
+	})
+	if err != nil {
+		return failure(err)
+	}
+	return web.JSON(res).WithHeader("Cache-Control", "no-store")
+}
+
+type fillLocaleQuery struct {
+	SourceLocale string `json:"sourceLocale"`
+	TargetLocale string `json:"targetLocale"`
+}
+
+func (q *fillLocaleQuery) Rules() validation.Rules {
+	return validation.For(q,
+		rule.Field(&q.SourceLocale, rule.Required, rule.Max(64)),
+		rule.Field(&q.TargetLocale, rule.Required, rule.Max(64)),
+	)
+}
+
+func FillFromLocale(r *web.Request) *web.Response {
+	query, err := r.Query[fillLocaleQuery]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	preview, err := entries.FillFromLocale(r, scope, r.PathValue("type"), r.PathValue("document"), query.SourceLocale, query.TargetLocale)
+	if err != nil {
+		return failure(err)
+	}
+	return web.JSON(preview).WithHeader("Cache-Control", "no-store")
 }
 
 func Autosave(r *web.Request) *web.Response {
