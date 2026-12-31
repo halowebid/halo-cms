@@ -143,6 +143,7 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Post("/dashboard/taxonomies/{vocabulary}/terms/{term}/move-preview", taxonomies.PreviewMove).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
 	route.Post("/dashboard/taxonomies/{vocabulary}/terms/{term}/move", taxonomies.MoveTerm).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
 	route.Post("/dashboard/taxonomies/{vocabulary}/terms/{term}/merge-preview", taxonomies.PreviewMerge).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
+	route.Post("/dashboard/taxonomies/{vocabulary}/terms/{term}/merge", taxonomies.MergeTerm).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))
 	route.Get("/dashboard/menus", site.MenusIndex).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/menus", site.SaveMenu).Middleware(web.MiddlewareFunc(accounts.RequireManageContent))
 	route.Post("/dashboard/menus/{menu}/publish", site.PublishMenu).Middleware(web.MiddlewareFunc(accounts.RequireContentAdmin))

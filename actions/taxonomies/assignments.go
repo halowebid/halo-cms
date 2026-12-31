@@ -151,12 +151,17 @@ func PublicArchive(ctx context.Context, vocabularyKey, termID, locale string, pa
 	if page < 1 || page > 100000 {
 		return Archive{}, fmt.Errorf("%w: invalid page", models.ErrInvalid)
 	}
+	allTerms, err := db.Table("taxonomy_terms").WhereEq("vocabulary_id", vocabulary.ID).OrderBy("id").Get[Term](ctx)
+	if err != nil {
+		return Archive{}, err
+	}
+	descendantIDs := descendants(allTerms, termID)
 	rows, err := db.Table("term_assignments").
 		Join("content_revisions", "content_revisions.id", "=", "term_assignments.revision_id").
 		Join("document_variants", "document_variants.id", "=", "content_revisions.variant_id").
 		Join("documents", "documents.id", "=", "document_variants.document_id").
 		Join("post_types", "post_types.id", "=", "documents.type_id").
-		WhereEq("term_assignments.term_id", termID).WhereEq("documents.status", "draft").
+		WhereIn("term_assignments.term_id", descendantIDs).WhereEq("documents.status", "draft").
 		WhereColumn("document_variants.published_id", "=", "content_revisions.id").
 		Select("documents.id as document_id", "documents.type_id", "document_variants.locale").
 		OrderBy("documents.id").OrderBy("document_variants.locale").Get[archiveRow](ctx)

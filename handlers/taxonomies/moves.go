@@ -89,3 +89,20 @@ func PreviewMerge(r *web.Request) *web.Response {
 	}
 	return web.JSON(impact)
 }
+func MergeTerm(r *web.Request) *web.Response {
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	form, err := r.Validate[mergePreviewForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !rules.ContentFields(r, "targetId") {
+		return web.Invalid("form", "Submit only the listed fields, once each.")
+	}
+	if _, err := taxonomies.MergeTerm(r, scope, r.PathValue("vocabulary"), r.PathValue("term"), form.TargetID); err != nil {
+		return failure(err)
+	}
+	return web.Redirect("/dashboard/taxonomies").WithStatus(http.StatusSeeOther)
+}

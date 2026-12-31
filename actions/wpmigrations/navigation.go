@@ -39,18 +39,30 @@ func ImportNavigation(ctx context.Context, siteID string, input NavigationImport
 			}
 		}
 	}
+	var problems []string
+	loc := strings.ToLower(strings.TrimSpace(input.Location))
+	if loc != "" && loc != "header" && loc != "footer" && loc != "custom" {
+		problems = append(problems, fmt.Sprintf("unknown theme location %q (allowed: header, footer, custom)", input.Location))
+	}
 	var items []models.MenuItem
 	if strings.TrimSpace(input.Classic) != "" {
 		var links []site.WordPressClassicMenuItem
 		if json.Unmarshal([]byte(input.Classic), &links) != nil || len(links) == 0 {
-			return fmt.Errorf("%w: submit a classic menu array", models.ErrInvalid)
+			problems = append(problems, "submit a classic menu array")
+		} else {
+			items, err = site.ConvertWordPressClassicNavigation(links, targets)
+			if err != nil {
+				problems = append(problems, err.Error())
+			}
 		}
-		items, err = site.ConvertWordPressClassicNavigation(links, targets)
 	} else {
 		items, err = site.ConvertWordPressBlockNavigation(input.Blocks, targets)
+		if err != nil {
+			problems = append(problems, err.Error())
+		}
 	}
-	if err != nil {
-		return err
+	if len(problems) > 0 {
+		return fmt.Errorf("%w: %s", models.ErrInvalid, strings.Join(problems, "; "))
 	}
 	_, err = site.SaveMenu(ctx, site.SaveMenuInput{Key: input.Key, Name: input.Name, Location: input.Location, Items: items, CreateOnly: true})
 	return err

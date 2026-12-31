@@ -22,9 +22,19 @@ type WordPressClassicMenuItem struct {
 }
 
 func ConvertWordPressClassicNavigation(items []WordPressClassicMenuItem, publishedURLs map[string]string) ([]models.MenuItem, error) {
+	knownIDs := make(map[string]bool, len(items))
+	for _, item := range items {
+		if id := strings.TrimSpace(item.ID); id != "" {
+			knownIDs[id] = true
+		}
+	}
 	result := make([]models.MenuItem, 0, len(items))
 	for _, item := range items {
-		if item.ParentID != "" && item.ParentID != "0" {
+		parentID := strings.TrimSpace(item.ParentID)
+		if parentID != "" && parentID != "0" {
+			if !knownIDs[parentID] {
+				return nil, navigationImportError(fmt.Sprintf("Menu item %q references missing parent %q.", strings.TrimSpace(item.Title), parentID))
+			}
 			return nil, navigationImportError("Nested menu items are not supported.")
 		}
 		if item.Target != "" && item.Target != "_self" && item.Target != "_blank" {

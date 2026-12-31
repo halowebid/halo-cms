@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/models"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -160,6 +161,186 @@ func PreviewTermMerge(ctx context.Context, scope models.AccessScope, vocabularyI
 	}
 	sort.Strings(duplicates)
 	return MergeImpact{Source: sourceImpact, Target: targetImpact, DescendantIDs: ids[1:], DuplicateRevisionIDs: duplicates}, nil
+}
+
+type mergeAssignmentRow struct {
+	TermID     string `db:"term_id"`
+	RevisionID string `db:"revision_id"`
+	IsPrimary  bool   `db:"is_primary"`
+}
+
+type mergeAffectedDocRow struct {
+	DocumentID string `db:"document_id"`
+	Creator    string `db:"creator"`
+	TypeID     string `db:"type_id"`
+}
+
+// MergeTerm merges sourceID into targetID, keeping one edge per document revision,
+// preserving a valid primary term when either merged edge was primary, re-parenting
+// descendants, and stopping with ErrForbidden if any affected record is unauthorized (B23).
+func MergeTerm(ctx context.Context, scope models.AccessScope, vocabularyID, sourceID, targetID string) (MergeImpact, error) {
+	if !scope.FullAdmin && !scope.CanPublishContent {
+		return MergeImpact{}, models.ErrForbidden
+	}
+	if sourceID == targetID {
+		return MergeImpact{}, fmt.Errorf("%w: choose a different survivor", models.ErrInvalid)
+	}
+	var impact MergeImpact
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		v, terms, err := moveTree(ctx, vocabularyID, true)
+		if err != nil {
+			return err
+		}
+		byID := make(map[string]Term, len(terms))
+		for _, term := range terms {
+			byID[term.ID] = term
+		}
+		source, ok := byID[sourceID]
+		if !ok {
+			return models.ErrNotFound
+		}
+		target, ok := byID[targetID]
+		if !ok {
+			return fmt.Errorf("%w: survivor is not in this vocabulary", models.ErrInvalid)
+		}
+		ids := descendants(terms, sourceID)
+		for _, id := range ids {
+			if id == targetID {
+				return fmt.Errorf("%w: survivor is a descendant", models.ErrInvalid)
+			}
+		}
+		// Check authorization on every document affected by merging sourceID (B23).
+		affectedDocs, err := db.Table("term_assignments").
+			Join("content_revisions", "content_revisions.id", "=", "term_assignments.revision_id").
+			Join("document_variants", "document_variants.id", "=", "content_revisions.variant_id").
+			Join("documents", "documents.id", "=", "document_variants.document_id").
+			WhereEq("term_assignments.term_id", sourceID).
+			Select("documents.id as document_id", "documents.creator", "documents.type_id").
+			Get[mergeAffectedDocRow](ctx)
+		if err != nil {
+			return err
+		}
+		typeKeys := map[string]string{}
+		for _, doc := range affectedDocs {
+			typeKey, cached := typeKeys[doc.TypeID]
+			if !cached {
+				pt, ptErr := posttypes.Get(ctx, doc.TypeID, true)
+				if ptErr != nil {
+					return ptErr
+				}
+				typeKey = pt.Key
+				typeKeys[doc.TypeID] = typeKey
+			}
+			if !scope.CanAccessType(typeKey) || (scope.OwnContentOnly && doc.Creator != scope.Actor) {
+				return models.ErrForbidden
+			}
+		}
+		// Check child depth & sibling slug collisions before mutating.
+		depthDelta := target.Depth - source.Depth
+		for _, descID := range ids[1:] {
+			if byID[descID].Depth+depthDelta > v.MaxDepth {
+				return fmt.Errorf("%w: maximum depth exceeded", models.ErrInvalid)
+			}
+		}
+		for _, term := range terms {
+			if term.ParentID != sourceID {
+				continue
+			}
+			for _, sibling := range terms {
+				if sibling.ID != term.ID && sibling.ParentID == targetID && sibling.Slug == term.Slug {
+					return fmt.Errorf("%w: term slug already exists under survivor", models.ErrConflict)
+				}
+			}
+		}
+
+		sourcePath, err := breadcrumb(byID, sourceID)
+		if err != nil {
+			return err
+		}
+		targetPath, err := breadcrumb(byID, targetID)
+		if err != nil {
+			return err
+		}
+		sourceImpact, err := termImpact(ctx, v, source, sourcePath, sourcePath)
+		if err != nil {
+			return err
+		}
+		targetImpact, err := termImpact(ctx, v, target, targetPath, targetPath)
+		if err != nil {
+			return err
+		}
+
+		assignments, err := db.Table("term_assignments").
+			Select("term_id", "revision_id", "is_primary").
+			WhereIn("term_id", []string{sourceID, targetID}).
+			Get[mergeAssignmentRow](ctx)
+		if err != nil {
+			return err
+		}
+		targetRevs := map[string]mergeAssignmentRow{}
+		var sourceRows []mergeAssignmentRow
+		for _, row := range assignments {
+			if row.TermID == targetID {
+				targetRevs[row.RevisionID] = row
+			} else if row.TermID == sourceID {
+				sourceRows = append(sourceRows, row)
+			}
+		}
+		duplicates := []string{}
+		for _, row := range sourceRows {
+			if targetRow, hasTarget := targetRevs[row.RevisionID]; hasTarget {
+				duplicates = append(duplicates, row.RevisionID)
+				if _, err := db.Table("term_assignments").
+					WhereEq("revision_id", row.RevisionID).
+					WhereEq("term_id", sourceID).
+					Delete(ctx); err != nil {
+					return err
+				}
+				if row.IsPrimary && !targetRow.IsPrimary {
+					if _, err := db.Table("term_assignments").
+						WhereEq("revision_id", row.RevisionID).
+						WhereEq("term_id", targetID).
+						Update(ctx, db.Values{"is_primary": true}); err != nil {
+						return err
+					}
+				}
+			} else {
+				if _, err := db.Table("term_assignments").
+					WhereEq("revision_id", row.RevisionID).
+					WhereEq("term_id", sourceID).
+					Update(ctx, db.Values{"term_id": targetID}); err != nil {
+					return err
+				}
+			}
+		}
+		sort.Strings(duplicates)
+
+		now := date.Now(ctx).UTC()
+		for _, descID := range ids[1:] {
+			term := byID[descID]
+			vals := db.Values{"depth": term.Depth + depthDelta, "updated_at": now}
+			if term.ParentID == sourceID {
+				vals["parent_id"] = targetID
+			}
+			if _, err := db.Table("taxonomy_terms").WhereEq("id", descID).WhereEq("vocabulary_id", vocabularyID).Update(ctx, vals); err != nil {
+				return err
+			}
+		}
+		if _, err := db.Table("taxonomy_terms").WhereEq("id", sourceID).WhereEq("vocabulary_id", vocabularyID).Delete(ctx); err != nil {
+			return err
+		}
+		impact = MergeImpact{
+			Source:               sourceImpact,
+			Target:               targetImpact,
+			DescendantIDs:        ids[1:],
+			DuplicateRevisionIDs: duplicates,
+		}
+		return nil
+	})
+	if db.IsUniqueViolation(err) {
+		return MergeImpact{}, fmt.Errorf("%w: term slug already exists under survivor", models.ErrConflict)
+	}
+	return impact, err
 }
 
 func moveTree(ctx context.Context, vocabularyID string, lock bool) (Vocabulary, []Term, error) {
