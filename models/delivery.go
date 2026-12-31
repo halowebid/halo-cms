@@ -19,10 +19,11 @@ type DeliveryPolicy struct {
 }
 
 type DeliverySettings struct {
-	GraphQLEnabled bool   `json:"graphqlEnabled"`
-	OpenAPIPublic  bool   `json:"openapiPublic"`
-	MaxPageSize    int    `json:"maxPageSize"`
-	MaxDepth       int    `json:"maxDepth"`
-	MaxQueryCost   int    `json:"maxQueryCost"`
-	UpdatedAt      string `json:"updatedAt,omitempty"`
+	GraphQLEnabled   bool   `json:"graphqlEnabled"`
+	OpenAPIPublic    bool   `json:"openapiPublic"`
+	RecordAPIHistory bool   `json:"recordApiHistory"`
+	MaxPageSize      int    `json:"maxPageSize"`
+	MaxDepth         int    `json:"maxDepth"`
+	MaxQueryCost     int    `json:"maxQueryCost"`
+	UpdatedAt        string `json:"updatedAt,omitempty"`
 }

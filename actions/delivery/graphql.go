@@ -146,8 +146,12 @@ func introspectSchema(ctx context.Context, caller Caller, activeByKey map[string
 			continue
 		}
 		fields := visibleFields(pt, policy, caller)
-		fieldNames := make([]map[string]string, 0, len(fields)+1)
-		fieldNames = append(fieldNames, map[string]string{"name": "documentId", "kind": "ID"})
+		fieldNames := make([]map[string]string, 0, len(fields)+3)
+		fieldNames = append(fieldNames,
+			map[string]string{"name": "documentId", "kind": "ID"},
+			map[string]string{"name": "publishedAt", "kind": "datetime"},
+			map[string]string{"name": "firstPublishedAt", "kind": "datetime"},
+		)
 		for _, f := range fields {
 			fieldNames = append(fieldNames, map[string]string{"name": f.Key, "kind": f.Kind})
 		}

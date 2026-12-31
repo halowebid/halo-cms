@@ -101,11 +101,12 @@ func (f *deliveryPolicyForm) Rules() validation.Rules {
 }
 
 type deliverySettingsForm struct {
-	GraphQLEnabled bool `json:"graphqlEnabled"`
-	OpenAPIPublic  bool `json:"openapiPublic"`
-	MaxPageSize    int  `json:"maxPageSize"`
-	MaxDepth       int  `json:"maxDepth"`
-	MaxQueryCost   int  `json:"maxQueryCost"`
+	GraphQLEnabled   bool  `json:"graphqlEnabled"`
+	OpenAPIPublic    bool  `json:"openapiPublic"`
+	RecordAPIHistory *bool `json:"recordApiHistory"`
+	MaxPageSize      int   `json:"maxPageSize"`
+	MaxDepth         int   `json:"maxDepth"`
+	MaxQueryCost     int   `json:"maxQueryCost"`
 }
 
 func (f *deliverySettingsForm) Rules() validation.Rules {
@@ -367,11 +368,12 @@ func SaveDeliverySettings(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if _, err := delivery.SaveSettings(r, delivery.SettingsInput{
-		GraphQLEnabled: form.GraphQLEnabled,
-		OpenAPIPublic:  form.OpenAPIPublic,
-		MaxPageSize:    form.MaxPageSize,
-		MaxDepth:       form.MaxDepth,
-		MaxQueryCost:   form.MaxQueryCost,
+		GraphQLEnabled:   form.GraphQLEnabled,
+		OpenAPIPublic:    form.OpenAPIPublic,
+		RecordAPIHistory: form.RecordAPIHistory,
+		MaxPageSize:      form.MaxPageSize,
+		MaxDepth:         form.MaxDepth,
+		MaxQueryCost:     form.MaxQueryCost,
 	}); err != nil {
 		return failure(err)
 	}

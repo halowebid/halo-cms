@@ -25,6 +25,9 @@ type Input struct {
 	Locale         string
 	ChangesJSON    string
 	ClearJSON      string
+	// SkipHistory prunes the immediately superseded draft/published snapshot
+	// when API revision history recording is disabled (D14).
+	SkipHistory bool
 }
 
 type document struct {
@@ -683,6 +686,11 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			if count != 1 {
 				return conflict("The draft has changed.")
 			}
+			if input.SkipHistory && v.DraftID != "" && v.DraftID != revisionID {
+				if err := pruneSupersededRevisionInTx(ctx, v.ID, row.ID, v.DraftID); err != nil {
+					return err
+				}
+			}
 			docUpdate := db.Values{"updated_at": now}
 			if isDefault {
 				docUpdate["title"] = titleFor(pt.Fields, values)
@@ -708,6 +716,38 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 		}
 	}
 	return result, err
+}
+
+// pruneSupersededRevisionInTx deletes an immediately superseded revision snapshot
+// when API history recording is disabled, only if no variant pointer references it.
+func pruneSupersededRevisionInTx(ctx context.Context, variantID, docID, oldRevID string) error {
+	if oldRevID == "" {
+		return nil
+	}
+	variants, err := db.Table("document_variants").
+		Select("draft_id", "published_id", "shared_published_id").
+		WhereEq("document_id", docID).
+		Get[struct {
+		DraftID           string `db:"draft_id"`
+		PublishedID       string `db:"published_id"`
+		SharedPublishedID string `db:"shared_published_id"`
+	}](ctx)
+	if err != nil {
+		return err
+	}
+	for _, v := range variants {
+		if v.DraftID == oldRevID || v.PublishedID == oldRevID || v.SharedPublishedID == oldRevID {
+			return nil
+		}
+	}
+	if _, err := db.Table("revision_references").WhereEq("revision_id", oldRevID).Delete(ctx); err != nil {
+		return err
+	}
+	if _, err := db.Table("revision_media_references").WhereEq("revision_id", oldRevID).Delete(ctx); err != nil {
+		return err
+	}
+	_, err = db.Table("content_revisions").WhereEq("id", oldRevID).WhereEq("variant_id", variantID).Delete(ctx)
+	return err
 }
 
 func syncUniqueClaims(ctx context.Context, typeID, documentID, locale string, fields []models.Field, values map[string]json.RawMessage) error {

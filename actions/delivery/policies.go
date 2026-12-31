@@ -28,13 +28,14 @@ type policyRow struct {
 }
 
 type settingsRow struct {
-	ID             string    `db:"id"`
-	GraphQLEnabled bool      `db:"graphql_enabled"`
-	OpenAPIPublic  bool      `db:"openapi_public"`
-	MaxPageSize    int       `db:"max_page_size"`
-	MaxDepth       int       `db:"max_depth"`
-	MaxQueryCost   int       `db:"max_query_cost"`
-	UpdatedAt      time.Time `db:"updated_at"`
+	ID               string    `db:"id"`
+	GraphQLEnabled   bool      `db:"graphql_enabled"`
+	OpenAPIPublic    bool      `db:"openapi_public"`
+	RecordAPIHistory bool      `db:"record_api_history"`
+	MaxPageSize      int       `db:"max_page_size"`
+	MaxDepth         int       `db:"max_depth"`
+	MaxQueryCost     int       `db:"max_query_cost"`
+	UpdatedAt        time.Time `db:"updated_at"`
 }
 
 type PolicyInput struct {
@@ -48,39 +49,42 @@ type PolicyInput struct {
 }
 
 type SettingsInput struct {
-	GraphQLEnabled bool `json:"graphqlEnabled"`
-	OpenAPIPublic  bool `json:"openapiPublic"`
-	MaxPageSize    int  `json:"maxPageSize"`
-	MaxDepth       int  `json:"maxDepth"`
-	MaxQueryCost   int  `json:"maxQueryCost"`
+	GraphQLEnabled   bool  `json:"graphqlEnabled"`
+	OpenAPIPublic    bool  `json:"openapiPublic"`
+	RecordAPIHistory *bool `json:"recordApiHistory,omitempty"`
+	MaxPageSize      int   `json:"maxPageSize"`
+	MaxDepth         int   `json:"maxDepth"`
+	MaxQueryCost     int   `json:"maxQueryCost"`
 }
 
 const deliverySettingsID = "default"
 
 func GetSettings(ctx context.Context) (models.DeliverySettings, error) {
 	row, err := db.Table("cms_delivery_settings").
-		Select("id", "graphql_enabled", "openapi_public", "max_page_size", "max_depth", "max_query_cost", "updated_at").
+		Select("id", "graphql_enabled", "openapi_public", "record_api_history", "max_page_size", "max_depth", "max_query_cost", "updated_at").
 		WhereEq("id", deliverySettingsID).
 		First[settingsRow](ctx)
 	if db.IsNotFound(err) {
 		return models.DeliverySettings{
-			GraphQLEnabled: false,
-			OpenAPIPublic:  false,
-			MaxPageSize:    100,
-			MaxDepth:       4,
-			MaxQueryCost:   100,
+			GraphQLEnabled:   false,
+			OpenAPIPublic:    false,
+			RecordAPIHistory: true,
+			MaxPageSize:      100,
+			MaxDepth:         4,
+			MaxQueryCost:     100,
 		}, nil
 	}
 	if err != nil {
 		return models.DeliverySettings{}, err
 	}
 	return models.DeliverySettings{
-		GraphQLEnabled: row.GraphQLEnabled,
-		OpenAPIPublic:  row.OpenAPIPublic,
-		MaxPageSize:    clampInt(row.MaxPageSize, 1, 250, 100),
-		MaxDepth:       clampInt(row.MaxDepth, 1, 8, 4),
-		MaxQueryCost:   clampInt(row.MaxQueryCost, 10, 500, 100),
-		UpdatedAt:      row.UpdatedAt.UTC().Format(time.RFC3339),
+		GraphQLEnabled:   row.GraphQLEnabled,
+		OpenAPIPublic:    row.OpenAPIPublic,
+		RecordAPIHistory: row.RecordAPIHistory,
+		MaxPageSize:      clampInt(row.MaxPageSize, 1, 250, 100),
+		MaxDepth:         clampInt(row.MaxDepth, 1, 8, 4),
+		MaxQueryCost:     clampInt(row.MaxQueryCost, 10, 500, 100),
+		UpdatedAt:        row.UpdatedAt.UTC().Format(time.RFC3339),
 	}, nil
 }
 
@@ -104,31 +108,41 @@ func SaveSettings(ctx context.Context, input SettingsInput) (models.DeliverySett
 		}
 	}
 	now := date.Now(ctx).UTC()
+	current, err := GetSettings(ctx)
+	if err != nil {
+		return models.DeliverySettings{}, err
+	}
+	recordAPIHistory := current.RecordAPIHistory
+	if input.RecordAPIHistory != nil {
+		recordAPIHistory = *input.RecordAPIHistory
+	}
 	exists, err := db.Table("cms_delivery_settings").WhereEq("id", deliverySettingsID).Exists(ctx)
 	if err != nil {
 		return models.DeliverySettings{}, err
 	}
 	if exists {
 		if _, err := db.Table("cms_delivery_settings").WhereEq("id", deliverySettingsID).Update(ctx, db.Values{
-			"graphql_enabled": input.GraphQLEnabled,
-			"openapi_public":  input.OpenAPIPublic,
-			"max_page_size":   input.MaxPageSize,
-			"max_depth":       input.MaxDepth,
-			"max_query_cost":  input.MaxQueryCost,
-			"updated_at":      now,
+			"graphql_enabled":    input.GraphQLEnabled,
+			"openapi_public":     input.OpenAPIPublic,
+			"record_api_history": recordAPIHistory,
+			"max_page_size":      input.MaxPageSize,
+			"max_depth":          input.MaxDepth,
+			"max_query_cost":     input.MaxQueryCost,
+			"updated_at":         now,
 		}); err != nil {
 			return models.DeliverySettings{}, err
 		}
 	} else {
 		if err := db.Table("cms_delivery_settings").Insert(ctx, db.Values{
-			"id":              deliverySettingsID,
-			"graphql_enabled": input.GraphQLEnabled,
-			"openapi_public":  input.OpenAPIPublic,
-			"max_page_size":   input.MaxPageSize,
-			"max_depth":       input.MaxDepth,
-			"max_query_cost":  input.MaxQueryCost,
-			"created_at":      now,
-			"updated_at":      now,
+			"id":                 deliverySettingsID,
+			"graphql_enabled":    input.GraphQLEnabled,
+			"openapi_public":     input.OpenAPIPublic,
+			"record_api_history": recordAPIHistory,
+			"max_page_size":      input.MaxPageSize,
+			"max_depth":          input.MaxDepth,
+			"max_query_cost":     input.MaxQueryCost,
+			"created_at":         now,
+			"updated_at":         now,
 		}); err != nil {
 			return models.DeliverySettings{}, err
 		}

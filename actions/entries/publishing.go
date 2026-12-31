@@ -244,6 +244,11 @@ func PublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID st
 	if count != 1 {
 		return conflict("The draft has changed.")
 	}
+	if input.SkipHistory && v.PublishedID != "" && v.PublishedID != v.DraftID {
+		if err := pruneSupersededRevisionInTx(ctx, v.ID, docID, v.PublishedID); err != nil {
+			return err
+		}
+	}
 	_, err = db.Table("documents").WhereEq("id", docID).Update(ctx, db.Values{"updated_at": now})
 	return err
 }

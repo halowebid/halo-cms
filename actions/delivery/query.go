@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/halowebid/halo-cms/actions/entries"
 	"github.com/halowebid/halo-cms/actions/integrations"
@@ -91,12 +92,21 @@ type docRow struct {
 }
 
 type varRow struct {
-	ID                string `db:"id"`
-	DocumentID        string `db:"document_id"`
-	Locale            string `db:"locale"`
-	DraftID           string `db:"draft_id"`
-	PublishedID       string `db:"published_id"`
-	SharedPublishedID string `db:"shared_published_id"`
+	ID                string     `db:"id"`
+	DocumentID        string     `db:"document_id"`
+	Locale            string     `db:"locale"`
+	DraftID           string     `db:"draft_id"`
+	PublishedID       string     `db:"published_id"`
+	SharedPublishedID string     `db:"shared_published_id"`
+	PublishedAt       *time.Time `db:"published_at"`
+	FirstPublishedAt  *time.Time `db:"first_published_at"`
+}
+
+func formatDeliveryTime(ts *time.Time) string {
+	if ts == nil {
+		return ""
+	}
+	return ts.UTC().Format(time.RFC3339Nano)
 }
 
 type revRow struct {
@@ -197,7 +207,7 @@ func resolveLocaleForType(pt models.PostType, requested string) (string, bool, e
 
 func loadVariantValues(ctx context.Context, pt models.PostType, docID, locale string, isDefault, wantDraft bool) (map[string]any, varRow, bool, error) {
 	v, err := db.Table("document_variants").
-		Select("id", "document_id", "locale", "draft_id", "published_id", "shared_published_id").
+		Select("id", "document_id", "locale", "draft_id", "published_id", "shared_published_id", "published_at", "first_published_at").
 		WhereEq("document_id", docID).
 		WhereEq("locale", locale).
 		First[varRow](ctx)
@@ -284,10 +294,12 @@ func matchesPublicationFilter(v varRow, filter string) bool {
 }
 
 type loadedRecord struct {
-	docID  string
-	locale string
-	values map[string]any
-	byKey  map[string]any
+	docID            string
+	locale           string
+	publishedAt      string
+	firstPublishedAt string
+	values           map[string]any
+	byKey            map[string]any
 }
 
 func List(ctx context.Context, caller Caller, typeKey string, opts QueryOptions) (ListResult, error) {
@@ -355,7 +367,19 @@ func List(ctx context.Context, caller Caller, typeKey string, opts QueryOptions)
 		if !matchesPublicationFilter(v, opts.PublicationFilter) {
 			continue
 		}
+		pubAt := formatDeliveryTime(v.PublishedAt)
+		firstPubAt := formatDeliveryTime(v.FirstPublishedAt)
 		byKey := map[string]any{"documentId": d.ID}
+		if pubAt != "" {
+			byKey["publishedAt"] = pubAt
+		} else {
+			byKey["publishedAt"] = nil
+		}
+		if firstPubAt != "" {
+			byKey["firstPublishedAt"] = firstPubAt
+		} else {
+			byKey["firstPublishedAt"] = nil
+		}
 		for _, f := range allowed {
 			if val, exists := vals[f.ID]; exists {
 				byKey[f.Key] = val
@@ -373,10 +397,12 @@ func List(ctx context.Context, caller Caller, typeKey string, opts QueryOptions)
 			}
 		}
 		records = append(records, loadedRecord{
-			docID:  d.ID,
-			locale: locale,
-			values: vals,
-			byKey:  byKey,
+			docID:            d.ID,
+			locale:           locale,
+			publishedAt:      pubAt,
+			firstPublishedAt: firstPubAt,
+			values:           vals,
+			byKey:            byKey,
 		})
 	}
 
@@ -511,7 +537,19 @@ func GetOne(ctx context.Context, caller Caller, typeKey, documentID string, opts
 	if !ok || !matchesPublicationFilter(v, opts.PublicationFilter) {
 		return SingleResult{}, models.ErrNotFound
 	}
+	pubAt := formatDeliveryTime(v.PublishedAt)
+	firstPubAt := formatDeliveryTime(v.FirstPublishedAt)
 	byKey := map[string]any{"documentId": d.ID}
+	if pubAt != "" {
+		byKey["publishedAt"] = pubAt
+	} else {
+		byKey["publishedAt"] = nil
+	}
+	if firstPubAt != "" {
+		byKey["firstPublishedAt"] = firstPubAt
+	} else {
+		byKey["firstPublishedAt"] = nil
+	}
 	for _, f := range allowed {
 		if val, exists := vals[f.ID]; exists {
 			byKey[f.Key] = val
@@ -519,7 +557,14 @@ func GetOne(ctx context.Context, caller Caller, typeKey, documentID string, opts
 			byKey[f.Key] = nil
 		}
 	}
-	rec := loadedRecord{docID: d.ID, locale: locale, values: vals, byKey: byKey}
+	rec := loadedRecord{
+		docID:            d.ID,
+		locale:           locale,
+		publishedAt:      pubAt,
+		firstPublishedAt: firstPubAt,
+		values:           vals,
+		byKey:            byKey,
+	}
 	projected, err := projectRecord(ctx, caller, pt, allowed, rec, opts.Fields, opts.Populate, wantDraft, locale, 1, settings.MaxDepth)
 	if err != nil {
 		return SingleResult{}, err
@@ -529,7 +574,7 @@ func GetOne(ctx context.Context, caller Caller, typeKey, documentID string, opts
 
 func validateQueryBounds(ctx context.Context, caller Caller, pt models.PostType, allowedByKey map[string]models.Field, opts QueryOptions, settings models.DeliverySettings) error {
 	for _, s := range opts.Sort {
-		if s.Field == "documentId" {
+		if s.Field == "documentId" || s.Field == "publishedAt" || s.Field == "firstPublishedAt" {
 			continue
 		}
 		if _, ok := allowedByKey[s.Field]; !ok {
@@ -593,6 +638,12 @@ func projectRecord(
 		if f != "" {
 			selectSet[f] = true
 		}
+	}
+	if rec.publishedAt != "" && (len(selectSet) == 0 || selectSet["publishedAt"]) {
+		out["publishedAt"] = rec.publishedAt
+	}
+	if rec.firstPublishedAt != "" && (len(selectSet) == 0 || selectSet["firstPublishedAt"]) {
+		out["firstPublishedAt"] = rec.firstPublishedAt
 	}
 	expandAll := false
 	if spec, ok := populate["*"]; ok && spec.All {
@@ -680,10 +731,12 @@ func expandRelation(
 		if err != nil {
 			return nil, false, err
 		}
-		vals, _, ok, err := loadVariantValues(ctx, targetPT, d.ID, targetLocale, targetIsDefault, wantDraft)
+		vals, tv, ok, err := loadVariantValues(ctx, targetPT, d.ID, targetLocale, targetIsDefault, wantDraft)
 		if err != nil || !ok {
 			return nil, false, err
 		}
+		tPubAt := formatDeliveryTime(tv.PublishedAt)
+		tFirstPubAt := formatDeliveryTime(tv.FirstPublishedAt)
 		byKey := map[string]any{"documentId": d.ID}
 		for _, tf := range targetAllowed {
 			if val, exists := vals[tf.ID]; exists {
@@ -693,7 +746,7 @@ func expandRelation(
 			}
 		}
 		projected, err := projectRecord(ctx, caller, targetPT, targetAllowed, loadedRecord{
-			docID: d.ID, locale: targetLocale, values: vals, byKey: byKey,
+			docID: d.ID, locale: targetLocale, publishedAt: tPubAt, firstPublishedAt: tFirstPubAt, values: vals, byKey: byKey,
 		}, spec.Fields, spec.Nested, wantDraft, targetLocale, depth, maxDepth)
 		return projected, true, err
 	}
@@ -772,7 +825,7 @@ func validateFilterTree(ctx context.Context, caller Caller, pt models.PostType, 
 			if strings.HasPrefix(key, "$") {
 				return &models.ValidationError{Message: "Unsupported filter operator: " + key, Fields: map[string][]string{"filters": {"Unsupported operator."}}}
 			}
-			if key == "documentId" {
+			if key == "documentId" || key == "publishedAt" || key == "firstPublishedAt" {
 				if err := validateOpsMap(val); err != nil {
 					return err
 				}
@@ -1165,12 +1218,19 @@ func Create(ctx context.Context, caller Caller, typeKey string, input WriteInput
 	changesJSON, _ := json.Marshal(changes)
 	clearJSON, _ := json.Marshal(clears)
 
+	settings, err := GetSettings(ctx)
+	if err != nil {
+		return SingleResult{}, err
+	}
+	skipHistory := !settings.RecordAPIHistory
+
 	docID, err := entries.Write(ctx, scope, pt.ID, "", "create", entries.Input{
 		SchemaRevision: pt.ActiveID,
 		OperationID:    "api-" + opID,
 		Locale:         locale,
 		ChangesJSON:    string(changesJSON),
 		ClearJSON:      string(clearJSON),
+		SkipHistory:    skipHistory,
 	})
 	if err != nil {
 		return SingleResult{}, err
@@ -1186,6 +1246,7 @@ func Create(ctx context.Context, caller Caller, typeKey string, input WriteInput
 				SchemaRevision: pt.ActiveID,
 				ExpectedDraft:  entry.DraftID,
 				Locale:         locale,
+				SkipHistory:    skipHistory,
 			},
 		}); err != nil {
 			return SingleResult{}, err
@@ -1248,6 +1309,12 @@ func Update(ctx context.Context, caller Caller, typeKey, documentID string, inpu
 		expectedDraft = existing.DraftID
 	}
 
+	settings, err := GetSettings(ctx)
+	if err != nil {
+		return SingleResult{}, err
+	}
+	skipHistory := !settings.RecordAPIHistory
+
 	docID, err := entries.Write(ctx, scope, pt.ID, documentID, operation, entries.Input{
 		SchemaRevision: pt.ActiveID,
 		ExpectedDraft:  expectedDraft,
@@ -1255,6 +1322,7 @@ func Update(ctx context.Context, caller Caller, typeKey, documentID string, inpu
 		Locale:         locale,
 		ChangesJSON:    string(changesJSON),
 		ClearJSON:      string(clearJSON),
+		SkipHistory:    skipHistory,
 	})
 	if err != nil {
 		return SingleResult{}, err
@@ -1270,6 +1338,7 @@ func Update(ctx context.Context, caller Caller, typeKey, documentID string, inpu
 				SchemaRevision: pt.ActiveID,
 				ExpectedDraft:  entry.DraftID,
 				Locale:         locale,
+				SkipHistory:    skipHistory,
 			},
 		}); err != nil {
 			return SingleResult{}, err
@@ -1323,13 +1392,15 @@ func Delete(ctx context.Context, caller Caller, typeKey, documentID string) erro
 
 func readAfterWrite(ctx context.Context, caller Caller, pt models.PostType, policy models.DeliveryPolicy, docID, locale, status string) (SingleResult, error) {
 	isDefault := len(pt.Locales) == 0 || locale == pt.DefaultLocale
-	vals, _, ok, err := loadVariantValues(ctx, pt, docID, locale, isDefault, status == "draft")
+	vals, v, ok, err := loadVariantValues(ctx, pt, docID, locale, isDefault, status == "draft")
 	if err != nil {
 		return SingleResult{}, err
 	}
 	if !ok {
 		return SingleResult{}, models.ErrNotFound
 	}
+	pubAt := formatDeliveryTime(v.PublishedAt)
+	firstPubAt := formatDeliveryTime(v.FirstPublishedAt)
 	allowed := visibleFields(pt, policy, caller)
 	byKey := map[string]any{"documentId": docID}
 	for _, f := range allowed {
@@ -1340,7 +1411,7 @@ func readAfterWrite(ctx context.Context, caller Caller, pt models.PostType, poli
 		}
 	}
 	projected, err := projectRecord(ctx, caller, pt, allowed, loadedRecord{
-		docID: docID, locale: locale, values: vals, byKey: byKey,
+		docID: docID, locale: locale, publishedAt: pubAt, firstPublishedAt: firstPubAt, values: vals, byKey: byKey,
 	}, nil, nil, status == "draft", locale, 1, 1)
 	if err != nil {
 		return SingleResult{}, err
