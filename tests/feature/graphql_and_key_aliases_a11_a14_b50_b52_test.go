@@ -185,7 +185,19 @@ func TestGraphQLA11A12A13A14AndRESTParityB50B51B52(t *testing.T) {
 	deepResp := client.PostJSON("/api/graphql", map[string]any{
 		"query": `query { listings { a { b { c { d { e } } } } } }`,
 	}).AssertOK()
-	deepResp.AssertSee("QUERY_DEPTH_LIMIT")
+	deepResp.AssertSee("QUERY_DEPTH_LIMIT").AssertDontSee(`"total"`).AssertDontSee(villa1ID).AssertDontSee(villa2ID)
+
+	for _, query := range []string{"filters[owner_code][$eq]=SEC-v1", "sort[0]=owner_code:asc", "filters[$not][$not][$not][$not][$not][title][$eq]=Villa"} {
+		client.Get("/api/v2/listings?locale=fr&" + query).AssertStatus(http.StatusBadRequest).
+			AssertDontSee(`"total"`).AssertDontSee(villa1ID).AssertDontSee(villa2ID).AssertDontSee("SEC-")
+	}
+	for _, argument := range []string{`filters: {owner_code: {"$eq": "SEC-v1"}}`, `sort: ["owner_code:asc"]`} {
+		client.PostJSON("/api/graphql", map[string]string{"query": `query { listings(locale: "fr", ` + argument + `) { nodes { documentId } pageInfo { total } } }`}).AssertOK().
+			AssertSee("VALIDATION_ERROR").AssertDontSee(`"total"`).AssertDontSee(villa1ID).AssertDontSee(villa2ID).AssertDontSee("SEC-")
+	}
+	for _, query := range []string{`{ listings { nodes { agent { name {`, `{ listings(filters: ` + strings.Repeat("[", 100)} {
+		client.PostJSON("/api/graphql", map[string]string{"query": query}).AssertOK().AssertSee("QUERY_DEPTH_LIMIT").AssertDontSee(`"total"`).AssertDontSee(villa1ID).AssertDontSee(villa2ID)
+	}
 
 	// A13: Custom extension type, custom resolver with Authorize/Policy/Middleware, and DisableOperation.
 	t.Cleanup(delivery.ResetDefaultGraphQLExtensions)

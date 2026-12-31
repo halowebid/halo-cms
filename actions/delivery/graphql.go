@@ -54,17 +54,16 @@ func ExecuteGraphQL(ctx context.Context, caller Caller, req GraphQLRequest) (Gra
 	if strings.TrimSpace(req.Query) == "" || len(req.Query) > 65536 {
 		return GraphQLResponse{Errors: []GraphQLError{{Message: "Query must be a nonempty GraphQL document.", Code: "BAD_REQUEST"}}}, nil
 	}
-	op, err := parseGraphQL(req.Query, req.Variables)
+	parser := gqlParser{src: req.Query, vars: req.Variables, maxDepth: settings.MaxDepth}
+	op, err := parser.parseGraphQL()
 	if err != nil {
-		return GraphQLResponse{Errors: []GraphQLError{{Message: err.Error(), Code: "GRAPHQL_PARSE_FAILED"}}}, nil
+		code := "GRAPHQL_PARSE_FAILED"
+		if errors.Is(err, errQueryDepth) {
+			code = "QUERY_DEPTH_LIMIT"
+		}
+		return GraphQLResponse{Errors: []GraphQLError{{Message: err.Error(), Code: code}}}, nil
 	}
-	depth, cost := measureSelection(op.Selections, 1)
-	if depth > settings.MaxDepth {
-		return GraphQLResponse{Errors: []GraphQLError{{
-			Message: fmt.Sprintf("Query depth %d exceeds maximum allowed depth %d.", depth, settings.MaxDepth),
-			Code:    "QUERY_DEPTH_LIMIT",
-		}}}, nil
-	}
+	cost := parser.cost
 	if cost > settings.MaxQueryCost {
 		return GraphQLResponse{Errors: []GraphQLError{{
 			Message: fmt.Sprintf("Query complexity %d exceeds maximum allowed cost %d.", cost, settings.MaxQueryCost),
@@ -550,35 +549,22 @@ func pascalCase(key string) string {
 	return b.String()
 }
 
-func measureSelection(sels []gqlField, depth int) (int, int) {
-	maxD := depth
-	cost := 0
-	for _, s := range sels {
-		cost++
-		if len(s.Selections) > 0 {
-			childD, childCost := measureSelection(s.Selections, depth+1)
-			if childD > maxD {
-				maxD = childD
-			}
-			cost += childCost * 2
-		}
-	}
-	return maxD, cost
-}
+var errQueryDepth = errors.New("Query nesting exceeds the depth limit.")
 
 // Minimal bounded recursive-descent GraphQL parser.
 type gqlParser struct {
-	src  string
-	pos  int
-	vars map[string]any
+	maxDepth int
+	cost     int
+	src      string
+	pos      int
+	vars     map[string]any
 }
 
-func parseGraphQL(src string, vars map[string]any) (gqlOp, error) {
-	p := &gqlParser{src: src, vars: vars}
+func (p *gqlParser) parseGraphQL() (gqlOp, error) {
 	p.skipWS()
 	op := gqlOp{Kind: "query"}
 	if p.peek() == '{' {
-		sels, err := p.parseSelectionSet()
+		sels, err := p.parseSelectionSet(1)
 		if err != nil {
 			return gqlOp{}, err
 		}
@@ -612,7 +598,7 @@ func parseGraphQL(src string, vars map[string]any) (gqlOp, error) {
 		}
 	}
 	p.skipWS()
-	sels, err := p.parseSelectionSet()
+	sels, err := p.parseSelectionSet(1)
 	if err != nil {
 		return gqlOp{}, err
 	}
@@ -697,7 +683,10 @@ func (p *gqlParser) parseName() (string, error) {
 	return p.src[start:p.pos], nil
 }
 
-func (p *gqlParser) parseSelectionSet() ([]gqlField, error) {
+func (p *gqlParser) parseSelectionSet(depth int) ([]gqlField, error) {
+	if depth > p.maxDepth {
+		return nil, errQueryDepth
+	}
 	p.skipWS()
 	if p.peek() != '{' {
 		return nil, fmt.Errorf("expected '{' at position %d", p.pos)
@@ -717,6 +706,8 @@ func (p *gqlParser) parseSelectionSet() ([]gqlField, error) {
 		if err != nil {
 			return nil, err
 		}
+		// Each nested selection costs twice as much as its parent.
+		p.cost += 1 << (depth - 1)
 		field := gqlField{Name: name}
 		p.skipWS()
 		if p.peek() == ':' {
@@ -738,7 +729,7 @@ func (p *gqlParser) parseSelectionSet() ([]gqlField, error) {
 			p.skipWS()
 		}
 		if p.peek() == '{' {
-			sub, err := p.parseSelectionSet()
+			sub, err := p.parseSelectionSet(depth + 1)
 			if err != nil {
 				return nil, err
 			}
@@ -774,7 +765,7 @@ func (p *gqlParser) parseArguments() (map[string]any, error) {
 			return nil, fmt.Errorf("expected ':' after argument %q", name)
 		}
 		p.pos++
-		val, err := p.parseValue()
+		val, err := p.parseValue(0)
 		if err != nil {
 			return nil, err
 		}
@@ -783,7 +774,11 @@ func (p *gqlParser) parseArguments() (map[string]any, error) {
 	return args, nil
 }
 
-func (p *gqlParser) parseValue() (any, error) {
+func (p *gqlParser) parseValue(depth int) (any, error) {
+	// Input objects and lists can nest independently of the selection depth.
+	if depth > 64 {
+		return nil, errQueryDepth
+	}
 	p.skipWS()
 	if p.pos >= len(p.src) {
 		return nil, fmt.Errorf("unexpected end of query")
@@ -804,7 +799,7 @@ func (p *gqlParser) parseValue() (any, error) {
 			if p.pos >= len(p.src) {
 				return nil, fmt.Errorf("unterminated list")
 			}
-			v, err := p.parseValue()
+			v, err := p.parseValue(depth + 1)
 			if err != nil {
 				return nil, err
 			}
@@ -837,7 +832,7 @@ func (p *gqlParser) parseValue() (any, error) {
 				return nil, fmt.Errorf("expected ':' in object for key %q", key)
 			}
 			p.pos++
-			v, err := p.parseValue()
+			v, err := p.parseValue(depth + 1)
 			if err != nil {
 				return nil, err
 			}
