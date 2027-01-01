@@ -19,7 +19,8 @@ import (
 )
 
 // RefreshDatabase wraps requests in one transaction. This race needs independent commits.
-func TestConcurrentTypeActivation(t *testing.T) {
+func freshConcurrencyClient(t *testing.T) *laraveltest.Client {
+	t.Helper()
 	databaseURL := os.Getenv("HALO_ACTIVATION_TEST_URL")
 	if databaseURL == "" {
 		databaseURL = "sqlite:" + filepath.Join(t.TempDir(), "activation.sqlite")
@@ -45,6 +46,13 @@ func TestConcurrentTypeActivation(t *testing.T) {
 		"setup_token": {setupToken}, "mode": {"off"}, "site_name": {"Activation"},
 		"site_language": {"en"}, "site_timezone": {"UTC"},
 	}).AssertRedirect("/setup/complete")
+	return client
+}
+
+func TestConcurrentTypeActivation(t *testing.T) {
+	client := freshConcurrencyClient(t)
+	ctx := client.Context()
+	schema := db.From(ctx).Schema()
 	for table, columns := range map[string][]string{
 		"field_unique_claims":     {"type_id", "field_id", "locale", "normalized_value"},
 		"editorial_release_items": {"release_id", "type_id", "document_id", "locale"},
@@ -67,25 +75,9 @@ func TestConcurrentTypeActivation(t *testing.T) {
 		t.Fatalf("expected one draft: %+v, %v", types, err)
 	}
 	pt := types[0]
-	raceCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	var ready sync.WaitGroup
-	ready.Add(2)
-	start := make(chan struct{})
-	results := make(chan error, 2)
-	for _, actor := range []string{"first", "second"} {
-		go func() {
-			ready.Done()
-			<-start
-			results <- posttypes.Activate(raceCtx, actor, pt.ID, pt.CandidateID, "", nil)
-		}()
-	}
-	ready.Wait()
-	close(start)
-	first, second := <-results, <-results
-	if first != nil {
-		first, second = second, first
-	}
+	first, second := raceWrites(ctx, func(ctx context.Context, i int) error {
+		return posttypes.Activate(ctx, []string{"first", "second"}[i], pt.ID, pt.CandidateID, "", nil)
+	})
 	if first != nil || !errors.Is(second, models.ErrInvalid) {
 		t.Fatalf("expected one commit and one stale definition: %v, %v", first, second)
 	}
@@ -98,4 +90,27 @@ func TestConcurrentTypeActivation(t *testing.T) {
 	if err != nil || !slices.Equal(before, after) {
 		t.Fatalf("physical schema changed during type creation or activation: %v, %v, %v", before, after, err)
 	}
+}
+
+func raceWrites(ctx context.Context, write func(context.Context, int) error) (error, error) {
+	raceCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	var ready sync.WaitGroup
+	ready.Add(2)
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for i := range 2 {
+		go func() {
+			ready.Done()
+			<-start
+			results <- write(raceCtx, i)
+		}()
+	}
+	ready.Wait()
+	close(start)
+	first, second := <-results, <-results
+	if first != nil {
+		first, second = second, first
+	}
+	return first, second
 }
