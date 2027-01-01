@@ -42,6 +42,7 @@ type LexicalNode struct {
 	ListType       string        `json:"listType,omitempty"`
 	Start          int           `json:"start,omitempty"`
 	URL            string        `json:"url,omitempty"`
+	Target         string        `json:"target,omitempty"`
 	Language       string        `json:"language,omitempty"`
 	AssetID        string        `json:"assetId,omitempty"`
 	Alt            string        `json:"alt,omitempty"`
@@ -112,7 +113,7 @@ func allowedRichTextNode(preset, nodeType string) bool {
 
 func validateRichTextURL(raw string) bool {
 	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" || len(trimmed) > 2048 {
+	if trimmed == "" || len(trimmed) > 2048 || strings.ContainsAny(trimmed, "\\\r\n\t\x00") {
 		return false
 	}
 	if strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, "#") {
@@ -265,6 +266,9 @@ func validateLexicalNode(node LexicalNode, preset string, depth int, count *int,
 			return "Heading anchors must use letters, digits, hyphens, or underscores."
 		}
 	case "link":
+		if node.Target != "" && node.Target != "_self" && node.Target != "_blank" {
+			return "Open the link in this tab or a new tab."
+		}
 		if !validateRichTextURL(node.URL) {
 			return "Link URLs must use https, http, mailto, tel, or a safe relative path."
 		}
@@ -959,7 +963,11 @@ func renderLexicalNode(b *strings.Builder, node LexicalNode, st *renderState) {
 		b.WriteString(`<div class="halo-synced-block" data-block-id="` + html.EscapeString(node.BlockID) + `" data-pinned-revision="` + html.EscapeString(node.PinnedRevision) + `"></div>`)
 	case "link":
 		if validateRichTextURL(node.URL) {
-			b.WriteString(`<a href="` + html.EscapeString(strings.TrimSpace(node.URL)) + `" rel="noopener noreferrer">`)
+			b.WriteString(`<a href="` + html.EscapeString(strings.TrimSpace(node.URL)) + `"`)
+			if node.Target == "_blank" {
+				b.WriteString(` target="_blank"`)
+			}
+			b.WriteString(` rel="noopener noreferrer">`)
 			for _, child := range node.Children {
 				renderLexicalNode(b, child, st)
 			}
