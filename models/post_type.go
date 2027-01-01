@@ -1,6 +1,14 @@
 package models
 
-import "errors"
+import (
+	"errors"
+	"regexp"
+)
+
+// Leave one byte for the sign within the 64-byte exact number limit.
+var bigIntegerPattern = regexp.MustCompile(`^[+-]?[0-9]{1,63}$`)
+
+func ValidBigInteger(value string) bool { return bigIntegerPattern.MatchString(value) }
 
 var (
 	ErrNotFound = errors.New("content not found")

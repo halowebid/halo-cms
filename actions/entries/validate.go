@@ -665,6 +665,17 @@ func validateFieldValue(field models.Field, raw json.RawMessage) (json.RawMessag
 			}
 		}
 		return raw, ""
+	case "bigint":
+		var s string
+		if json.Unmarshal(raw, &s) != nil || (s != "" && !models.ValidBigInteger(s)) {
+			return nil, "Enter a whole number with up to 63 digits."
+		}
+		if s != "" {
+			if _, msg := validateDecimalString(s, field.Constraints, 0); msg != "" {
+				return nil, msg
+			}
+		}
+		return raw, ""
 	case "decimal":
 		var s string
 		if json.Unmarshal(raw, &s) != nil {
@@ -1124,7 +1135,7 @@ func isEmptyFieldValue(field models.Field, raw json.RawMessage) bool {
 		return true
 	}
 	switch field.Kind {
-	case "text", "textarea", "markdown", "slug", "email", "url", "decimal", "date", "time", "select", "radio", "color":
+	case "text", "textarea", "markdown", "slug", "email", "url", "bigint", "decimal", "date", "time", "select", "radio", "color":
 		var s string
 		return json.Unmarshal(raw, &s) != nil || strings.TrimSpace(s) == ""
 	case "money":
