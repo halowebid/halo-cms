@@ -1,6 +1,6 @@
-import type { KeyboardEvent } from "react"
+import type { ComponentProps, KeyboardEvent } from "react"
 
-import { $createCodeNode } from "@lexical/code"
+import { $createCodeNode, $isCodeNode } from "@lexical/code"
 import {
   INSERT_ORDERED_LIST_COMMAND,
   INSERT_UNORDERED_LIST_COMMAND,
@@ -17,11 +17,21 @@ import { ListPlugin } from "@lexical/react/LexicalListPlugin"
 import { OnChangePlugin } from "@lexical/react/LexicalOnChangePlugin"
 import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin"
 import { TablePlugin } from "@lexical/react/LexicalTablePlugin"
-import { $createHeadingNode, $createQuoteNode } from "@lexical/rich-text"
+import {
+  $createHeadingNode,
+  $createQuoteNode,
+  $isQuoteNode,
+} from "@lexical/rich-text"
 import { $setBlocksType } from "@lexical/selection"
 import { INSERT_TABLE_COMMAND } from "@lexical/table"
 import * as stylex from "@stylexjs/stylex"
 import {
+  $createParagraphNode,
+  $isLineBreakNode,
+  COMMAND_PRIORITY_HIGH,
+  KEY_ENTER_COMMAND,
+  PASTE_COMMAND,
+  mergeRegister,
   $getSelection,
   $insertNodes,
   $isParagraphNode,
@@ -381,6 +391,83 @@ export function SlashCommandMenu({
   )
 }
 
+function $multilineSelection() {
+  const selection = $getSelection()
+
+  if (!$isRangeSelection(selection)) return null
+  const block = selection.anchor.getNode().getTopLevelElement()
+
+  if (!$isQuoteNode(block) && !$isCodeNode(block)) return null
+
+  if (!selection.focus.getNode().getTopLevelElement()?.is(block)) return null
+
+  return { selection, block }
+}
+
+export function BlocksEditable(props: ComponentProps<typeof ContentEditable>) {
+  const [editor] = useLexicalComposerContext()
+
+  const attach = useEventCallback((node: HTMLDivElement | null) => {
+    if (!node) return
+
+    return mergeRegister(
+      editor.registerCommand(
+        PASTE_COMMAND,
+        (event) => {
+          if (!editor.isEditable() || !(event instanceof ClipboardEvent))
+            return false
+          const text = event.clipboardData?.getData("text/plain")
+          const current = $multilineSelection()
+
+          if (!text || !current) return false
+          event.preventDefault()
+          current.selection.insertRawText(text)
+
+          return true
+        },
+        COMMAND_PRIORITY_HIGH,
+      ),
+      editor.registerCommand(
+        KEY_ENTER_COMMAND,
+        (event) => {
+          if (
+            !editor.isEditable() ||
+            !event ||
+            event.isComposing ||
+            event.shiftKey
+          )
+            return false
+          const current = $multilineSelection()
+
+          if (!current || !current.selection.isCollapsed()) return false
+          const { block, selection } = current
+          const last = block.getLastChild()
+
+          const atEnd =
+            selection.anchor.getNode().is(block) &&
+            selection.anchor.offset === block.getChildrenSize()
+
+          event.preventDefault()
+
+          if (atEnd && $isLineBreakNode(last)) {
+            last.remove()
+            const paragraph = $createParagraphNode()
+            block.insertAfter(paragraph)
+            paragraph.select()
+          } else {
+            selection.insertLineBreak(false)
+          }
+
+          return true
+        },
+        COMMAND_PRIORITY_HIGH,
+      ),
+    )
+  })
+
+  return <ContentEditable {...props} ref={attach} />
+}
+
 export function RichTextFieldInput({
   field,
   value,
@@ -512,7 +599,7 @@ export function RichTextFieldInput({
         <Box render={<div {...stylex.props(styles.canvas)} />}>
           <RichTextPlugin
             contentEditable={
-              <ContentEditable
+              <BlocksEditable
                 id={controlId}
                 aria-label={field.label || "Rich text editor"}
                 aria-describedby={describedBy}
