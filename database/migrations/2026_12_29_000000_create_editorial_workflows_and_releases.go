@@ -3,6 +3,7 @@ package migrations
 import (
 	"context"
 
+	"go.laravel.com/db"
 	"go.laravel.com/schema"
 )
 
@@ -71,7 +72,10 @@ func createEditorialReleaseItems(ctx context.Context) error {
 		table.String("outcome").Length(24).Default("pending")
 		table.String("outcome_detail").Length(255).Default("")
 		table.Timestamps()
-		table.Unique("release_id", "type_id", "document_id", "locale")
+		index := table.Unique("release_id", "type_id", "document_id", "locale")
+		if db.From(ctx).Dialect() == db.MySQL {
+			index.Name("release_document_locale_unique")
+		}
 		table.Index("release_id", "outcome")
 	})
 }

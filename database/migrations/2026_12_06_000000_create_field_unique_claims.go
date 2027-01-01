@@ -3,6 +3,7 @@ package migrations
 import (
 	"context"
 
+	"go.laravel.com/db"
 	"go.laravel.com/schema"
 )
 
@@ -16,7 +17,10 @@ func createFieldUniqueClaims(ctx context.Context) error {
 		table.String("normalized_value").Length(255)
 		table.String("document_id").Length(21)
 		table.Foreign("document_id").References("documents", "id")
-		table.Unique("type_id", "field_id", "locale", "normalized_value")
+		index := table.Unique("type_id", "field_id", "locale", "normalized_value")
+		if db.From(ctx).Dialect() == db.MySQL {
+			index.Name("field_claim_value_unique")
+		}
 		table.Index("document_id")
 	})
 }
