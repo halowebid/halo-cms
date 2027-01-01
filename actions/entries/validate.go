@@ -19,12 +19,13 @@ import (
 )
 
 var (
-	slugPattern     = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
-	currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
-	hex6Pattern     = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
-	hex8Pattern     = regexp.MustCompile(`^#[0-9a-fA-F]{8}$`)
-	unitPattern     = regexp.MustCompile(`^[a-zA-Z0-9/%°²³_-]{1,16}$`)
-	reservedSlugs   = map[string]bool{
+	slugPattern       = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
+	currencyPattern   = regexp.MustCompile(`^[A-Z]{3}$`)
+	hex6Pattern       = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+	hex8Pattern       = regexp.MustCompile(`^#[0-9a-fA-F]{8}$`)
+	unitPattern       = regexp.MustCompile(`^[a-zA-Z0-9/%°²³_-]{1,16}$`)
+	customSlugSegment = regexp.MustCompile(`^[\p{L}\p{M}\p{N}._~-]+$`)
+	reservedSlugs     = map[string]bool{
 		"account": true, "analytics": true, "api": true, "auth": true,
 		"dashboard": true, "offline.html": true, "ready": true, "robots.txt": true,
 		"setup": true, "signed-out": true, "sitemap.xml": true, "sw.js": true, "up": true,
@@ -578,10 +579,17 @@ func (validator fieldValidator) validateFieldValue(field models.Field, raw json.
 		if s == "" {
 			return raw, ""
 		}
-		if len(s) > 200 || !slugPattern.MatchString(s) {
-			return nil, "Use lowercase letters, numbers, and single hyphens."
+		if len(s) > 200 || s == "." || s == ".." {
+			return nil, "Use a valid URL segment of at most 200 bytes."
 		}
-		if reservedSlugs[s] {
+		if field.Constraints != nil && field.Constraints.Pattern != "" {
+			if !customSlugSegment.MatchString(s) {
+				return nil, "Use letters, numbers, periods, underscores, tildes or hyphens."
+			}
+		} else if !slugPattern.MatchString(s) {
+			return nil, "Use A–Z, a–z, digits, periods, underscores, tildes or hyphens."
+		}
+		if reservedSlugs[strings.ToLower(s)] {
 			return nil, "This slug is reserved by Halo CMS."
 		}
 		if msg := checkTextConstraints(field.Constraints, s); msg != "" {

@@ -308,7 +308,7 @@ func checkPublishedRouteOwnership(ctx context.Context, pt models.PostType, docID
 			values = mergeSharedAndLocalized(pt.Fields, shared, values)
 		}
 		siblingSlug := slugFor(pt.Fields, values, doc.ID)
-		if slug == siblingSlug || slug == doc.ID || docID == siblingSlug {
+		if strings.ToLower(slug) == strings.ToLower(siblingSlug) || slug == doc.ID || docID == siblingSlug {
 			return conflict("This published route is already in use.")
 		}
 	}
