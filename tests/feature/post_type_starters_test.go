@@ -336,6 +336,15 @@ func TestShopProductReviewAndEventStarters(t *testing.T) {
 		return models.PostType{}, nil
 	}
 
+	reopen := func(base string, response *webtest.Response) *webtest.Response {
+		t.Helper()
+		var id string
+		response.AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Where("entry", func(entry models.Entry) bool { id = entry.ID; return id != "" && entry.PublishedID == "" }).Etc()
+		})
+		return client.NewBrowser().Get(base+"/"+id+"/edit").AssertOK().AssertInertia("entries/edit").AssertProp("entry.id", id)
+	}
+
 	blog, bIDs := saveAndActivate(starterByKey["blog_post"])
 	bBase := "/dashboard/content/" + blog.ID
 	badRelation, err := json.Marshal(map[string]interface{}{
@@ -366,11 +375,12 @@ func TestShopProductReviewAndEventStarters(t *testing.T) {
 		pIDs["price"]: map[string]string{"amount": "49.95", "currency": "USD"},
 		pIDs["sku"]:   "00421",
 	})
-	client.Post(pBase, url.Values{
+	productResponse := client.Post(pBase, url.Values{
 		"schemaRevision": {product.CandidateID}, "operationId": {"goodProductCreate0001"}, "changesJson": {string(goodProduct)}, "clearJson": {"[]"},
 	}).AssertValid().AssertInertia("entries/edit").
 		AssertProp("entry.values."+pIDs["price"]+".amount", "49.95").
 		AssertProp("entry.values."+pIDs["sku"], "00421")
+	reopen(pBase, productResponse).AssertProp("entry.values."+pIDs["price"]+".amount", "49.95").AssertProp("entry.values."+pIDs["price"]+".currency", "USD").AssertProp("entry.values."+pIDs["sku"], "00421")
 
 	// B59: Review rejects rating outside 1..5 and preserves valid review.
 	review, rIDs := saveAndActivate(starterByKey["review"])
@@ -390,11 +400,12 @@ func TestShopProductReviewAndEventStarters(t *testing.T) {
 		rIDs["reviewer_display_name"]: "Alex", rIDs["rating"]: 5, rIDs["review_text"]: starterArticle("Bright and quiet."),
 		rIDs["reviewed_item_url"]: "https://example.com/lamp",
 	})
-	client.Post(rBase, url.Values{
+	reviewResponse := client.Post(rBase, url.Values{
 		"schemaRevision": {review.CandidateID}, "operationId": {"goodReviewCreate00001"}, "changesJson": {string(goodReview)}, "clearJson": {"[]"},
 	}).AssertValid().AssertInertia("entries/edit").
 		AssertProp("entry.values."+rIDs["rating"], 5).
 		AssertProp("entry.values."+rIDs["reviewed_item_url"], "https://example.com/lamp")
+	reopen(rBase, reviewResponse).AssertProp("entry.values."+rIDs["rating"], 5).AssertProp("entry.values."+rIDs["reviewed_item_url"], "https://example.com/lamp")
 
 	// B59: Event rejects end before start and preserves valid timezone-aware times.
 	event, eIDs := saveAndActivate(starterByKey["event"])
@@ -421,12 +432,14 @@ func TestShopProductReviewAndEventStarters(t *testing.T) {
 		eIDs["ends_at"]:   map[string]string{"value": "2026-08-15T20:30", "timezone": "America/New_York"},
 		eIDs["event_url"]: "https://example.com/launch",
 	})
-	client.Post(eBase, url.Values{
+	eventResponse := client.Post(eBase, url.Values{
 		"schemaRevision": {event.CandidateID}, "operationId": {"goodEventCreate000001"}, "changesJson": {string(goodEvent)}, "clearJson": {"[]"},
 	}).AssertValid().AssertInertia("entries/edit").
 		AssertProp("entry.values."+eIDs["starts_at"]+".timezone", "America/New_York").
 		AssertProp("entry.values."+eIDs["ends_at"]+".value", "2026-08-15T20:30")
+	reopen(eBase, eventResponse).AssertProp("entry.values."+eIDs["starts_at"]+".timezone", "America/New_York").AssertProp("entry.values."+eIDs["ends_at"]+".value", "2026-08-15T20:30")
 
+	client.AssertDatabaseCount("content_revisions", 3).AssertDatabaseEmpty("jobs")
 	firstPost, err := json.Marshal(map[string]interface{}{bIDs["title"]: "First", bIDs["body"]: starterArticle("Body")})
 	if err != nil {
 		t.Fatal(err)
