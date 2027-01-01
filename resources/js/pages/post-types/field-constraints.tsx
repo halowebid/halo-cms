@@ -465,8 +465,14 @@ export function SlugConstraints({
   return (
     <Stack>
       <Text tone="muted" size="small">
-        Slugs are always unique within this post type.
+        Slugs must be unique for each locale in this post type.
       </Text>
+      <TextConstraints
+        localId={localId}
+        field={field}
+        constraints={constraints}
+        onPatch={onPatch}
+      />
       {slugSources.length > 0 && (
         <Stack>
           <Label htmlFor={`field-source-${localId}`}>Generate slug from</Label>
