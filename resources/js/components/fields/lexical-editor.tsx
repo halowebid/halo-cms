@@ -265,6 +265,7 @@ export function SlashCommandOptionButton({
       type="button"
       size="sm"
       variant={active ? "secondary" : "ghost"}
+      data-slash-active={active || undefined}
       onClick={handleClick}
       render={<button {...stylex.props(styles.slashItem)} />}
     >
@@ -432,7 +433,7 @@ export function RichTextFieldInput({
 
       setSlash(nextSlash)
 
-      if (!nextSlash.open) setSlashIndex(0)
+      if (nextSlash.query !== slash.query || !nextSlash.open) setSlashIndex(0)
     }
 
     if (preview || !onChange) return
@@ -451,18 +452,30 @@ export function RichTextFieldInput({
 
   const handleKeyDown = useEventCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
-      if (!slash.open) return
+      if (!slash.open || event.nativeEvent.isComposing) return
 
       const matches = filterSlashOptions(preset, slash.query)
 
-      if (event.key === "Escape") {
+      if (event.key === "Enter" && matches.length > 0) {
+        const command = event.currentTarget
+          .closest("[data-halo-rt-shell]")
+          ?.querySelector<HTMLButtonElement>("button[data-slash-active]")
+
+        if (!command) return
         event.preventDefault()
+        event.stopPropagation()
+        command.click()
+      } else if (event.key === "Escape") {
+        event.preventDefault()
+        event.stopPropagation()
         closeSlash()
       } else if (event.key === "ArrowDown" && matches.length > 0) {
         event.preventDefault()
+        event.stopPropagation()
         setSlashIndex((prev) => (prev + 1) % matches.length)
       } else if (event.key === "ArrowUp" && matches.length > 0) {
         event.preventDefault()
+        event.stopPropagation()
         setSlashIndex((prev) => (prev - 1 + matches.length) % matches.length)
       }
     },
@@ -504,7 +517,7 @@ export function RichTextFieldInput({
                 aria-label={field.label || "Rich text editor"}
                 aria-describedby={describedBy}
                 aria-placeholder="Start writing or type / for commands..."
-                onKeyDown={handleKeyDown}
+                onKeyDownCapture={handleKeyDown}
                 placeholder={
                   <Box render={<div {...stylex.props(styles.placeholder)} />}>
                     {preset === "compact"
