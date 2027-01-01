@@ -21,6 +21,7 @@
     "tests/browser-smoke.ts",
     "tests/browser-signout.ts",
     "tests/browser-starter-preview.ts",
+    "tests/browser-text-fields.ts",
     "vite.config.ts"
   ]
 }
