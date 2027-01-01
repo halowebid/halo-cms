@@ -62,6 +62,16 @@ func (f *input) Rules() validation.Rules {
 	)
 }
 
+func readOnlyFieldIDs(pt models.PostType, scope models.AccessScope, locale string) []string {
+	ids := []string{}
+	for _, field := range pt.Fields {
+		if !scope.CanEditFieldInLocale(pt.Key, field.Key, locale) {
+			ids = append(ids, field.ID)
+		}
+	}
+	return ids
+}
+
 func Index(r *web.Request) *web.Response {
 	query, err := r.Query[filters]()
 	if err != nil {
@@ -119,6 +129,7 @@ func Index(r *web.Request) *web.Response {
 			allowPreview(r, entry.DraftID)
 			props := inertia.Props{
 				"postType":          visibleType,
+				"readOnlyFieldIds":  readOnlyFieldIDs(visibleType, scope, entry.Locale),
 				"entry":             entry,
 				"relationOptions":   relOptions,
 				"mediaAssets":       mediaAssets,
@@ -131,7 +142,7 @@ func Index(r *web.Request) *web.Response {
 			}
 			return inertia.Render("entries/edit", props)
 		}
-		return inertia.Render("entries/create", inertia.Props{"postType": visibleType, "relationOptions": relOptions, "mediaAssets": mediaAssets})
+		return inertia.Render("entries/create", inertia.Props{"postType": visibleType, "readOnlyFieldIds": readOnlyFieldIDs(visibleType, scope, visibleType.DefaultLocale), "relationOptions": relOptions, "mediaAssets": mediaAssets})
 	}
 	items, hasMore, err := entries.List(r, scope, id, query.Search, query.Status, query.Page)
 	if err != nil {
@@ -174,7 +185,7 @@ func Create(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	return inertia.Render("entries/create", inertia.Props{"postType": visibleType, "relationOptions": relOptions, "mediaAssets": mediaAssets})
+	return inertia.Render("entries/create", inertia.Props{"postType": visibleType, "readOnlyFieldIds": readOnlyFieldIDs(visibleType, scope, visibleType.DefaultLocale), "relationOptions": relOptions, "mediaAssets": mediaAssets})
 }
 
 func Edit(r *web.Request) *web.Response {
@@ -229,6 +240,7 @@ func Edit(r *web.Request) *web.Response {
 	allowPreview(r, entry.DraftID)
 	props := inertia.Props{
 		"postType":          visibleType,
+		"readOnlyFieldIds":  readOnlyFieldIDs(visibleType, scope, entry.Locale),
 		"entry":             entry,
 		"relationOptions":   relOptions,
 		"mediaAssets":       mediaAssets,
