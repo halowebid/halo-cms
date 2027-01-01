@@ -16,6 +16,7 @@
     "tests/accessibility.ts",
     "tests/browser-smoke.ts",
     "tests/browser-signout.ts",
+    "tests/browser-starter-preview.ts",
     "vite.config.ts"
   ]
 }
