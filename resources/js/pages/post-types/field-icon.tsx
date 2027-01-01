@@ -53,6 +53,7 @@ const icons = {
   integer: HashIcon,
   bigint: HashIcon,
   decimal: PiIcon,
+  float: PiIcon,
   money: BanknoteIcon,
   measurement: RulerIcon,
   date: CalendarIcon,

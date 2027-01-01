@@ -18,6 +18,7 @@ export const fieldKinds: { value: FieldKind; label: string }[] = [
   { value: "integer", label: "Whole number" },
   { value: "bigint", label: "Big integer" },
   { value: "decimal", label: "Decimal" },
+  { value: "float", label: "Float" },
   { value: "money", label: "Money" },
   { value: "date", label: "Date" },
   { value: "time", label: "Time" },

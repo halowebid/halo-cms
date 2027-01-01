@@ -358,7 +358,8 @@ export function SlugInput({
 }
 
 function inputTypeFor(kind: Field["kind"]) {
-  if (kind === "integer") return "number"
+  if (kind === "integer" || kind === "decimal" || kind === "float")
+    return "number"
 
   if (kind === "email") return "email"
 
@@ -378,7 +379,7 @@ export function ScalarTextInput({
 }: InputProps) {
   const changeValue = useEventCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
-      if (field.kind === "integer") {
+      if (field.kind === "integer" || field.kind === "float") {
         onChange?.(
           event.target.value === "" ? null : Number(event.target.value),
         )
@@ -389,14 +390,17 @@ export function ScalarTextInput({
   )
 
   const isInt = field.kind === "integer"
+  const fractional = field.kind === "decimal" || field.kind === "float"
   const isText = field.kind === "text"
 
   return (
     <Input
       id={controlId}
       type={inputTypeFor(field.kind)}
-      inputMode={field.kind === "decimal" ? "decimal" : undefined}
-      step={isInt ? (field.constraints?.step ?? 1) : undefined}
+      inputMode={fractional ? "decimal" : undefined}
+      step={
+        fractional ? 0.01 : isInt ? (field.constraints?.step ?? 1) : undefined
+      }
       min={isInt ? field.constraints?.min : undefined}
       max={isInt ? field.constraints?.max : undefined}
       minLength={isText ? field.constraints?.minLength : undefined}
@@ -433,6 +437,7 @@ const inputByKind: Record<FieldKind, ComponentType<InputProps>> = {
   integer: ScalarTextInput,
   bigint: ScalarTextInput,
   decimal: ScalarTextInput,
+  float: ScalarTextInput,
   money: MoneyInput,
   date: DateInput,
   time: TimeInput,

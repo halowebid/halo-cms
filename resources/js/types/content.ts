@@ -9,6 +9,7 @@ export type FieldKind =
   | "integer"
   | "bigint"
   | "decimal"
+  | "float"
   | "money"
   | "date"
   | "time"

@@ -1638,6 +1638,7 @@ const groups: { title: string; icon: typeof TypeIcon; kinds: FieldKind[] }[] = [
       "integer",
       "bigint",
       "decimal",
+      "float",
       "money",
       "measurement",
       "date",

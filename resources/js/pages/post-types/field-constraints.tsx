@@ -275,6 +275,7 @@ export function ScalarConstraintSection({
 
   if (
     field.kind === "bigint" ||
+    field.kind === "float" ||
     field.kind === "decimal" ||
     field.kind === "money" ||
     field.kind === "measurement"
@@ -671,7 +672,7 @@ export function DecimalConstraints({
           onChange={changeMaxDecimal}
         />
       </Stack>
-      {field.kind !== "bigint" && (
+      {field.kind !== "bigint" && field.kind !== "float" && (
         <Stack>
           <Label htmlFor={`field-scale-${localId}`}>Max decimal places</Label>
           <Input
