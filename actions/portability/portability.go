@@ -450,6 +450,9 @@ func ApplyRestore(ctx context.Context, bundle ScopedBundle, opts RestoreOptions,
 }
 
 func restorePostType(ctx context.Context, pt models.PostType, actor string, now time.Time) error {
+	if err := posttypes.ValidateCustomFields(ctx, pt.Fields); err != nil {
+		return err
+	}
 	defPayload, err := json.Marshal(struct {
 		Label         string         `json:"label"`
 		Plural        string         `json:"plural"`

@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/halowebid/halo-cms/actions/plugins"
 	"github.com/halowebid/halo-cms/models"
 	gonanoid "github.com/matoous/go-nanoid/v2"
 	"go.laravel.com/date"
@@ -247,6 +248,9 @@ func validateFieldList(list []models.Field, ids, sources map[string]bool, depth 
 			"color", "map", "measurement", "computed", "relation", "media", "richtext", "group", "repeater", "flexible":
 		default:
 			return invalid("Unsupported field kind.")
+		}
+		if field.CustomField != nil && depth != 0 {
+			return invalid("Use custom fields only at the top level.")
 		}
 		if field.Kind == "password" && (depth != 0 || field.Localized) {
 			return invalid("Use password fields only at the top level. Do not translate them.")
@@ -844,6 +848,9 @@ func compatibleFields(baseFields, nextFields []models.Field) error {
 	for _, field := range baseFields {
 		old[field.ID] = true
 		updated, ok := fields[field.ID]
+		if !field.CustomField.Equal(updated.CustomField) {
+			return invalid("An active custom field binding cannot change.")
+		}
 		if !ok || updated.Key != field.Key || updated.Kind != field.Kind || (!field.Required && updated.Required) || (!field.IsUnique() && updated.IsUnique()) || field.Localized != updated.Localized {
 			return invalid("Existing fields cannot be removed, renamed, changed, or made required, unique, or change localization.")
 		}
@@ -950,7 +957,41 @@ func assignFieldIDs(fields []models.Field, known map[string]string) error {
 	return nil
 }
 
+func CustomFields(ctx context.Context) ([]plugins.ResolvedCustomField, error) {
+	extensions, err := plugins.ActiveAdminExtensions(ctx, models.AccessScope{}, "en")
+	if err != nil {
+		return nil, err
+	}
+	return extensions.CustomFields, nil
+}
+
+func ValidateCustomFields(ctx context.Context, fields []models.Field) error {
+	var registrations map[models.CustomFieldRef]string
+	for _, field := range fields {
+		if field.CustomField == nil {
+			continue
+		}
+		if registrations == nil {
+			list, err := CustomFields(ctx)
+			if err != nil {
+				return err
+			}
+			registrations = make(map[models.CustomFieldRef]string, len(list))
+			for _, item := range list {
+				registrations[models.CustomFieldRef{PluginID: item.PluginID, Key: item.Key}] = plugins.CustomFieldKind(item.ValueType)
+			}
+		}
+		if kind := registrations[*field.CustomField]; kind == "" || kind != field.Kind {
+			return invalid("Select an enabled custom field with a matching value type.")
+		}
+	}
+	return nil
+}
+
 func checkActiveDefinition(ctx context.Context, activeID string, candidate models.PostType) error {
+	if err := ValidateCustomFields(ctx, candidate.Fields); err != nil {
+		return err
+	}
 	if activeID == "" {
 		return nil
 	}
@@ -1197,6 +1238,9 @@ func Activate(ctx context.Context, actor, id, candidateID, activeID string, link
 					return invalid("A linked definition does not match its type.")
 				}
 				if err := validate(definition); err != nil {
+					return err
+				}
+				if err := ValidateCustomFields(ctx, definition.Fields); err != nil {
 					return err
 				}
 				selected = append(selected, target)

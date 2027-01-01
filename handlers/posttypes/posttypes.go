@@ -104,7 +104,11 @@ func Create(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	props := inertia.Props{"starters": starters, "availableTypes": options, "roles": roles}
+	customFields, err := posttypes.CustomFields(r)
+	if err != nil {
+		return failure(err)
+	}
+	props := inertia.Props{"customFields": customFields, "starters": starters, "availableTypes": options, "roles": roles}
 	if query.Duplicate != "" {
 		dup, err := posttypes.DuplicateTemplate(r, query.Duplicate)
 		if err != nil {
@@ -129,7 +133,11 @@ func Edit(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	props := inertia.Props{"postType": postType, "availableTypes": options, "roles": roles}
+	customFields, err := posttypes.CustomFields(r)
+	if err != nil {
+		return failure(err)
+	}
+	props := inertia.Props{"customFields": customFields, "postType": postType, "availableTypes": options, "roles": roles}
 	if postType.ActiveID != "" {
 		active, err := posttypes.Get(r, id, true)
 		if err != nil {

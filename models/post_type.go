@@ -96,7 +96,20 @@ type Constraints struct {
 	Formula            string        `json:"formula,omitempty"`
 }
 
+type CustomFieldRef struct {
+	PluginID string `json:"pluginId"`
+	Key      string `json:"key"`
+}
+
+func (ref *CustomFieldRef) Equal(other *CustomFieldRef) bool {
+	if ref == nil || other == nil {
+		return ref == other
+	}
+	return *ref == *other
+}
+
 type Field struct {
+	CustomField    *CustomFieldRef  `json:"customField,omitempty"`
 	ACFFieldKey    string           `json:"acfFieldKey,omitempty"`
 	ID             string           `json:"id"`
 	Key            string           `json:"key"`

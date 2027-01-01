@@ -134,6 +134,9 @@ func validateAdminExtensions(manifest models.PluginManifest, existing []models.I
 			fields.Add("contributes.customFields", "Custom field requires key and label.")
 			continue
 		}
+		if CustomFieldKind(cf.ValueType) == "" || key != cf.Key {
+			fields.Add("contributes.customFields", "Use a trimmed key and a string, number, integer or boolean value type.")
+		}
 		if seenFields[key] {
 			fields.Add("contributes.customFields", "Duplicate custom field registration: "+key)
 		}
@@ -183,6 +186,19 @@ type ResolvedDocumentAction struct {
 	ID       string `json:"id"`
 	Label    string `json:"label"`
 	Handler  string `json:"handler,omitempty"`
+}
+
+func CustomFieldKind(valueType string) string {
+	switch valueType {
+	case "string":
+		return "text"
+	case "number":
+		return "float"
+	case "integer", "boolean":
+		return valueType
+	default:
+		return ""
+	}
 }
 
 type ResolvedCustomField struct {
