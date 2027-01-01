@@ -183,6 +183,18 @@ that support drafts. Required fields, length limits, configured patterns and
 uniqueness still apply. The server checks email syntax at publication and
 on every save for types without drafts.
 
+### Save password fields
+
+Use Password for a top-level, non-translated field. This field does not
+create a login. Enter up to 72 bytes and save the form manually. Autosave
+does not save passwords. Leave the input blank to keep the current password.
+
+A save replaces the document password immediately, even on a draft. The
+CMS stores only a hash, separately from revisions. Publishing and restoring
+revisions do not change the password. Content bundles omit password hashes.
+Use a database backup for recovery. A content bundle cannot restore a
+document with a required password field.
+
 ### Run the browser smoke test
 
 Run `pnpm exec playwright install --only-shell chromium` once. Build and
