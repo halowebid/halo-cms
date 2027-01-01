@@ -157,6 +157,7 @@ export interface Entry {
   availableLocales?: string[]
   trashedLocales?: string[]
   draftId: string
+  version?: string
   trashedDraftId?: string
   publishedId?: string
   publicationState?: "draft" | "published" | "modified"

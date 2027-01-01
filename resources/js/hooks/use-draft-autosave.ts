@@ -42,6 +42,7 @@ export function useDraftAutosave({
   const [note, setNote] = useState("")
   const timerRef = useRef<number | null>(null)
   const draftIdRef = useRef(draftId)
+  const versionRef = useRef(entry?.version ?? "")
   const savedValuesRef = useRef(savedValues)
   const pendingValuesRef = useRef<Record<string, FieldValue> | null>(null)
   const firstEditRef = useRef<number | null>(null)
@@ -92,6 +93,7 @@ export function useDraftAutosave({
       const response = await postDraftAutosave(`${base}/${entry.id}/autosave`, {
         schemaRevision: postType.activeId,
         expectedDraft: draftIdRef.current,
+        expectedVersion: versionRef.current,
         operationId: nanoid(),
         locale: currentLocale,
         changesJson: JSON.stringify(diff.changes),
@@ -102,6 +104,7 @@ export function useDraftAutosave({
 
       if (response.ok) {
         draftIdRef.current = response.draftId
+        versionRef.current = response.version
         savedValuesRef.current = nextValues
         setDraftId(response.draftId)
         setSavedValues(nextValues)

@@ -2,6 +2,7 @@ import { isString } from "@/lib/stylex"
 
 export interface AutosavePayload {
   schemaRevision: string
+  expectedVersion: string
   expectedDraft: string
   operationId: string
   locale: string
@@ -10,10 +11,11 @@ export interface AutosavePayload {
 }
 
 export type AutosaveResponse =
-  | { ok: true; draftId: string; savedAt: string }
+  | { ok: true; version: string; draftId: string; savedAt: string }
   | { ok: false; conflict: boolean; message: string }
 
 interface ParsedAutosaveBody {
+  version: string
   draftId: string
   savedAt: string
   error: string
@@ -34,7 +36,12 @@ export function xsrfToken(): string {
 }
 
 function parseAutosaveBody(text: string): ParsedAutosaveBody {
-  const result: ParsedAutosaveBody = { draftId: "", savedAt: "", error: "" }
+  const result: ParsedAutosaveBody = {
+    version: "",
+    draftId: "",
+    savedAt: "",
+    error: "",
+  }
 
   try {
     const parsed: unknown = JSON.parse(text)
@@ -47,6 +54,8 @@ function parseAutosaveBody(text: string): ParsedAutosaveBody {
       if (!isString(value)) continue
 
       if (key === "draftId") result.draftId = value
+
+      if (key === "version") result.version = value
 
       if (key === "savedAt") result.savedAt = value
 
@@ -89,8 +98,13 @@ export async function postDraftAutosave(
 
     const okBody = parseAutosaveBody(await response.text())
 
-    if (okBody.draftId.length > 0) {
-      return { ok: true, draftId: okBody.draftId, savedAt: okBody.savedAt }
+    if (okBody.draftId.length > 0 && okBody.version.length > 0) {
+      return {
+        ok: true,
+        version: okBody.version,
+        draftId: okBody.draftId,
+        savedAt: okBody.savedAt,
+      }
     }
 
     return {
