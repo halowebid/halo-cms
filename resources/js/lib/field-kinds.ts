@@ -16,6 +16,7 @@ export const fieldKinds: { value: FieldKind; label: string }[] = [
   { value: "url", label: "URL" },
   { value: "boolean", label: "Yes or no" },
   { value: "integer", label: "Whole number" },
+  { value: "bigint", label: "Big integer" },
   { value: "decimal", label: "Decimal" },
   { value: "money", label: "Money" },
   { value: "date", label: "Date" },

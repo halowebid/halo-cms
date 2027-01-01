@@ -274,6 +274,7 @@ export function ScalarConstraintSection({
     )
 
   if (
+    field.kind === "bigint" ||
     field.kind === "decimal" ||
     field.kind === "money" ||
     field.kind === "measurement"
@@ -655,7 +656,7 @@ export function DecimalConstraints({
         <Input
           id={`field-mindec-${localId}`}
           type="text"
-          inputMode="decimal"
+          inputMode={field.kind === "bigint" ? "text" : "decimal"}
           value={constraints.minDecimal ?? ""}
           onChange={changeMinDecimal}
         />
@@ -665,22 +666,24 @@ export function DecimalConstraints({
         <Input
           id={`field-maxdec-${localId}`}
           type="text"
-          inputMode="decimal"
+          inputMode={field.kind === "bigint" ? "text" : "decimal"}
           value={constraints.maxDecimal ?? ""}
           onChange={changeMaxDecimal}
         />
       </Stack>
-      <Stack>
-        <Label htmlFor={`field-scale-${localId}`}>Max decimal places</Label>
-        <Input
-          id={`field-scale-${localId}`}
-          type="number"
-          min={0}
-          max={field.kind === "money" ? 6 : 18}
-          value={constraints.scale ?? ""}
-          onChange={changeScale}
-        />
-      </Stack>
+      {field.kind !== "bigint" && (
+        <Stack>
+          <Label htmlFor={`field-scale-${localId}`}>Max decimal places</Label>
+          <Input
+            id={`field-scale-${localId}`}
+            type="number"
+            min={0}
+            max={field.kind === "money" ? 6 : 18}
+            value={constraints.scale ?? ""}
+            onChange={changeScale}
+          />
+        </Stack>
+      )}
       {field.kind === "money" && (
         <Stack>
           <Label htmlFor={`field-currencies-${localId}`}>

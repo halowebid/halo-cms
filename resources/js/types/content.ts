@@ -7,6 +7,7 @@ export type FieldKind =
   | "url"
   | "boolean"
   | "integer"
+  | "bigint"
   | "decimal"
   | "money"
   | "date"

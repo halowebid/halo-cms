@@ -431,6 +431,7 @@ const inputByKind: Record<FieldKind, ComponentType<InputProps>> = {
   url: ScalarTextInput,
   boolean: BooleanInput,
   integer: ScalarTextInput,
+  bigint: ScalarTextInput,
   decimal: ScalarTextInput,
   money: MoneyInput,
   date: DateInput,

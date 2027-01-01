@@ -1636,6 +1636,7 @@ const groups: { title: string; icon: typeof TypeIcon; kinds: FieldKind[] }[] = [
     icon: HashIcon,
     kinds: [
       "integer",
+      "bigint",
       "decimal",
       "money",
       "measurement",

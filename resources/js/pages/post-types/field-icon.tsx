@@ -51,6 +51,7 @@ const icons = {
   url: LinkIcon,
   slug: RouteIcon,
   integer: HashIcon,
+  bigint: HashIcon,
   decimal: PiIcon,
   money: BanknoteIcon,
   measurement: RulerIcon,
