@@ -695,6 +695,22 @@ const youtubeIdRegex = /^[A-Za-z0-9_-]{11}$/
 
 const vimeoIdRegex = /^[0-9]{4,16}$/
 
+export function validBlockLink(url: string) {
+  if (
+    !url ||
+    new TextEncoder().encode(url).length > 2048 ||
+    /[\\\r\n\t]/.test(url) ||
+    url.includes("\0")
+  )
+    return false
+
+  if (url.startsWith("#") || url.startsWith("/")) return !url.startsWith("//")
+
+  if (!/^(?:https?:\/\/[^/]|mailto:[^/]|tel:[^/])/i.test(url)) return false
+
+  return URL.canParse(url)
+}
+
 export function parseEmbedURL(raw: string): {
   provider: EmbedProvider
   embedId: string

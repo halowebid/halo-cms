@@ -2,7 +2,7 @@ import type { ChangeEvent, MouseEvent } from "react"
 
 import { Link } from "@inertiajs/react"
 import { $createCodeNode, $isCodeNode } from "@lexical/code"
-import { TOGGLE_LINK_COMMAND } from "@lexical/link"
+import { $isLinkNode, TOGGLE_LINK_COMMAND } from "@lexical/link"
 import {
   INSERT_ORDERED_LIST_COMMAND,
   INSERT_UNORDERED_LIST_COMMAND,
@@ -16,6 +16,8 @@ import * as stylex from "@stylexjs/stylex"
 import {
   $createParagraphNode,
   $getSelection,
+  $getNodeByKey,
+  $createTextNode,
   $insertNodes,
   $isRangeSelection,
   FORMAT_TEXT_COMMAND,
@@ -46,12 +48,13 @@ import {
   UnlinkIcon,
   VideoIcon,
 } from "lucide-react"
-import { useState } from "react"
+import { useId, useState } from "react"
 
 import type { MediaAsset } from "@/types/content"
 
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { HStack } from "@/components/ui/hstack"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -78,6 +81,7 @@ import {
   createImageNode,
   createTOCNode,
   parseEmbedURL,
+  validBlockLink,
 } from "./lexical-nodes"
 
 const blockLabels = new Map<BlockType, string>([
@@ -395,36 +399,96 @@ export function InlineMarkControls({
 
 export function LinkPopoverControl({ isLink }: { isLink: boolean }) {
   const [editor] = useLexicalComposerContext()
+  const id = useId()
   const [open, setOpen] = useState(false)
   const [url, setUrl] = useState("")
+  const [label, setLabel] = useState("")
+  const [newTab, setNewTab] = useState(false)
+  const [invalid, setInvalid] = useState(false)
+  const [linkKey, setLinkKey] = useState<string | null>(null)
+
+  const changeOpen = useEventCallback((next: boolean) => {
+    if (next) {
+      const current = editor.getEditorState().read(() => {
+        const selection = $getSelection()
+
+        if (!$isRangeSelection(selection)) return null
+        const node = selection.anchor.getNode()
+        const link = $isLinkNode(node) ? node : node.getParent()
+
+        if (!$isLinkNode(link)) return null
+
+        return {
+          key: link.getKey(),
+          url: link.getURL(),
+          label: link.getTextContent(),
+          newTab: link.getTarget() === "_blank",
+        }
+      })
+
+      setLinkKey(current?.key ?? null)
+      setLabel(current?.label ?? "")
+      setUrl(current?.url ?? "")
+      setNewTab(current?.newTab ?? false)
+      setInvalid(false)
+    }
+
+    setOpen(next)
+  })
+
+  const changeLabel = useEventCallback((event: ChangeEvent<HTMLInputElement>) =>
+    setLabel(event.target.value),
+  )
 
   const handleUrlChange = useEventCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
       setUrl(event.target.value)
+      setInvalid(false)
     },
   )
+
+  const close = useEventCallback(() => {
+    setOpen(false)
+    editor.focus()
+  })
 
   const applyLink = useEventCallback(() => {
     const trimmed = url.trim()
 
-    editor.dispatchCommand(
-      TOGGLE_LINK_COMMAND,
-      trimmed.length > 0 ? trimmed : null,
-    )
-    setOpen(false)
-    setUrl("")
-    editor.focus()
+    if (!validBlockLink(trimmed)) {
+      setInvalid(true)
+
+      return
+    }
+
+    const target = newTab ? "_blank" : null
+    const rel = "noopener noreferrer"
+
+    if (linkKey) {
+      editor.update(() => {
+        const link = $getNodeByKey(linkKey)
+
+        if (!$isLinkNode(link)) return
+        link.setURL(trimmed).setTarget(target).setRel(rel)
+
+        if (label !== link.getTextContent())
+          link.splice(0, link.getChildrenSize(), [
+            $createTextNode(label || trimmed),
+          ])
+        link.selectEnd()
+      })
+    } else
+      editor.dispatchCommand(TOGGLE_LINK_COMMAND, { url: trimmed, target, rel })
+    close()
   })
 
   const removeLink = useEventCallback(() => {
     editor.dispatchCommand(TOGGLE_LINK_COMMAND, null)
-    setOpen(false)
-    setUrl("")
-    editor.focus()
+    close()
   })
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={changeOpen}>
       <PopoverTrigger
         render={
           <Button
@@ -432,6 +496,7 @@ export function LinkPopoverControl({ isLink }: { isLink: boolean }) {
             size="icon-sm"
             variant={isLink ? "secondary" : "ghost"}
             aria-label="Insert or edit link"
+            onMouseDown={keepSelection}
             aria-pressed={isLink}
             title="Link"
           />
@@ -442,19 +507,48 @@ export function LinkPopoverControl({ isLink }: { isLink: boolean }) {
       <PopoverPopup align="start">
         <Box render={<div {...stylex.props(styles.popoverBody)} />}>
           <Stack>
-            <Label htmlFor="halo-rt-link-url">Link URL</Label>
+            {linkKey && (
+              <>
+                <Label htmlFor={`${id}-label`}>Link label</Label>
+                <Input
+                  id={`${id}-label`}
+                  value={label}
+                  onChange={changeLabel}
+                />
+              </>
+            )}
+            <Label htmlFor={id}>Link URL</Label>
             <Input
-              id="halo-rt-link-url"
+              id={id}
+              aria-invalid={invalid}
+              aria-describedby={invalid ? `${id}-error` : undefined}
               size="sm"
               value={url}
               placeholder="https://example.com or /about"
               onChange={handleUrlChange}
             />
+            {invalid && (
+              <Text role="alert" id={`${id}-error`} tone="destructive">
+                Enter a valid link: HTTP, HTTPS, mailto, tel, /path or
+                #fragment.
+              </Text>
+            )}
             <HStack>
+              <Checkbox
+                id={`${id}-new`}
+                checked={newTab}
+                onCheckedChange={setNewTab}
+              />
+              <Label htmlFor={`${id}-new`}>Open in new tab</Label>
+            </HStack>
+            <HStack>
+              <Button type="button" size="sm" variant="ghost" onClick={close}>
+                Cancel
+              </Button>
               <Button type="button" size="sm" onClick={applyLink}>
                 Apply link
               </Button>
-              {isLink && (
+              {linkKey && (
                 <Button
                   type="button"
                   size="sm"

@@ -63,6 +63,7 @@ import {
   readActiveSelectionState,
   readSlashTrigger,
   serializeInitialEditorState,
+  validBlockLink,
   type SlashTriggerState,
 } from "./lexical-nodes"
 import { LexicalToolbar } from "./lexical-toolbar"
@@ -627,7 +628,7 @@ export function RichTextFieldInput({
           )}
         </Box>
         <HistoryPlugin />
-        <LinkPlugin />
+        <LinkPlugin validateUrl={validBlockLink} />
         {preset !== "compact" && <ListPlugin />}
         {preset !== "compact" && <TablePlugin />}
         {preset === "page" && <HorizontalRulePlugin />}
