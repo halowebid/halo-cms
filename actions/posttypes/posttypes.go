@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/halowebid/halo-cms/models"
 	gonanoid "github.com/matoous/go-nanoid/v2"
@@ -1062,6 +1063,36 @@ func DraftRevisions(ctx context.Context) (map[string]string, error) {
 	return revisions, nil
 }
 
+// DeliveryTypeName is shared by GraphQL and OpenAPI.
+func DeliveryTypeName(key string) string {
+	parts := strings.FieldsFunc(key, func(r rune) bool { return r == '_' || r == '-' })
+	var b strings.Builder
+	for _, p := range parts {
+		if p == "" {
+			continue
+		}
+		r := []rune(p)
+		r[0] = unicode.ToUpper(r[0])
+		b.WriteString(string(r))
+	}
+	return b.String()
+}
+
+func checkDeliveryNames(key string, rows []typeRow) error {
+	name := DeliveryTypeName(key)
+	for _, other := range rows {
+		if other.ActiveID == "" || other.Key == key {
+			continue
+		}
+		existing := DeliveryTypeName(other.Key)
+		// Mutation lookup ignores case. Connection types use an exact suffix.
+		if strings.EqualFold(name, existing) || name == existing+"Connection" || existing == name+"Connection" {
+			return invalid("The generated API name conflicts with post type " + other.Key + ". Use a different key.")
+		}
+	}
+	return nil
+}
+
 func Activate(ctx context.Context, actor, id, candidateID, activeID string, linked map[string]string) error {
 	if activeID != "" && candidateID != activeID {
 		if err := prepareProjections(ctx, ProjectionBatch{TypeID: id, SchemaID: candidateID, Limit: projectionBatchSize}); err != nil {
@@ -1151,7 +1182,13 @@ func Activate(ctx context.Context, actor, id, candidateID, activeID string, link
 				return invalid("A linked definition was not found.")
 			}
 		}
+		if err := checkDeliveryNames(candidate.Key, rows); err != nil {
+			return err
+		}
 		for _, target := range selected {
+			if err := checkDeliveryNames(target.Key, rows); err != nil {
+				return err
+			}
 			definition, _, err := loadRevision(ctx, target.ID, target.CandidateID)
 			if err != nil {
 				return err

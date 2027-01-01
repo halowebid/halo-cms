@@ -62,7 +62,7 @@ func GenerateOpenAPI(ctx context.Context, publicOnly bool) ([]byte, error) {
 			continue
 		}
 		fields := visibleFields(pt, policy, Caller{Anonymous: publicOnly})
-		schemaName := pascalCase(pt.Key) + "Document"
+		schemaName := posttypes.DeliveryTypeName(pt.Key) + "Document"
 		schemas[schemaName] = buildOpenAPIDocumentSchema(pt, fields)
 
 		basePath := "/api/v2/" + pt.Key

@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/models"
@@ -174,7 +173,7 @@ func introspectSchema(ctx context.Context, caller Caller, activeByKey map[string
 			fieldNames = append(fieldNames, map[string]string{"name": f.Key, "kind": f.Kind})
 		}
 		typesList = append(typesList, map[string]any{
-			"name":   pascalCase(pt.Key),
+			"name":   posttypes.DeliveryTypeName(pt.Key),
 			"key":    pt.Key,
 			"kind":   pt.Kind,
 			"fields": fieldNames,
@@ -229,7 +228,7 @@ func execGraphQLQueryField(ctx context.Context, caller Caller, activeByKey map[s
 		if err != nil {
 			return nil, err
 		}
-		return shapeGraphQLRecord(res.Data, sel.Selections, pascalCase(pt.Key)), nil
+		return shapeGraphQLRecord(res.Data, sel.Selections, posttypes.DeliveryTypeName(pt.Key)), nil
 	}
 
 	// Check if caller requested connection shape ({ nodes { ... } pageInfo { ... } }).
@@ -244,7 +243,7 @@ func execGraphQLQueryField(ctx context.Context, caller Caller, activeByKey map[s
 	if isConnection {
 		for _, child := range sel.Selections {
 			if child.Name != "nodes" && child.Name != "pageInfo" && child.Name != "__typename" {
-				return nil, &models.ValidationError{Message: fmt.Sprintf("Cannot query field %q on connection %q.", child.Name, pascalCase(pt.Key)+"Connection")}
+				return nil, &models.ValidationError{Message: fmt.Sprintf("Cannot query field %q on connection %q.", child.Name, posttypes.DeliveryTypeName(pt.Key)+"Connection")}
 			}
 		}
 		opts = buildQueryOptionsFromArgs(sel.Args, nodeSelections, pt)
@@ -263,7 +262,7 @@ func execGraphQLQueryField(ctx context.Context, caller Caller, activeByKey map[s
 	if isConnection {
 		nodes := make([]map[string]any, 0, len(listRes.Data))
 		for _, item := range listRes.Data {
-			nodes = append(nodes, shapeGraphQLRecord(item, nodeSelections, pascalCase(pt.Key)))
+			nodes = append(nodes, shapeGraphQLRecord(item, nodeSelections, posttypes.DeliveryTypeName(pt.Key)))
 		}
 		out := map[string]any{}
 		for _, child := range sel.Selections {
@@ -277,14 +276,14 @@ func execGraphQLQueryField(ctx context.Context, caller Caller, activeByKey map[s
 			case "pageInfo":
 				out[key] = listRes.Pagination
 			case "__typename":
-				out[key] = pascalCase(pt.Key) + "Connection"
+				out[key] = posttypes.DeliveryTypeName(pt.Key) + "Connection"
 			}
 		}
 		return out, nil
 	}
 	items := make([]map[string]any, 0, len(listRes.Data))
 	for _, item := range listRes.Data {
-		items = append(items, shapeGraphQLRecord(item, sel.Selections, pascalCase(pt.Key)))
+		items = append(items, shapeGraphQLRecord(item, sel.Selections, posttypes.DeliveryTypeName(pt.Key)))
 	}
 	return items, nil
 }
@@ -315,7 +314,7 @@ func validateGraphQLRecordSelection(ctx context.Context, caller Caller, pt model
 		f, ok := allowed[sel.Name]
 		if !ok {
 			return &models.ValidationError{
-				Message: fmt.Sprintf("Cannot query field %q on type %q.", sel.Name, pascalCase(pt.Key)),
+				Message: fmt.Sprintf("Cannot query field %q on type %q.", sel.Name, posttypes.DeliveryTypeName(pt.Key)),
 			}
 		}
 		if f.Kind == "relation" && len(sel.Selections) > 0 && f.Constraints != nil && f.Constraints.TargetTypeKey != "" {
@@ -349,7 +348,7 @@ func execGraphQLMutation(ctx context.Context, caller Caller, activeByKey map[str
 	}
 	var matched *models.PostType
 	for _, pt := range activeByKey {
-		if strings.EqualFold(pascalCase(pt.Key), rest) {
+		if strings.EqualFold(posttypes.DeliveryTypeName(pt.Key), rest) {
 			copyPT := pt
 			matched = &copyPT
 			break
@@ -391,7 +390,7 @@ func execGraphQLMutation(ctx context.Context, caller Caller, activeByKey map[str
 	if err != nil {
 		return nil, err
 	}
-	return shapeGraphQLRecord(res.Data, sel.Selections, pascalCase(matched.Key)), nil
+	return shapeGraphQLRecord(res.Data, sel.Selections, posttypes.DeliveryTypeName(matched.Key)), nil
 }
 
 func buildQueryOptionsFromArgs(args map[string]any, selections []gqlField, pt models.PostType) QueryOptions {
@@ -531,20 +530,6 @@ func asInt(v any) (int, bool) {
 	default:
 		return 0, false
 	}
-}
-
-func pascalCase(key string) string {
-	parts := strings.FieldsFunc(key, func(r rune) bool { return r == '_' || r == '-' })
-	var b strings.Builder
-	for _, p := range parts {
-		if p == "" {
-			continue
-		}
-		r := []rune(p)
-		r[0] = unicode.ToUpper(r[0])
-		b.WriteString(string(r))
-	}
-	return b.String()
 }
 
 var errQueryDepth = errors.New("Query nesting exceeds the depth limit.")
