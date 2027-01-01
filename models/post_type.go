@@ -97,20 +97,21 @@ type Constraints struct {
 }
 
 type Field struct {
-	ACFFieldKey string           `json:"acfFieldKey,omitempty"`
-	ID          string           `json:"id"`
-	Key         string           `json:"key"`
-	Label       string           `json:"label"`
-	Kind        string           `json:"kind"`
-	Required    bool             `json:"required"`
-	Unique      bool             `json:"unique,omitempty"`
-	Localized   bool             `json:"localized,omitempty"`
-	Help        string           `json:"help,omitempty"`
-	Tab         string           `json:"tab,omitempty"`
-	Constraints *Constraints     `json:"constraints,omitempty"`
-	Conditions  []FieldCondition `json:"conditions,omitempty"`
-	Fields      []Field          `json:"fields,omitempty"`
-	Layouts     []FieldLayout    `json:"layouts,omitempty"`
+	ACFFieldKey    string           `json:"acfFieldKey,omitempty"`
+	ID             string           `json:"id"`
+	Key            string           `json:"key"`
+	Label          string           `json:"label"`
+	Kind           string           `json:"kind"`
+	Required       bool             `json:"required"`
+	BooleanDefault *bool            `json:"booleanDefault,omitempty"`
+	Unique         bool             `json:"unique,omitempty"`
+	Localized      bool             `json:"localized,omitempty"`
+	Help           string           `json:"help,omitempty"`
+	Tab            string           `json:"tab,omitempty"`
+	Constraints    *Constraints     `json:"constraints,omitempty"`
+	Conditions     []FieldCondition `json:"conditions,omitempty"`
+	Fields         []Field          `json:"fields,omitempty"`
+	Layouts        []FieldLayout    `json:"layouts,omitempty"`
 }
 
 func (f Field) IsUnique() bool {

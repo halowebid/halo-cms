@@ -248,6 +248,9 @@ func validateFieldList(list []models.Field, ids, sources map[string]bool, depth 
 		default:
 			return invalid("Unsupported field kind.")
 		}
+		if field.BooleanDefault != nil && (field.Kind != "boolean" || depth != 0) {
+			return invalid("Only top-level boolean fields can have a boolean default.")
+		}
 		if field.Kind == "computed" && field.Required {
 			return invalid("Computed fields cannot be required.")
 		}

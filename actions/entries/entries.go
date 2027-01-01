@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -531,6 +532,13 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			}
 		} else if input.ExpectedDraft != "" {
 			return invalid("Invalid draft revision.")
+		}
+		if operation == "create" || creatingLocaleVariant {
+			for _, field := range pt.Fields {
+				if field.BooleanDefault != nil && (isDefault || field.Localized) {
+					values[field.ID] = json.RawMessage(strconv.FormatBool(*field.BooleanDefault))
+				}
+			}
 		}
 		if operation == "create" || operation == "update" || operation == "autosave" {
 			values, err = applyChanges(pt, scope, values, input, locale, !isDefault)
