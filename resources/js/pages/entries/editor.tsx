@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react"
+import type { ChangeEvent, ComponentProps, ReactNode } from "react"
 
 import { Form, Link, usePage } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
@@ -289,6 +289,13 @@ export function EntryEditor({
     autosave.schedule(next)
   })
 
+  const cancelInvalidJsonSave = useEventCallback(
+    (event: ChangeEvent<HTMLFormElement>) => {
+      if (event.currentTarget.querySelector("[data-json-field]:invalid"))
+        autosave.cancel()
+    },
+  )
+
   const copyUnsavedChanges = useEventCallback(() => {
     autosave.markCopied(valuesRef.current)
   })
@@ -369,6 +376,7 @@ export function EntryEditor({
         <Form
           action={formAction}
           method={formMethod}
+          onChange={cancelInvalidJsonSave}
           onError={handleFormError}
           onStart={autosave.cancel}
           onSuccess={resetPasswords}
