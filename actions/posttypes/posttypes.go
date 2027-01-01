@@ -242,7 +242,7 @@ func validateFieldList(list []models.Field, ids, sources map[string]bool, depth 
 			return invalid("Field localization requires enabled post-type locales on top-level fields.")
 		}
 		switch field.Kind {
-		case "text", "textarea", "markdown", "slug", "email", "url", "boolean", "integer", "bigint", "decimal", "money",
+		case "text", "textarea", "markdown", "slug", "email", "url", "boolean", "integer", "bigint", "decimal", "float", "money",
 			"date", "time", "datetime", "select", "multiselect", "radio", "checkbox_group", "json",
 			"color", "map", "measurement", "computed", "relation", "media", "richtext", "group", "repeater", "flexible":
 		default:
@@ -573,6 +573,19 @@ func validateConstraints(field models.Field) error {
 		if field.Kind == "bigint" {
 			if c.Scale != nil || (c.MinDecimal != "" && !models.ValidBigInteger(c.MinDecimal)) || (c.MaxDecimal != "" && !models.ValidBigInteger(c.MaxDecimal)) {
 				return invalid("Use whole number bounds with up to 63 digits and no decimal places.")
+			}
+		} else if field.Kind == "float" {
+			if c.Scale != nil {
+				return invalid("Use decimal fields to set a scale.")
+			}
+			for _, bound := range []string{c.MinDecimal, c.MaxDecimal} {
+				if bound == "" {
+					continue
+				}
+				var value float64
+				if err := json.Unmarshal([]byte(bound), &value); err != nil {
+					return invalid("Enter a finite number for each float bound.")
+				}
 			}
 		} else if field.Kind != "decimal" && field.Kind != "money" && field.Kind != "measurement" {
 			return invalid("Decimal bounds are only valid on decimal, money, or measurement fields.")

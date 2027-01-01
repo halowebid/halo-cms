@@ -665,6 +665,20 @@ func validateFieldValue(field models.Field, raw json.RawMessage) (json.RawMessag
 			}
 		}
 		return raw, ""
+	case "float":
+		var value *float64
+		if json.Unmarshal(raw, &value) != nil || value == nil {
+			return nil, "Enter a finite number."
+		}
+		encoded, err := json.Marshal(*value)
+		if err != nil {
+			return nil, "Enter a finite number."
+		}
+		// Compare the stored JSON number, including subnormal values, with the configured bounds.
+		if _, msg := validateDecimalString(string(encoded), field.Constraints, 324); msg != "" {
+			return nil, msg
+		}
+		return encoded, ""
 	case "bigint":
 		var s string
 		if json.Unmarshal(raw, &s) != nil || (s != "" && !models.ValidBigInteger(s)) {

@@ -192,6 +192,8 @@ func openAPIFieldSchema(f models.Field) map[string]any {
 	switch f.Kind {
 	case "boolean":
 		return map[string]any{"type": []string{"boolean", "null"}}
+	case "float":
+		return map[string]any{"type": []string{"number", "null"}, "format": "double"}
 	case "integer":
 		return map[string]any{"type": []string{"integer", "null"}}
 	case "money":
