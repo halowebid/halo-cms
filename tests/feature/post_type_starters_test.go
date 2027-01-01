@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/halowebid/halo-cms/actions/entries"
@@ -230,6 +231,59 @@ func TestPostTypeStarterAccess(t *testing.T) {
 	member := client.NewBrowser()
 	member.Post("/auth/login", url.Values{"email": {"member@example.com"}, "password": {password}}).AssertRedirect("/dashboard")
 	member.Get(postTypesPath + "/create").AssertStatus(403)
+}
+
+func TestStarterRevisionKeepsSavedDefinitions(t *testing.T) {
+	client := tests.New(t)
+	// Represent an older blog template with two fields and a different title label.
+	prior := []models.Field{{Key: "title", Label: "Headline", Kind: "text", Required: true}, {Key: "body", Label: "Story", Kind: "richtext", Constraints: &models.Constraints{EditorPreset: "article"}, Required: true}}
+	save := func(key string, fields []models.Field) {
+		t.Helper()
+		raw, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client.Post(postTypesPath, url.Values{"starterKey": {"blog_post"}, "label": {"Article"}, "plural": {"Articles"}, "key": {key}, "kind": {"collection"}, "fieldsJson": {string(raw)}}).AssertValid()
+	}
+	save("archive_posts", prior)
+	var original models.PostType
+	client.Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types", func(items []models.PostType) bool {
+			if len(items) != 1 {
+				return false
+			}
+			original = items[0]
+			return len(original.Fields) == 2 && original.Fields[0].Label == "Headline"
+		}).Etc()
+	})
+	var current models.PostType
+	client.NewBrowser().Get(postTypesPath + "/create").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("starters", func(items []starterProps) bool {
+			for _, item := range items {
+				if item.Key == "blog_post" {
+					current = item.Definition
+					return len(current.Fields) > len(prior) && current.Fields[0].Label != "Headline"
+				}
+			}
+			return false
+		}).Etc()
+	})
+	save(current.Key, current.Fields)
+	client.NewBrowser().Get(postTypesPath).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("types", func(items []models.PostType) bool {
+			var unchanged, fresh bool
+			for _, item := range items {
+				switch item.Key {
+				case original.Key:
+					unchanged = reflect.DeepEqual(item, original)
+				case current.Key:
+					fresh = item.ID != original.ID && item.CandidateID != original.CandidateID && len(item.Fields) == len(current.Fields) && item.Fields[0].ID != original.Fields[0].ID
+				}
+			}
+			return unchanged && fresh
+		}).Etc()
+	})
+	client.AssertDatabaseEmpty("documents")
 }
 
 func starterArticle(text string) entries.LexicalDocument {
