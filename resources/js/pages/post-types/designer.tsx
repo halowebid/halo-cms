@@ -1361,7 +1361,8 @@ function fieldPermissions(
   const uniqueLocked = locked && !activeField?.unique && field.kind !== "slug"
 
   const translatable =
-    field.kind !== "relation" || !field.constraints?.inverseCardinality
+    field.kind !== "password" &&
+    (field.kind !== "relation" || !field.constraints?.inverseCardinality)
 
   return { requiredLocked, uniqueLocked, translatable }
 }
@@ -1487,7 +1488,10 @@ export function FieldSettings({
           value === "relation"
             ? { cardinality: "one", inverseCardinality: "one", inverseKey: "" }
             : undefined,
-        localized: value === "relation" ? undefined : field.localized,
+        localized:
+          value === "relation" || value === "password"
+            ? undefined
+            : field.localized,
         unique: undefined,
       })
   })
@@ -1661,7 +1665,16 @@ const groups: { title: string; icon: typeof TypeIcon; kinds: FieldKind[] }[] = [
   {
     title: "Text and links",
     icon: TypeIcon,
-    kinds: ["text", "textarea", "markdown", "richtext", "email", "url", "slug"],
+    kinds: [
+      "text",
+      "textarea",
+      "markdown",
+      "richtext",
+      "email",
+      "password",
+      "url",
+      "slug",
+    ],
   },
   {
     title: "Numbers and dates",

@@ -4,6 +4,7 @@ export type FieldKind =
   | "markdown"
   | "slug"
   | "email"
+  | "password"
   | "url"
   | "boolean"
   | "integer"

@@ -388,6 +388,8 @@ function inputTypeFor(kind: Field["kind"]) {
   if (kind === "integer" || kind === "decimal" || kind === "float")
     return "number"
 
+  if (kind === "password") return "password"
+
   if (kind === "email") return "email"
 
   if (kind === "url") return "url"
@@ -418,12 +420,15 @@ export function ScalarTextInput({
 
   const isInt = field.kind === "integer"
   const fractional = field.kind === "decimal" || field.kind === "float"
-  const isText = field.kind === "text" || field.kind === "email"
+
+  const isText =
+    field.kind === "text" || field.kind === "email" || field.kind === "password"
 
   return (
     <Input
       id={controlId}
       type={inputTypeFor(field.kind)}
+      autoComplete={field.kind === "password" ? "new-password" : undefined}
       inputMode={fractional ? "decimal" : undefined}
       step={
         fractional ? 0.01 : isInt ? (field.constraints?.step ?? 1) : undefined
@@ -432,7 +437,7 @@ export function ScalarTextInput({
       max={isInt ? field.constraints?.max : undefined}
       minLength={isText ? field.constraints?.minLength : undefined}
       maxLength={isText ? field.constraints?.maxLength : undefined}
-      value={textValue(value)}
+      value={field.kind === "password" ? undefined : textValue(value)}
       disabled={preview}
       aria-invalid={error ? true : undefined}
       aria-describedby={describedBy}
@@ -459,6 +464,7 @@ const inputByKind: Record<FieldKind, ComponentType<InputProps>> = {
   markdown: MarkdownInput,
   slug: SlugInput,
   email: ScalarTextInput,
+  password: ScalarTextInput,
   url: ScalarTextInput,
   boolean: BooleanInput,
   integer: ScalarTextInput,

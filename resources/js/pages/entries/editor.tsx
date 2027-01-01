@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import type { ComponentProps, ReactNode } from "react"
 
 import { Form, Link, usePage } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
@@ -138,6 +138,49 @@ interface EntryEditorProps {
   pendingReleases?: PendingReleaseSummary[]
 }
 
+interface PasswordChanges {
+  dirty: boolean
+  resetPasswords: () => void
+  submitChanges: NonNullable<ComponentProps<typeof Form>["transform"]>
+  changePassword: (id: string, value: FieldValue) => boolean
+}
+
+// Keep password edits out of autosave, preview and clipboard data.
+export function usePasswordChanges(
+  fields: Field[],
+  changes: Record<string, FieldValue>,
+  clear: string[],
+): PasswordChanges {
+  const [passwords, setPasswords] = useState<Record<string, FieldValue>>({})
+
+  const dirty = [
+    Object.keys(changes).length,
+    clear.length,
+    ...Object.values(passwords),
+  ].some(Boolean)
+
+  const resetPasswords = useEventCallback(() => setPasswords({}))
+
+  const submitChanges: NonNullable<ComponentProps<typeof Form>["transform"]> =
+    useEventCallback((data) => {
+      return {
+        ...data,
+        changesJson: JSON.stringify({ ...changes, ...passwords }),
+      }
+    })
+
+  const changePassword = useEventCallback((id: string, value: FieldValue) => {
+    if (!fields.some((field) => field.id === id && field.kind === "password"))
+      return false
+
+    setPasswords((current) => ({ ...current, [id]: value }))
+
+    return true
+  })
+
+  return { dirty, resetPasswords, submitChanges, changePassword }
+}
+
 export function EntryEditor({
   postType,
   entry,
@@ -233,9 +276,12 @@ export function EntryEditor({
     baselineEntry,
   )
 
-  const dirty = Object.keys(changes).length > 0 || clear.length > 0
+  const { dirty, resetPasswords, submitChanges, changePassword } =
+    usePasswordChanges(postType.fields, changes, clear)
 
   const changeValue = useEventCallback((id: string, value: FieldValue) => {
+    if (changePassword(id, value)) return
+
     const next = { ...valuesRef.current, [id]: value }
 
     valuesRef.current = next
@@ -325,6 +371,8 @@ export function EntryEditor({
           method={formMethod}
           onError={handleFormError}
           onStart={autosave.cancel}
+          onSuccess={resetPasswords}
+          transform={submitChanges}
         >
           {({ errors, processing }) => (
             <Box render={<div {...stylex.props(styles.form)} />}>
@@ -345,11 +393,6 @@ export function EntryEditor({
                 value={autosave.operationId}
               />
               <input type="hidden" name="locale" value={currentLocale} />
-              <input
-                type="hidden"
-                name="changesJson"
-                value={JSON.stringify(changes)}
-              />
               <input
                 type="hidden"
                 name="clearJson"
@@ -1179,6 +1222,7 @@ export function EntryField({
       )}
       {!field.required &&
         field.kind !== "computed" &&
+        field.kind !== "password" &&
         field.kind !== "relation" &&
         !lockedShared &&
         value != null && (

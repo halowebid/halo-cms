@@ -13,6 +13,7 @@ export const fieldKinds: { value: FieldKind; label: string }[] = [
   { value: "markdown", label: "Markdown" },
   { value: "slug", label: "Slug" },
   { value: "email", label: "Email" },
+  { value: "password", label: "Password" },
   { value: "url", label: "URL" },
   { value: "boolean", label: "Yes or no" },
   { value: "integer", label: "Whole number" },
