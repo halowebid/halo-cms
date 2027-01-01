@@ -7,6 +7,7 @@ var All = []laravel.Command{
 	&Inspire{},
 	&NotifyContact{},
 	&ProcessReleases{},
+	&RebuildProjections{},
 	&RehearseWordPress{},
 	&RunScheduledTasks{},
 }

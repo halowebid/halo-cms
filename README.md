@@ -199,6 +199,18 @@ trace with
 | `vp run check` | Check formatting and lint rules. |
 | `vp run types:check` | Check TypeScript types. |
 
+### Rebuild delivery projections
+
+After a restore, verify the target database and object files. Keep writes
+paused. Apply pending migrations, then run `go run . projections:rebuild`.
+This command replaces derived data for active schemas. It does not change
+content revisions or publish drafts. Compare public results for each locale
+and check file access before you enable writes.
+
+During a schema change, activation prepares the candidate in batches. If
+activation stops, retry the same candidate to resume. The previous schema
+stays active until the final check succeeds.
+
 ### Create a migration converter
 
 Run these commands from the repository root. Use a new plugin ID. The tool
