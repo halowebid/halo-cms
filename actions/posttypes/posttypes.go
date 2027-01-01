@@ -242,7 +242,7 @@ func validateFieldList(list []models.Field, ids, sources map[string]bool, depth 
 			return invalid("Field localization requires enabled post-type locales on top-level fields.")
 		}
 		switch field.Kind {
-		case "text", "textarea", "slug", "email", "url", "boolean", "integer", "decimal", "money",
+		case "text", "textarea", "markdown", "slug", "email", "url", "boolean", "integer", "decimal", "money",
 			"date", "time", "datetime", "select", "multiselect", "radio", "checkbox_group", "json",
 			"color", "map", "measurement", "computed", "relation", "media", "richtext", "group", "repeater", "flexible":
 		default:
@@ -537,7 +537,7 @@ func validateConstraints(field models.Field) error {
 		return nil
 	}
 	if c.MinLength != nil || c.MaxLength != nil || c.Pattern != "" {
-		if field.Kind != "text" && field.Kind != "textarea" && field.Kind != "slug" {
+		if field.Kind != "text" && field.Kind != "textarea" && field.Kind != "markdown" && field.Kind != "slug" {
 			return invalid("Text constraints are only valid on text or slug fields.")
 		}
 		if c.MinLength != nil && (*c.MinLength < 0 || *c.MinLength > 65536) {

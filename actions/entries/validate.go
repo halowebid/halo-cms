@@ -134,7 +134,7 @@ func validateScopeWithLocaleAccess(typeKey, locale string, scope models.AccessSc
 				fieldErrs.Add(path, msg)
 				continue
 			}
-			if isEmptyFieldValue(field, validated) && !field.Required && field.Kind != "text" && field.Kind != "textarea" {
+			if isEmptyFieldValue(field, validated) && !field.Required && field.Kind != "text" && field.Kind != "textarea" && field.Kind != "markdown" {
 				delete(values, id)
 				continue
 			}
@@ -559,7 +559,7 @@ func regenerateNestedIDs(fields []models.Field, values map[string]json.RawMessag
 
 func validateFieldValue(field models.Field, raw json.RawMessage) (json.RawMessage, string) {
 	switch field.Kind {
-	case "text", "textarea":
+	case "text", "textarea", "markdown":
 		var s string
 		if json.Unmarshal(raw, &s) != nil || len(s) > 65536 {
 			return nil, "Enter valid text up to 65,536 bytes."
@@ -1124,7 +1124,7 @@ func isEmptyFieldValue(field models.Field, raw json.RawMessage) bool {
 		return true
 	}
 	switch field.Kind {
-	case "text", "textarea", "slug", "email", "url", "decimal", "date", "time", "select", "radio", "color":
+	case "text", "textarea", "markdown", "slug", "email", "url", "decimal", "date", "time", "select", "radio", "color":
 		var s string
 		return json.Unmarshal(raw, &s) != nil || strings.TrimSpace(s) == ""
 	case "money":
