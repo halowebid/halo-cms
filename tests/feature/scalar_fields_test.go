@@ -229,6 +229,23 @@ func TestDateChoiceAndJSONFields(t *testing.T) {
 		"clearJson":      {"[]"},
 	}).AssertInvalid("form", "event_date", "doors_open", "starts_at", "format", "topics", "metadata")
 
+	invalidCalendar, err := json.Marshal(map[string]interface{}{
+		idByKey["title"]:      "Spring Summit",
+		idByKey["event_date"]: "2026-02-29",
+		idByKey["doors_open"]: "24:00",
+		idByKey["starts_at"]:  map[string]string{"value": "2026-06-10T10:00+07:00", "timezone": "UTC"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.From(workspace+"/create").Post(workspace, url.Values{
+		"schemaRevision": {pt.CandidateID},
+		"operationId":    {"invalidCalendarAndOffset"},
+		"changesJson":    {string(invalidCalendar)},
+		"clearJson":      {"[]"},
+	}).AssertInvalid("form", "event_date", "doors_open", "starts_at")
+	client.AssertDatabaseEmpty("documents")
+
 	// Reject end datetime before start datetime across timezones (10:00 UTC is after 10:00 Asia/Jakarta = 03:00 UTC).
 	badOrder, _ := json.Marshal(map[string]any{
 		idByKey["title"]:     "Timezone Check",
@@ -277,6 +294,8 @@ func TestDateChoiceAndJSONFields(t *testing.T) {
 		"clearJson":      {"[]"},
 	}).AssertValid().AssertInertia("entries/edit").
 		AssertProp("entry.values."+idByKey["event_date"], "2026-06-10").
+		AssertProp("entry.values."+idByKey["doors_open"], "09:30").
+		AssertProp("entry.values."+idByKey["starts_at"]+".value", "2026-06-10T10:00").
 		AssertProp("entry.values."+idByKey["starts_at"]+".timezone", "Asia/Jakarta").
 		AssertProp("entry.values."+idByKey["topics"]+".0", "cms").
 		AssertProp("entry.values."+idByKey["topics"]+".1", "go").
