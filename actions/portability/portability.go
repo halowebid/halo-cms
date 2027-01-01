@@ -390,19 +390,21 @@ func ApplyRestore(ctx context.Context, bundle ScopedBundle, opts RestoreOptions,
 			}
 		}
 		if slices.Contains(preview.Stages, "content") {
-			activeSchemaByType := map[string]string{}
-			allTypes, err := posttypes.List(ctx)
-			if err != nil {
-				return err
-			}
-			for _, pt := range allTypes {
-				activeSchemaByType[pt.ID] = pt.ActiveID
-				if activeSchemaByType[pt.ID] == "" {
-					activeSchemaByType[pt.ID] = pt.CandidateID
-				}
-			}
+			schemas := map[string]models.PostType{}
 			for _, doc := range bundle.Documents {
-				if err := restoreDocumentVariant(ctx, doc, activeSchemaByType[doc.TypeID], actor, now); err != nil {
+				pt, ok := schemas[doc.TypeID]
+				if !ok {
+					pt, err = posttypes.Get(ctx, doc.TypeID, true)
+					if errors.Is(err, models.ErrNotFound) {
+						pt, err = posttypes.Get(ctx, doc.TypeID, false)
+						pt.ActiveID = pt.CandidateID
+					}
+					if err != nil {
+						return err
+					}
+					schemas[doc.TypeID] = pt
+				}
+				if err := restoreDocumentVariant(ctx, doc, pt, actor, now); err != nil {
 					return err
 				}
 				res.RestoredDocuments++
@@ -537,7 +539,7 @@ func restorePostType(ctx context.Context, pt models.PostType, actor string, now 
 	return err
 }
 
-func restoreDocumentVariant(ctx context.Context, doc models.BackupDocument, schemaID, actor string, now time.Time) error {
+func restoreDocumentVariant(ctx context.Context, doc models.BackupDocument, pt models.PostType, actor string, now time.Time) error {
 	docExists, err := db.Table("documents").WhereEq("id", doc.ID).Exists(ctx)
 	if err != nil {
 		return err
@@ -615,13 +617,20 @@ func restoreDocumentVariant(ctx context.Context, doc models.BackupDocument, sche
 	if err := db.Table("content_revisions").Insert(ctx, db.Values{
 		"id":         revID,
 		"variant_id": variantID,
-		"schema_id":  schemaID,
+		"schema_id":  pt.ActiveID,
 		"parent_id":  "",
 		"payload":    string(payload),
 		"origin":     "restore_backup",
 		"actor":      actor,
 		"created_at": now,
 	}); err != nil {
+		return err
+	}
+	var projected map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &projected); err != nil {
+		return err
+	}
+	if err := posttypes.ProjectRevision(ctx, pt, revID, projected); err != nil {
 		return err
 	}
 	_, err = db.Table("document_variants").WhereEq("id", variantID).Update(ctx, db.Values{
