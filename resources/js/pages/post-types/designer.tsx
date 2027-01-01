@@ -1482,6 +1482,7 @@ export function FieldSettings({
     if (value !== null)
       patchField({
         kind: value,
+        booleanDefault: undefined,
         constraints:
           value === "relation"
             ? { cardinality: "one", inverseCardinality: "one", inverseKey: "" }
@@ -1489,6 +1490,13 @@ export function FieldSettings({
         localized: value === "relation" ? undefined : field.localized,
         unique: undefined,
       })
+  })
+
+  const changeBooleanDefault = useEventCallback((value: string | null) => {
+    patchField({
+      booleanDefault:
+        value === "Yes" ? true : value === "No" ? false : undefined,
+    })
   })
 
   const changeRequired = useEventCallback((required: boolean) => {
@@ -1558,6 +1566,30 @@ export function FieldSettings({
               onCheckedChange={changeRequired}
             />
             <Label htmlFor={`required-${localId}`}>Required</Label>
+            {field.kind === "boolean" && (
+              <Stack>
+                <Label htmlFor={`default-${localId}`}>Default value</Label>
+                <Select
+                  value={
+                    field.booleanDefault === undefined
+                      ? "No default"
+                      : field.booleanDefault
+                        ? "Yes"
+                        : "No"
+                  }
+                  onValueChange={changeBooleanDefault}
+                >
+                  <SelectTrigger id={`default-${localId}`}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectPopup>
+                    <SelectItem value="No default">No default</SelectItem>
+                    <SelectItem value="Yes">Yes</SelectItem>
+                    <SelectItem value="No">No</SelectItem>
+                  </SelectPopup>
+                </Select>
+              </Stack>
+            )}
           </HStack>
           {hasLocales && translatable && (
             <HStack>

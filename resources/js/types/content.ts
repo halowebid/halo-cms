@@ -95,6 +95,7 @@ export interface Field {
   label: string
   kind: FieldKind
   required: boolean
+  booleanDefault?: boolean
   unique?: boolean
   localized?: boolean
   help?: string

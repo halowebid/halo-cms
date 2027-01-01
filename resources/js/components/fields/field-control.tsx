@@ -153,6 +153,7 @@ export function FieldInput(props: InputProps) {
 }
 
 export function BooleanInput({
+  field,
   value,
   onChange,
   preview,
@@ -163,6 +164,32 @@ export function BooleanInput({
   const changeBoolean = useEventCallback((checked: boolean) => {
     onChange?.(checked)
   })
+
+  const changeOptional = useEventCallback((choice: string | null) => {
+    onChange?.(choice === "Yes" ? true : choice === "No" ? false : null)
+  })
+
+  if (!field.required)
+    return (
+      <Select
+        disabled={preview}
+        value={value === true ? "Yes" : value === false ? "No" : "Not set"}
+        onValueChange={changeOptional}
+      >
+        <SelectTrigger
+          id={controlId}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectPopup>
+          <SelectItem value="Not set">Not set</SelectItem>
+          <SelectItem value="Yes">Yes</SelectItem>
+          <SelectItem value="No">No</SelectItem>
+        </SelectPopup>
+      </Select>
+    )
 
   return (
     <Checkbox

@@ -96,7 +96,10 @@ function initialEntryValues(
   return Object.fromEntries(
     postType.fields
       .filter((field) => field.kind === "boolean")
-      .map((field) => [field.id, false]),
+      .map((field) => [
+        field.id,
+        field.booleanDefault ?? (field.required ? false : null),
+      ]),
   )
 }
 
