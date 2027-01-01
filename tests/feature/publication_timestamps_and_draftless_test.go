@@ -92,7 +92,7 @@ func TestPublicationTimestampsAndDraftDisabledImmediateSave(t *testing.T) {
 	}
 
 	// 2. Draft-disabled type (`draftsDisabled: true`): every save is immediately live/current (D08)!
-	fieldsJSON, _ := json.Marshal([]models.Field{{Key: "message", Label: "Message", Kind: "text", Required: true}})
+	fieldsJSON, _ := json.Marshal([]models.Field{{Key: "message", Label: "Message", Kind: "text", Required: true}, {Key: "email", Label: "Email", Kind: "email"}})
 	res := auth.Post("/dashboard/post-types", url.Values{
 		"label":          {"Announcement"},
 		"plural":         {"Announcements"},
@@ -114,6 +114,11 @@ func TestPublicationTimestampsAndDraftDisabledImmediateSave(t *testing.T) {
 	}).AssertValid()
 
 	msgFieldID := annType.Fields[0].ID
+	invalidEmail, err := json.Marshal(map[string]string{msgFieldID: "Invalid notice", annType.Fields[1].ID: "incomplete"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth.From("/dashboard/content/"+annTypeID+"/create").Post("/dashboard/content/"+annTypeID, url.Values{"schemaRevision": {annType.CandidateID}, "operationId": {"draftless-email"}, "changesJson": {string(invalidEmail)}, "clearJson": {"[]"}}).AssertInvalid("form", "email")
 	v1, _ := json.Marshal(map[string]any{msgFieldID: "Immediate Live Notice"})
 	auth.Post("/dashboard/content/"+annTypeID, url.Values{
 		"schemaRevision": {annType.CandidateID}, "operationId": {"d08-ann-1"}, "changesJson": {string(v1)}, "clearJson": {"[]"},

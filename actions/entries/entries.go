@@ -945,7 +945,7 @@ func applyChanges(pt models.PostType, scope models.AccessScope, values map[strin
 		delete(values, key)
 	}
 	fieldErrs := models.FieldErrors{}
-	if err := validateScopeWithLocaleAccess(pt.Key, locale, scope, fields, values, "", fieldErrs, true); err != nil {
+	if err := (fieldValidator{draft: !pt.DraftsDisabled}).validateScopeWithLocaleAccess(pt.Key, locale, scope, fields, values, "", fieldErrs, true); err != nil {
 		return nil, err
 	}
 	if len(fieldErrs) > 0 {

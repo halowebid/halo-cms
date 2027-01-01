@@ -56,7 +56,7 @@ func TestScalarFieldsValidationAndUniqueness(t *testing.T) {
 		idByKey["title"]:   "A",
 		idByKey["slug"]:    "dashboard",
 		idByKey["sku"]:     "ABC",
-		idByKey["email"]:   "not-an-email",
+		idByKey["email"]:   false,
 		idByKey["website"]: "javascript:alert(1)",
 		idByKey["rating"]:  6,
 		idByKey["weight"]:  "1.2345",

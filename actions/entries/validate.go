@@ -73,15 +73,17 @@ func joinPath(parts ...string) string {
 	return strings.Join(filtered, ".")
 }
 
-func validateScope(fields []models.Field, values map[string]json.RawMessage, prefix string, fieldErrs models.FieldErrors, enforceRequired bool) error {
-	return validateScopeWithAccess("", models.FullAccess(""), fields, values, prefix, fieldErrs, enforceRequired)
+type fieldValidator struct{ draft bool }
+
+func (validator fieldValidator) validateScope(fields []models.Field, values map[string]json.RawMessage, prefix string, fieldErrs models.FieldErrors, enforceRequired bool) error {
+	return validator.validateScopeWithAccess("", models.FullAccess(""), fields, values, prefix, fieldErrs, enforceRequired)
 }
 
-func validateScopeWithAccess(typeKey string, scope models.AccessScope, fields []models.Field, values map[string]json.RawMessage, prefix string, fieldErrs models.FieldErrors, enforceRequired bool) error {
-	return validateScopeWithLocaleAccess(typeKey, "", scope, fields, values, prefix, fieldErrs, enforceRequired)
+func (validator fieldValidator) validateScopeWithAccess(typeKey string, scope models.AccessScope, fields []models.Field, values map[string]json.RawMessage, prefix string, fieldErrs models.FieldErrors, enforceRequired bool) error {
+	return validator.validateScopeWithLocaleAccess(typeKey, "", scope, fields, values, prefix, fieldErrs, enforceRequired)
 }
 
-func validateScopeWithLocaleAccess(typeKey, locale string, scope models.AccessScope, fields []models.Field, values map[string]json.RawMessage, prefix string, fieldErrs models.FieldErrors, enforceRequired bool) error {
+func (validator fieldValidator) validateScopeWithLocaleAccess(typeKey, locale string, scope models.AccessScope, fields []models.Field, values map[string]json.RawMessage, prefix string, fieldErrs models.FieldErrors, enforceRequired bool) error {
 	byID := make(map[string]models.Field, len(fields))
 	byKey := make(map[string]models.Field, len(fields))
 	for _, field := range fields {
@@ -105,7 +107,7 @@ func validateScopeWithLocaleAccess(typeKey, locale string, scope models.AccessSc
 		case "computed":
 			continue
 		case "group":
-			normalized, err := validateGroupValue(field, raw, path, fieldErrs, childRequired)
+			normalized, err := validator.validateGroupValue(field, raw, path, fieldErrs, childRequired)
 			if err != nil {
 				return err
 			}
@@ -113,7 +115,7 @@ func validateScopeWithLocaleAccess(typeKey, locale string, scope models.AccessSc
 				values[id] = normalized
 			}
 		case "repeater":
-			normalized, err := validateRepeaterValue(field, raw, path, fieldErrs, childRequired)
+			normalized, err := validator.validateRepeaterValue(field, raw, path, fieldErrs, childRequired)
 			if err != nil {
 				return err
 			}
@@ -121,7 +123,7 @@ func validateScopeWithLocaleAccess(typeKey, locale string, scope models.AccessSc
 				values[id] = normalized
 			}
 		case "flexible":
-			normalized, err := validateFlexibleValue(field, raw, path, fieldErrs, childRequired)
+			normalized, err := validator.validateFlexibleValue(field, raw, path, fieldErrs, childRequired)
 			if err != nil {
 				return err
 			}
@@ -129,7 +131,7 @@ func validateScopeWithLocaleAccess(typeKey, locale string, scope models.AccessSc
 				values[id] = normalized
 			}
 		default:
-			validated, msg := validateFieldValue(field, raw)
+			validated, msg := validator.validateFieldValue(field, raw)
 			if msg != "" {
 				fieldErrs.Add(path, msg)
 				continue
@@ -301,13 +303,13 @@ func computeFieldFormula(formula string, byKey map[string]models.Field, values m
 	}
 }
 
-func validateGroupValue(field models.Field, raw json.RawMessage, path string, fieldErrs models.FieldErrors, enforceRequired bool) (json.RawMessage, error) {
+func (validator fieldValidator) validateGroupValue(field models.Field, raw json.RawMessage, path string, fieldErrs models.FieldErrors, enforceRequired bool) (json.RawMessage, error) {
 	var nested map[string]json.RawMessage
 	if json.Unmarshal(raw, &nested) != nil || nested == nil {
 		fieldErrs.Add(path, "Enter valid group fields.")
 		return nil, nil
 	}
-	if err := validateScope(field.Fields, nested, path, fieldErrs, enforceRequired); err != nil {
+	if err := validator.validateScope(field.Fields, nested, path, fieldErrs, enforceRequired); err != nil {
 		return nil, err
 	}
 	encoded, err := json.Marshal(nested)
@@ -317,7 +319,7 @@ func validateGroupValue(field models.Field, raw json.RawMessage, path string, fi
 	return encoded, nil
 }
 
-func validateRepeaterValue(field models.Field, raw json.RawMessage, path string, fieldErrs models.FieldErrors, enforceRequired bool) (json.RawMessage, error) {
+func (validator fieldValidator) validateRepeaterValue(field models.Field, raw json.RawMessage, path string, fieldErrs models.FieldErrors, enforceRequired bool) (json.RawMessage, error) {
 	var rows []repeaterRow
 	if jsonv2.Unmarshal(raw, &rows, jsonv2.RejectUnknownMembers(true)) != nil || rows == nil {
 		fieldErrs.Add(path, "Enter valid repeater rows.")
@@ -346,7 +348,7 @@ func validateRepeaterValue(field models.Field, raw json.RawMessage, path string,
 		if row.Values == nil {
 			row.Values = map[string]json.RawMessage{}
 		}
-		if err := validateScope(field.Fields, row.Values, joinPath(path, row.ID), fieldErrs, enforceRequired); err != nil {
+		if err := validator.validateScope(field.Fields, row.Values, joinPath(path, row.ID), fieldErrs, enforceRequired); err != nil {
 			return nil, err
 		}
 	}
@@ -357,7 +359,7 @@ func validateRepeaterValue(field models.Field, raw json.RawMessage, path string,
 	return encoded, nil
 }
 
-func validateFlexibleValue(field models.Field, raw json.RawMessage, path string, fieldErrs models.FieldErrors, enforceRequired bool) (json.RawMessage, error) {
+func (validator fieldValidator) validateFlexibleValue(field models.Field, raw json.RawMessage, path string, fieldErrs models.FieldErrors, enforceRequired bool) (json.RawMessage, error) {
 	var blocks []flexibleBlock
 	if jsonv2.Unmarshal(raw, &blocks, jsonv2.RejectUnknownMembers(true)) != nil || blocks == nil {
 		fieldErrs.Add(path, "Enter valid layout blocks.")
@@ -395,7 +397,7 @@ func validateFlexibleValue(field models.Field, raw json.RawMessage, path string,
 		if block.Values == nil {
 			block.Values = map[string]json.RawMessage{}
 		}
-		if err := validateScope(layout.Fields, block.Values, joinPath(path, block.ID), fieldErrs, enforceRequired); err != nil {
+		if err := validator.validateScope(layout.Fields, block.Values, joinPath(path, block.ID), fieldErrs, enforceRequired); err != nil {
 			return nil, err
 		}
 	}
@@ -557,7 +559,7 @@ func regenerateNestedIDs(fields []models.Field, values map[string]json.RawMessag
 	return nil
 }
 
-func validateFieldValue(field models.Field, raw json.RawMessage) (json.RawMessage, string) {
+func (validator fieldValidator) validateFieldValue(field models.Field, raw json.RawMessage) (json.RawMessage, string) {
 	switch field.Kind {
 	case "text", "textarea", "markdown":
 		var s string
@@ -594,7 +596,16 @@ func validateFieldValue(field models.Field, raw json.RawMessage) (json.RawMessag
 		if s == "" {
 			return raw, ""
 		}
-		if len(s) > 320 || strings.ContainsAny(s, " \t\r\n") {
+		if len(s) > 320 || strings.ContainsAny(s, "\r\n") {
+			return nil, "Enter a valid email address."
+		}
+		if msg := checkTextConstraints(field.Constraints, s); msg != "" {
+			return nil, msg
+		}
+		if validator.draft {
+			return raw, ""
+		}
+		if strings.ContainsAny(s, " \t") {
 			return nil, "Enter a valid email address."
 		}
 		parsed, err := mail.ParseAddress(s)

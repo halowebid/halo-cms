@@ -223,7 +223,7 @@ func RestoreRevision(ctx context.Context, scope models.AccessScope, typeID, docI
 			}
 		}
 		fieldErrs := models.FieldErrors{}
-		if err := validateScopeWithAccess(pt.Key, scope, pt.Fields, restored, "", fieldErrs, true); err != nil {
+		if err := (fieldValidator{draft: !pt.DraftsDisabled}).validateScopeWithAccess(pt.Key, scope, pt.Fields, restored, "", fieldErrs, true); err != nil {
 			return err
 		}
 		if len(fieldErrs) > 0 {

@@ -540,8 +540,8 @@ func validateConstraints(field models.Field) error {
 		return nil
 	}
 	if c.MinLength != nil || c.MaxLength != nil || c.Pattern != "" {
-		if field.Kind != "text" && field.Kind != "textarea" && field.Kind != "markdown" && field.Kind != "slug" {
-			return invalid("Text constraints are only valid on text or slug fields.")
+		if field.Kind != "text" && field.Kind != "textarea" && field.Kind != "markdown" && field.Kind != "email" && field.Kind != "slug" {
+			return invalid("Use text constraints only on text, textarea, Markdown, email or slug fields.")
 		}
 		if c.MinLength != nil && (*c.MinLength < 0 || *c.MinLength > 65536) {
 			return invalid("Minimum length must be between 0 and 65,536.")

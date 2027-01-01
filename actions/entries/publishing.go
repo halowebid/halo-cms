@@ -197,7 +197,7 @@ func PublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID st
 		values = mergeSharedAndLocalized(pt.Fields, published, values)
 	}
 	fieldErrors := models.FieldErrors{}
-	if err := validateScope(pt.Fields, values, "", fieldErrors, true); err != nil {
+	if err := (fieldValidator{}).validateScope(pt.Fields, values, "", fieldErrors, true); err != nil {
 		return err
 	}
 	if len(fieldErrors) > 0 {
