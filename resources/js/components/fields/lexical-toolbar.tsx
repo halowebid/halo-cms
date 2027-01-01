@@ -1,7 +1,7 @@
 import type { ChangeEvent, MouseEvent } from "react"
 
 import { Link } from "@inertiajs/react"
-import { $createCodeNode } from "@lexical/code"
+import { $createCodeNode, $isCodeNode } from "@lexical/code"
 import { TOGGLE_LINK_COMMAND } from "@lexical/link"
 import {
   INSERT_ORDERED_LIST_COMMAND,
@@ -128,6 +128,9 @@ export function LexicalToolbar({
           <ToolbarDivider />
         </>
       )}
+      {activeFormat.blockType === "code" && (
+        <CodeLanguageSelect language={activeFormat.language} />
+      )}
       <InlineMarkControls activeFormat={activeFormat} />
       <ToolbarDivider />
       <LinkPopoverControl isLink={activeFormat.isLink} />
@@ -245,6 +248,55 @@ export function BlockTypeSelect({ blockType }: { blockType: BlockType }) {
         </SelectPopup>
       </Select>
     </Box>
+  )
+}
+
+const codeLanguages = new Map([
+  ["plain", "Plain text"],
+  ["javascript", "JavaScript"],
+  ["typescript", "TypeScript"],
+  ["go", "Go"],
+  ["python", "Python"],
+  ["html", "HTML"],
+  ["css", "CSS"],
+  ["json", "JSON"],
+  ["sql", "SQL"],
+  ["bash", "Shell"],
+])
+
+export function CodeLanguageSelect({
+  language = "plain",
+}: {
+  language?: string
+}) {
+  const [editor] = useLexicalComposerContext()
+
+  const changeLanguage = useEventCallback((next: string | null) => {
+    if (!next || !codeLanguages.has(next)) return
+    editor.update(() => {
+      const selection = $getSelection()
+
+      if (!$isRangeSelection(selection)) return
+      const node = selection.anchor.getNode().getTopLevelElement()
+
+      if ($isCodeNode(node)) node.setLanguage(next)
+    })
+    editor.focus()
+  })
+
+  return (
+    <Select value={language} onValueChange={changeLanguage}>
+      <SelectTrigger aria-label="Code language" size="sm">
+        <SelectValue>{codeLanguages.get(language) ?? language}</SelectValue>
+      </SelectTrigger>
+      <SelectPopup>
+        {Array.from(codeLanguages, ([key, label]) => (
+          <SelectItem key={key} value={key}>
+            {label}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
   )
 }
 

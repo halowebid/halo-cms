@@ -56,6 +56,7 @@ export interface ActiveFormatState {
   code: boolean
   isLink: boolean
   blockType: BlockType
+  language?: string
 }
 
 export interface SlashTriggerState {
@@ -860,6 +861,9 @@ export function readActiveSelectionState(
       code: selection.hasFormat("code"),
       isLink: $isLinkNode(anchorNode) || $isLinkNode(parent),
       blockType,
+      language: $isCodeNode(topElement)
+        ? (topElement.getLanguage() ?? undefined)
+        : undefined,
     }
   })
 
