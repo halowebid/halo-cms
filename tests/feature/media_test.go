@@ -236,6 +236,11 @@ func TestMediaFieldValidationGalleryAndReferenceTracking(t *testing.T) {
 		"schemaRevision": {pt.CandidateID}, "operationId": {"mediaBadKind000000001"}, "changesJson": {string(badPayload)}, "clearJson": {"[]"},
 	}).AssertInvalid("cover")
 
+	badCardinality, _ := json.Marshal(map[string]any{ids["title"]: "Bad", ids["cover"]: []string{imgAsset.ID, fileAsset.ID}})
+	client.ActingAs(&admin).Post(workspace, url.Values{
+		"schemaRevision": {pt.CandidateID}, "operationId": {"mediaBadCount00000001"}, "changesJson": {string(badCardinality)}, "clearJson": {"[]"},
+	}).AssertInvalid("cover")
+
 	// Valid image cover + ordered gallery succeeds and increments referenceCount.
 	goodPayload, _ := json.Marshal(map[string]any{
 		ids["title"]:   "Launch Showcase",
@@ -262,10 +267,42 @@ func TestMediaFieldValidationGalleryAndReferenceTracking(t *testing.T) {
 		props.Where("entries", func(value []models.Entry) bool { list = value; return len(value) == 1 }).Etc()
 	})
 	clearCover, _ := json.Marshal([]string{ids["cover"]})
+	reordered, _ := json.Marshal(map[string]any{ids["gallery"]: []string{fileAsset.ID, imgAsset.ID}})
 	client.ActingAs(&admin).Patch(workspace+"/"+list[0].ID, url.Values{
 		"schemaRevision": {pt.CandidateID}, "expectedDraft": {list[0].DraftID}, "operationId": {"mediaDetachCover00001"},
-		"changesJson": {"{}"}, "clearJson": {string(clearCover)},
+		"changesJson": {string(reordered)}, "clearJson": {string(clearCover)},
 	}).AssertValid()
+	var reopened models.Entry
+	client.ActingAs(&admin).Get(workspace + "/" + list[0].ID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entry", func(entry models.Entry) bool {
+			reopened = entry
+			var gallery []string
+			if err := json.Unmarshal(entry.Values[ids["gallery"]], &gallery); err != nil {
+				t.Fatalf("decode gallery: %v", err)
+			}
+			if len(gallery) != 2 || gallery[0] != fileAsset.ID || gallery[1] != imgAsset.ID {
+				t.Fatalf("unexpected gallery order: %v", gallery)
+			}
+			if value := string(entry.Values[ids["cover"]]); value != "" && value != "null" {
+				t.Fatalf("cover was not detached: %s", value)
+			}
+			return true
+		}).Etc()
+	})
+	remainingGallery, _ := json.Marshal(map[string]any{ids["gallery"]: []string{fileAsset.ID}})
+	client.ActingAs(&admin).Patch(workspace+"/"+list[0].ID, url.Values{
+		"schemaRevision": {pt.CandidateID}, "expectedDraft": {reopened.DraftID}, "operationId": {"mediaClearGallery0001"},
+		"changesJson": {string(remainingGallery)}, "clearJson": {"[]"},
+	}).AssertValid()
+	client.ActingAs(&admin).Get(workspace + "/" + list[0].ID + "/edit").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entry", func(entry models.Entry) bool {
+			var gallery []string
+			if err := json.Unmarshal(entry.Values[ids["gallery"]], &gallery); err != nil {
+				t.Fatalf("decode gallery: %v", err)
+			}
+			return len(gallery) == 1 && gallery[0] == fileAsset.ID
+		}).Etc()
+	})
 	client.ActingAs(&admin).Get("/dashboard/media/assets/" + imgAsset.ID + "/file").AssertOK()
 
 	// Deleting a globally referenced asset cleans up references safely.
