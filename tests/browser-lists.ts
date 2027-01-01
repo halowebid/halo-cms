@@ -35,7 +35,10 @@ try {
   await keyboard.press("Home")
   await keyboard.press("Enter")
   await keyboard.press("ArrowUp")
-  await page.getByRole("button", { name: "Numbered list" }).click()
+  await page
+    .getByRole("toolbar")
+    .getByRole("button", { name: "Numbered list" })
+    .click()
   await keyboard.type("First")
   await keyboard.press("Enter")
   await keyboard.type("Second")
@@ -43,7 +46,10 @@ try {
     "First",
     "Second",
   ])
-  await page.getByRole("button", { name: "Bulleted list" }).click()
+  await page
+    .getByRole("toolbar")
+    .getByRole("button", { name: "Bulleted list" })
+    .click()
   assert.deepEqual(await blocks.locator("ul li").allTextContents(), [
     "First",
     "Second",
