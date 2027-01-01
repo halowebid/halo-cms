@@ -14,6 +14,7 @@
     "resources/js/**/*.ts",
     "resources/js/**/*.tsx",
     "tests/accessibility.ts",
+    "tests/browser-blocks.ts",
     "tests/browser-calendar.ts",
     "tests/browser-json.ts",
     "tests/browser-markdown.ts",
