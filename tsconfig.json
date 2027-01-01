@@ -17,6 +17,7 @@
     "tests/browser-blocks.ts",
     "tests/browser-calendar.ts",
     "tests/browser-json.ts",
+    "tests/browser-lists.ts",
     "tests/browser-markdown.ts",
     "tests/browser-password.ts",
     "tests/browser-smoke.ts",
