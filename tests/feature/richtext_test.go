@@ -125,7 +125,52 @@ func TestRichTextLexicalValidationPresetsAndHTMLRender(t *testing.T) {
 			"schemaRevision": {pt.CandidateID}, "operationId": {"invalidRichNode000001"}, "changesJson": {string(changes)}, "clearJson": {"[]"},
 		}).AssertInvalid("body")
 	}
+	for _, invalidBody := range []string{`[]`, `null`} {
+		invalidChanges[ids["body"]] = json.RawMessage(invalidBody)
+		changes, err := json.Marshal(invalidChanges)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := client.ActingAs(&admin).Post(workspace, url.Values{"schemaRevision": {pt.CandidateID}, "operationId": {"empty-blocks-check"}, "changesJson": {string(changes)}, "clearJson": {"[]"}})
+		if invalidBody == "null" {
+			response.AssertInvalid("form")
+		} else {
+			response.AssertInvalid("body")
+		}
+		client.AssertDatabaseCount("content_revisions", 0)
+	}
+	malformed := []struct {
+		name string
+		body string
+	}{
+		{"heading level 7", `{"type":"heading","tag":"h7","children":[{"type":"text","text":"Heading"}]}`},
+		{"unknown block", `{"type":"unknown"}`},
+		{"missing text", `{"type":"paragraph","children":[{"type":"text"}]}`},
+		{"null text", `{"type":"paragraph","children":[{"type":"text","text":null}]}`},
+		{"missing code text", `{"type":"code","children":[{"type":"code-highlight"}]}`},
+		{"nested link", `{"type":"paragraph","children":[{"type":"link","url":"/one","children":[{"type":"link","url":"/two","children":[{"type":"text","text":"Link"}]}]}]}`},
+		{"empty list", `{"type":"list","listType":"bullet","children":[]}`},
+		{"invalid format", `{"type":"paragraph","children":[{"type":"text","text":"Bad","format":1.5}]}`},
+	}
+	for _, tc := range malformed {
+		t.Run(tc.name, func(t *testing.T) {
+			invalidChanges[ids["body"]] = json.RawMessage(`{"root":{"type":"root","children":[` + tc.body + `]}}`)
+			changes, err := json.Marshal(invalidChanges)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client.ActingAs(&admin).Post(workspace, url.Values{
+				"schemaRevision": {pt.CandidateID}, "operationId": {"invalidRichNode000001"}, "changesJson": {string(changes)}, "clearJson": {"[]"},
+			}).AssertInvalid("body").AssertInvalidMessage("body", "children[0]")
+			client.AssertDatabaseCount("content_revisions", 0)
+		})
+	}
 	client.AssertDatabaseCount("content_revisions", 0)
+
+	validEmptyText := json.RawMessage(`{"root":{"type":"root","children":[{"type":"paragraph","children":[{"type":"text","text":""}]},{"type":"code","children":[{"type":"code-highlight","text":""}]}]}}`)
+	if err := entries.ValidateLexicalDocument("article", validEmptyText); err != nil {
+		t.Fatalf("empty text is valid: %v", err)
+	}
 
 	// Rich article with heading, list, quote, link, code, table, and image saves cleanly and tracks media reference.
 	richBody := entries.LexicalDocument{Root: entries.LexicalNode{

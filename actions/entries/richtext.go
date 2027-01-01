@@ -68,6 +68,26 @@ type LexicalNode struct {
 	Children       []LexicalNode `json:"children,omitempty"`
 }
 
+// A missing text property and an explicit empty string decode to the same Go string.
+// Check presence only after the document passes the depth and node limits.
+type lexicalTextShape struct {
+	Type     string             `json:"type"`
+	Text     *string            `json:"text"`
+	Children []lexicalTextShape `json:"children"`
+}
+
+func (node lexicalTextShape) missingText() string {
+	if (node.Type == "text" || node.Type == "code-highlight") && node.Text == nil {
+		return "text is required."
+	}
+	for i, child := range node.Children {
+		if msg := child.missingText(); msg != "" {
+			return fmt.Sprintf("children[%d]: %s", i, msg)
+		}
+	}
+	return ""
+}
+
 func presetFor(c *models.Constraints) string {
 	if c != nil && c.EditorPreset != "" {
 		return c.EditorPreset
@@ -199,6 +219,15 @@ func validateRichTextValue(field models.Field, raw json.RawMessage) (json.RawMes
 	preset := presetFor(field.Constraints)
 	count := 0
 	if msg := validateLexicalNode(doc.Root, preset, 0, &count, false); msg != "" {
+		return nil, msg
+	}
+	var shape struct {
+		Root lexicalTextShape `json:"root"`
+	}
+	if err := json.Unmarshal(raw, &shape); err != nil {
+		return nil, "Invalid rich text format."
+	}
+	if msg := shape.Root.missingText(); msg != "" {
 		return nil, msg
 	}
 	return raw, ""
@@ -361,12 +390,12 @@ func validateLexicalNode(node LexicalNode, preset string, depth int, count *int,
 		}
 	}
 	nextInsideTabs := insideTabs || node.Type == "tabs" || node.Type == "tab"
-	for _, child := range node.Children {
+	for i, child := range node.Children {
 		if !validLexicalChild(node.Type, child.Type) {
-			return fmt.Sprintf("A %s node cannot contain a %s node.", node.Type, child.Type)
+			return fmt.Sprintf("children[%d]: A %s node cannot contain a %s node.", i, node.Type, child.Type)
 		}
 		if msg := validateLexicalNode(child, preset, depth+1, count, nextInsideTabs); msg != "" {
-			return msg
+			return fmt.Sprintf("children[%d]: %s", i, msg)
 		}
 	}
 	return ""
