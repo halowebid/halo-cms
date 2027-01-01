@@ -96,6 +96,9 @@ export function CreatePostType({
         starters.find((starter) => starter.key === event.currentTarget.value) ??
           null,
       )
+      requestAnimationFrame(() =>
+        document.getElementById("starter-preview-heading")?.focus(),
+      )
     },
   )
 
@@ -158,12 +161,15 @@ export function CreatePostType({
             <Stack>
               <Heading
                 render={
-                  <h2 id="starter-preview-heading">
+                  <h2 id="starter-preview-heading" tabIndex={-1}>
                     {preview.name} · {preview.definition.fields.length} fields
                   </h2>
                 }
               />
               <Text>{preview.description}</Text>
+              <Text>Singular name: {preview.definition.label}</Text>
+              <Text>Plural name: {preview.definition.plural}</Text>
+              <Text>Post type key: {preview.definition.key}</Text>
               <Text size="small" tone="muted">
                 Linked post types:{" "}
                 {preview.companions.map((item) => item.plural).join(", ")}.
