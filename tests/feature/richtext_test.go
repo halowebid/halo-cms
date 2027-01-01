@@ -145,6 +145,7 @@ func TestRichTextLexicalValidationPresetsAndHTMLRender(t *testing.T) {
 	}{
 		{"heading level 7", `{"type":"heading","tag":"h7","children":[{"type":"text","text":"Heading"}]}`},
 		{"unknown block", `{"type":"unknown"}`},
+		{"image without an asset", `{"type":"image","alt":"Missing"}`},
 		{"missing text", `{"type":"paragraph","children":[{"type":"text"}]}`},
 		{"null text", `{"type":"paragraph","children":[{"type":"text","text":null}]}`},
 		{"missing code text", `{"type":"code","children":[{"type":"code-highlight"}]}`},

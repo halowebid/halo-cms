@@ -27,6 +27,7 @@ try {
       .getByRole("button", { name: "Insert image from media library" })
       .click()
     await page.getByText(asset, { exact: true }).click()
+    await page.getByRole("button", { name: "Insert selected images" }).click()
     await blocks.getByRole("img").waitFor()
     await blocks.focus()
     await keyboard.press("Control+a")
@@ -79,10 +80,37 @@ try {
   await keyboard.press("End")
   await keyboard.press("Shift+Enter")
   await keyboard.type("next")
+  const secondAsset = process.argv[4]
+
+  if (asset && secondAsset) {
+    const picker = page.getByRole("button", {
+      name: "Insert image from media library",
+    })
+
+    await picker.click()
+    await page.getByText(secondAsset, { exact: true }).click()
+    await page.getByText(asset, { exact: true }).click()
+    await page.getByRole("button", { name: "Insert selected images" }).click()
+    await picker.click()
+    await page.getByText(asset, { exact: true }).click()
+    await page.getByRole("button", { name: "Cancel", exact: true }).click()
+    assert.equal(await blocks.getByRole("img").count(), 2)
+  }
+
   await page.getByRole("button", { name: "Save draft" }).click()
   await page.waitForURL(/\/edit(?:\?|$)/)
   await page.reload()
-  assert.equal(await blocks.innerText(), "abcd\nnext")
+
+  if (asset && secondAsset) {
+    const images = blocks.getByRole("img")
+    assert.equal(await images.nth(0).getAttribute("alt"), "Green portrait")
+    assert.equal(await images.nth(1).getAttribute("alt"), "Blue rectangle")
+    assert.equal(
+      await blocks.locator("figcaption").innerText(),
+      "Portrait caption",
+    )
+    assert.equal(await images.count(), 2)
+  } else assert.equal(await blocks.innerText(), "abcd\nnext")
   assert.equal(await blocks.locator("h2").count(), 0)
   console.info(
     "Blocks heading, marks, split, join and soft break survived editing and reload.",
