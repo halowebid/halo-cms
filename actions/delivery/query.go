@@ -1255,84 +1255,19 @@ func sortRecords(records []loadedRecord, _ map[string]models.Field, sorts []Sort
 }
 
 func Create(ctx context.Context, caller Caller, typeKey string, input WriteInput) (SingleResult, error) {
-	pt, err := ResolveActiveType(ctx, typeKey)
-	if err != nil {
-		return SingleResult{}, err
-	}
-	policy, err := authorizeTypeAction(ctx, caller, pt, "create", "draft")
-	if err != nil {
-		return SingleResult{}, err
-	}
-	wantPublish, err := validateWriteStatus(input.Status)
-	if err != nil {
-		return SingleResult{}, err
-	}
-	if wantPublish && !integrations.TokenAllows(*caller.Token, pt.Key, "publish") {
-		return SingleResult{}, models.ErrForbidden
-	}
-	locale, _, err := resolveLocaleForType(pt, input.Locale)
-	if err != nil {
-		return SingleResult{}, err
-	}
-	changes, clears, err := translateWritePayload(pt, policy, input.Data)
-	if err != nil {
-		return SingleResult{}, err
-	}
-	scope := tokenWriteScope(caller.Token, pt.Key, wantPublish)
-	opID, err := nanoid.New()
-	if err != nil {
-		return SingleResult{}, err
-	}
-	changesJSON, _ := json.Marshal(changes)
-	clearJSON, _ := json.Marshal(clears)
-
-	settings, err := GetSettings(ctx)
-	if err != nil {
-		return SingleResult{}, err
-	}
-	skipHistory := !settings.RecordAPIHistory
-
-	docID, err := entries.Write(ctx, scope, pt.ID, "", "create", entries.Input{
-		SchemaRevision: pt.ActiveID,
-		OperationID:    "api-" + opID,
-		Locale:         locale,
-		ChangesJSON:    string(changesJSON),
-		ClearJSON:      string(clearJSON),
-		SkipHistory:    skipHistory,
-	})
-	if err != nil {
-		return SingleResult{}, err
-	}
-	if wantPublish {
-		entry, err := entries.Get(ctx, scope, pt.ID, docID, locale)
-		if err != nil {
-			return SingleResult{}, err
-		}
-		if err := entries.Publish(ctx, scope, pt.ID, docID, entries.PublicationInput{
-			ExpectedPublished: entry.PublishedID,
-			Input: entries.Input{
-				SchemaRevision: pt.ActiveID,
-				ExpectedDraft:  entry.DraftID,
-				Locale:         locale,
-				SkipHistory:    skipHistory,
-			},
-		}); err != nil {
-			return SingleResult{}, err
-		}
-	}
-	readStatus := "published"
-	if !wantPublish {
-		readStatus = "draft"
-	}
-	return readAfterWrite(ctx, caller, pt, policy, docID, locale, readStatus)
+	return writeRecord(ctx, caller, typeKey, "", "create", input)
 }
 
 func Update(ctx context.Context, caller Caller, typeKey, documentID string, input WriteInput) (SingleResult, error) {
+	return writeRecord(ctx, caller, typeKey, documentID, "update", input)
+}
+
+func writeRecord(ctx context.Context, caller Caller, typeKey, documentID, action string, input WriteInput) (SingleResult, error) {
 	pt, err := ResolveActiveType(ctx, typeKey)
 	if err != nil {
 		return SingleResult{}, err
 	}
-	policy, err := authorizeTypeAction(ctx, caller, pt, "update", "draft")
+	policy, err := authorizeTypeAction(ctx, caller, pt, action, "draft")
 	if err != nil {
 		return SingleResult{}, err
 	}
@@ -1359,85 +1294,93 @@ func Update(ctx context.Context, caller Caller, typeKey, documentID string, inpu
 	changesJSON, _ := json.Marshal(changes)
 	clearJSON, _ := json.Marshal(clears)
 
-	operation := "update"
-	expectedDraft := ""
-	if pt.Kind == "singleton" && documentID == "" {
-		existing, exists, err := entries.FindSingleton(ctx, scope, pt.ID, locale)
-		if err != nil {
-			return SingleResult{}, err
-		}
-		if !exists {
-			operation = "create"
-		} else {
-			if existing.Status == "in_trash" {
-				restoreOp, rErr := nanoid.New()
-				if rErr != nil {
-					return SingleResult{}, rErr
-				}
-				if _, rErr := entries.Write(ctx, scope, pt.ID, existing.ID, "restore", entries.Input{
-					SchemaRevision: pt.ActiveID,
-					ExpectedDraft:  existing.DraftID,
-					OperationID:    "api-restore-" + restoreOp,
-					Locale:         locale,
-				}); rErr != nil {
-					return SingleResult{}, rErr
-				}
-				existing, err = entries.Get(ctx, scope, pt.ID, existing.ID, locale)
-				if err != nil {
-					return SingleResult{}, err
-				}
-			}
-			documentID = existing.ID
-			expectedDraft = existing.DraftID
-		}
-	} else {
-		existing, err := entries.Get(ctx, scope, pt.ID, documentID, locale)
-		if err != nil {
-			return SingleResult{}, err
-		}
-		expectedDraft = existing.DraftID
-	}
-
 	settings, err := GetSettings(ctx)
 	if err != nil {
 		return SingleResult{}, err
 	}
 	skipHistory := !settings.RecordAPIHistory
 
-	docID, err := entries.Write(ctx, scope, pt.ID, documentID, operation, entries.Input{
-		SchemaRevision: pt.ActiveID,
-		ExpectedDraft:  expectedDraft,
-		OperationID:    "api-" + opID,
-		Locale:         locale,
-		ChangesJSON:    string(changesJSON),
-		ClearJSON:      string(clearJSON),
-		SkipHistory:    skipHistory,
+	var result SingleResult
+	err = db.Transaction(ctx, func(ctx context.Context) error {
+		operation := action
+		expectedDraft := ""
+		if action == "update" && pt.Kind == "singleton" && documentID == "" {
+			existing, exists, err := entries.FindSingleton(ctx, scope, pt.ID, locale)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				operation = "create"
+			} else {
+				if existing.Status == "in_trash" {
+					restoreOp, rErr := nanoid.New()
+					if rErr != nil {
+						return rErr
+					}
+					if _, rErr := entries.Write(ctx, scope, pt.ID, existing.ID, "restore", entries.Input{
+						SchemaRevision: pt.ActiveID,
+						ExpectedDraft:  existing.DraftID,
+						OperationID:    "api-restore-" + restoreOp,
+						Locale:         locale,
+					}); rErr != nil {
+						return rErr
+					}
+					existing, err = entries.Get(ctx, scope, pt.ID, existing.ID, locale)
+					if err != nil {
+						return err
+					}
+				}
+				documentID = existing.ID
+				expectedDraft = existing.DraftID
+			}
+		} else if action == "update" {
+			existing, err := entries.Get(ctx, scope, pt.ID, documentID, locale)
+			if err != nil {
+				return err
+			}
+			expectedDraft = existing.DraftID
+		}
+
+		docID, err := entries.Write(ctx, scope, pt.ID, documentID, operation, entries.Input{
+			SchemaRevision: pt.ActiveID,
+			ExpectedDraft:  expectedDraft,
+			OperationID:    "api-" + opID,
+			Locale:         locale,
+			ChangesJSON:    string(changesJSON),
+			ClearJSON:      string(clearJSON),
+			SkipHistory:    skipHistory,
+		})
+		if err != nil {
+			return err
+		}
+		if wantPublish {
+			entry, err := entries.Get(ctx, scope, pt.ID, docID, locale)
+			if err != nil {
+				return err
+			}
+			if err := entries.PublishInTx(ctx, scope, pt.ID, docID, entries.PublicationInput{
+				ExpectedPublished: entry.PublishedID,
+				Input: entries.Input{
+					SchemaRevision: pt.ActiveID,
+					ExpectedDraft:  entry.DraftID,
+					Locale:         locale,
+					SkipHistory:    skipHistory,
+				},
+			}); err != nil {
+				return err
+			}
+		}
+		readStatus := "published"
+		if !wantPublish {
+			readStatus = "draft"
+		}
+		result, err = readAfterWrite(ctx, caller, pt, policy, docID, locale, readStatus)
+		return err
 	})
 	if err != nil {
 		return SingleResult{}, err
 	}
-	if wantPublish {
-		entry, err := entries.Get(ctx, scope, pt.ID, docID, locale)
-		if err != nil {
-			return SingleResult{}, err
-		}
-		if err := entries.Publish(ctx, scope, pt.ID, docID, entries.PublicationInput{
-			ExpectedPublished: entry.PublishedID,
-			Input: entries.Input{
-				SchemaRevision: pt.ActiveID,
-				ExpectedDraft:  entry.DraftID,
-				Locale:         locale,
-				SkipHistory:    skipHistory,
-			},
-		}); err != nil {
-			return SingleResult{}, err
-		}
-	}
-	readStatus := "published"
-	if !wantPublish {
-		readStatus = "draft"
-	}
-	return readAfterWrite(ctx, caller, pt, policy, docID, locale, readStatus)
+	return result, nil
 }
 
 func Delete(ctx context.Context, caller Caller, typeKey, documentID string) error {
