@@ -249,7 +249,11 @@ export function ScalarConstraintSection({
       />
     )
 
-  if (field.kind === "text" || field.kind === "textarea")
+  if (
+    field.kind === "text" ||
+    field.kind === "textarea" ||
+    field.kind === "markdown"
+  )
     return (
       <TextConstraints
         localId={localId}

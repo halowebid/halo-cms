@@ -10,6 +10,7 @@ import { isNumber, isString } from "@/lib/stylex"
 export const fieldKinds: { value: FieldKind; label: string }[] = [
   { value: "text", label: "Short text" },
   { value: "textarea", label: "Long text" },
+  { value: "markdown", label: "Markdown" },
   { value: "slug", label: "Slug" },
   { value: "email", label: "Email" },
   { value: "url", label: "URL" },

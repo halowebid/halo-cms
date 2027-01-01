@@ -1,6 +1,7 @@
 export type FieldKind =
   | "text"
   | "textarea"
+  | "markdown"
   | "slug"
   | "email"
   | "url"

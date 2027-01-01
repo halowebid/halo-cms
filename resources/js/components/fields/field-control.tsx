@@ -38,6 +38,7 @@ import {
   MeasurementFieldInput,
 } from "./extra-inputs"
 import { RichTextFieldInput } from "./lexical-editor"
+import { MarkdownPreview } from "./markdown-input"
 import { MediaFieldInput } from "./media-input"
 import {
   FlexibleFieldInput,
@@ -201,6 +202,15 @@ export function TextareaInput({
       aria-describedby={describedBy}
       onChange={changeText}
     />
+  )
+}
+
+export function MarkdownInput(props: InputProps) {
+  return (
+    <Stack>
+      <TextareaInput {...props} />
+      <MarkdownPreview source={textValue(props.value)} />
+    </Stack>
   )
 }
 
@@ -415,6 +425,7 @@ export function FlexibleInputAdapter(props: InputProps) {
 const inputByKind: Record<FieldKind, ComponentType<InputProps>> = {
   text: ScalarTextInput,
   textarea: TextareaInput,
+  markdown: MarkdownInput,
   slug: SlugInput,
   email: ScalarTextInput,
   url: ScalarTextInput,

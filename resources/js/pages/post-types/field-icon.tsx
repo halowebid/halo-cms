@@ -45,6 +45,7 @@ const icons = {
   map: MapPinIcon,
   text: TypeIcon,
   textarea: AlignLeftIcon,
+  markdown: FileTextIcon,
   richtext: FileTextIcon,
   email: MailIcon,
   url: LinkIcon,

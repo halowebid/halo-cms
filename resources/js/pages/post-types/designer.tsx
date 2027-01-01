@@ -1629,7 +1629,7 @@ const groups: { title: string; icon: typeof TypeIcon; kinds: FieldKind[] }[] = [
   {
     title: "Text and links",
     icon: TypeIcon,
-    kinds: ["text", "textarea", "richtext", "email", "url", "slug"],
+    kinds: ["text", "textarea", "markdown", "richtext", "email", "url", "slug"],
   },
   {
     title: "Numbers and dates",
