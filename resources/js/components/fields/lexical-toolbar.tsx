@@ -19,6 +19,8 @@ import {
   $insertNodes,
   $isRangeSelection,
   FORMAT_TEXT_COMMAND,
+  INDENT_CONTENT_COMMAND,
+  OUTDENT_CONTENT_COMMAND,
   REDO_COMMAND,
   UNDO_COMMAND,
 } from "lexical"
@@ -31,6 +33,8 @@ import {
   ItalicIcon,
   Link2Icon,
   ListIcon,
+  ListIndentIncreaseIcon,
+  ListIndentDecreaseIcon,
   ListOrderedIcon,
   ListTreeIcon,
   MinusIcon,
@@ -436,6 +440,16 @@ export function BlockInsertControls({
     editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined)
   })
 
+  const inList = blockType === "ol" || blockType === "ul"
+
+  const indent = useEventCallback(() => {
+    editor.dispatchCommand(INDENT_CONTENT_COMMAND, undefined)
+  })
+
+  const outdent = useEventCallback(() => {
+    editor.dispatchCommand(OUTDENT_CONTENT_COMMAND, undefined)
+  })
+
   const insertTable = useEventCallback(() => {
     editor.dispatchCommand(INSERT_TABLE_COMMAND, {
       columns: "3",
@@ -480,6 +494,30 @@ export function BlockInsertControls({
         onClick={insertNumbers}
       >
         <ListOrderedIcon size={15} aria-hidden />
+      </Button>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Indent list item"
+        title="Indent list item"
+        disabled={!inList}
+        onMouseDown={keepSelection}
+        onClick={indent}
+      >
+        <ListIndentIncreaseIcon size={15} aria-hidden />
+      </Button>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Outdent list item"
+        title="Outdent list item"
+        disabled={!inList}
+        onMouseDown={keepSelection}
+        onClick={outdent}
+      >
+        <ListIndentDecreaseIcon size={15} aria-hidden />
       </Button>
       <Button
         type="button"
