@@ -9,6 +9,7 @@ assert.match(target.pathname, /^\/dashboard\/content\/[\w-]+\/create$/)
 
 const source = [
   "# Local guide",
+  "**sale**",
   "",
   "[Read more](https://example.org/guide)",
   "<button>Literal markup</button>",
@@ -25,6 +26,13 @@ try {
   await body.fill(source)
   const heading = page.getByRole("heading", { name: "Local guide" })
   await heading.waitFor()
+
+  const strong = page.getByLabel("Markdown preview").locator("strong", {
+    hasText: "sale",
+  })
+
+  assert.equal(await strong.count(), 1)
+
   const link = page.getByRole("link", { name: "Read more" })
   assert.equal(await link.getAttribute("href"), "https://example.org/guide")
   assert.equal(
@@ -36,6 +44,7 @@ try {
   await page.waitForURL(/\/edit(?:\?|$)/)
   await page.reload()
   await heading.waitFor()
+  assert.equal(await strong.count(), 1)
   assert.equal(await body.inputValue(), source)
   await page.screenshot({
     path: process.argv[3] ?? "/tmp/halo-markdown.png",

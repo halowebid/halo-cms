@@ -1,4 +1,36 @@
-type MarkdownPart = string | { label: string; href: string }
+type MarkdownPart =
+  | string
+  | { label: string; href: string }
+  | { strong: string }
+
+function strongParts(text: string): MarkdownPart[] {
+  const parts: MarkdownPart[] = []
+  let start = 0
+
+  while (start < text.length) {
+    const open = text.indexOf("**", start)
+
+    if (open === -1) break
+
+    const close = text.indexOf("**", open + 2)
+
+    if (close === -1) break
+
+    if (close === open + 2) {
+      if (open > start) parts.push(text.slice(start, open))
+      parts.push("****")
+    } else {
+      if (open > start) parts.push(text.slice(start, open))
+      parts.push({ strong: text.slice(open + 2, close) })
+    }
+
+    start = close + 2
+  }
+
+  if (start < text.length || parts.length === 0) parts.push(text.slice(start))
+
+  return parts
+}
 
 export function markdownLines(source: string) {
   return source.split("\n").map((line) => {
@@ -13,12 +45,15 @@ export function markdownLines(source: string) {
 
       if (!/^(https?:\/\/|mailto:|\/(?![/\\])|#)/i.test(href)) continue
 
-      if (link.index > start) parts.push(text.slice(start, link.index))
+      if (link.index > start)
+        parts.push(...strongParts(text.slice(start, link.index)))
       parts.push({ label: link[1], href })
       start = link.index + link[0].length
     }
 
-    if (start < text.length || parts.length === 0) parts.push(text.slice(start))
+    if (start < text.length || parts.length === 0) {
+      parts.push(...strongParts(text.slice(start)))
+    }
 
     return { heading, parts }
   })

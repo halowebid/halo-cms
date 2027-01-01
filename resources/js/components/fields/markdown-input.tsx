@@ -20,6 +20,8 @@ export function MarkdownPreview({ source }: { source: string }) {
             line.parts.map((part, partIndex) =>
               isString(part) ? (
                 part
+              ) : "strong" in part ? (
+                <strong key={partIndex}>{part.strong}</strong>
               ) : (
                 <a key={partIndex} href={part.href}>
                   {part.label}

@@ -16,6 +16,42 @@ await test("parses headings and safe links without interpreting HTML", () => {
   )
 })
 
+await test("parses strong emphasis without interpreting markup", () => {
+  assert.deepEqual(
+    markdownLines("# **sale** now\nBefore **<img src=x>** and **more** after"),
+    [
+      { heading: 1, parts: [{ strong: "sale" }, " now"] },
+      {
+        heading: 0,
+        parts: [
+          "Before ",
+          { strong: "<img src=x>" },
+          " and ",
+          { strong: "more" },
+          " after",
+        ],
+      },
+    ],
+  )
+})
+
+await test("keeps incomplete and empty emphasis literal and preserves links", () => {
+  for (const input of ["**sale", "sale**", "****"]) {
+    assert.deepEqual(markdownLines(input), [{ heading: 0, parts: [input] }])
+  }
+
+  assert.deepEqual(markdownLines("**sale** [site](https://example.com)"), [
+    {
+      heading: 0,
+      parts: [
+        { strong: "sale" },
+        " ",
+        { label: "site", href: "https://example.com" },
+      ],
+    },
+  ])
+})
+
 await test("keeps unsafe links as text", () => {
   for (const href of [
     "javascript:alert(1)",
