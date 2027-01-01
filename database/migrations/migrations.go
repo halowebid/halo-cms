@@ -91,4 +91,5 @@ var All = []db.Migration{
 	{Name: "2026_12_31_000021_add_record_api_history", Run: addRecordAPIHistory},
 	{Name: "2026_12_31_000022_add_translation_trash", Run: addTranslationTrash},
 	{Name: "2026_12_31_000023_create_revision_projections", Run: createRevisionProjections},
+	{Name: "2026_12_31_000024_create_document_passwords", Run: createDocumentPasswords},
 }
