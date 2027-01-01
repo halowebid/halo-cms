@@ -985,22 +985,41 @@ export function ImagePopoverControl({
   const [open, setOpen] = useState(false)
   const images = mediaAssets.filter((asset) => asset.isImage)
 
-  const pickImage = useEventCallback((asset: MediaAsset) => {
-    editor.update(() => {
-      const node = createImageNode(
-        asset.id,
-        asset.altText.length > 0 ? asset.altText : asset.name,
-        asset.caption,
-      )
+  const [selected, setSelected] = useState<MediaAsset[]>([])
+  const order = new Map(selected.map((asset, index) => [asset.id, index + 1]))
 
-      $insertNodes([node])
-    })
-    setOpen(false)
+  const changeOpen = useEventCallback((next: boolean) => {
+    setOpen(next)
+    setSelected([])
+  })
+
+  const cancel = useEventCallback(() => {
+    changeOpen(false)
     editor.focus()
   })
 
+  const pickImage = useEventCallback((asset: MediaAsset) => {
+    setSelected((current) =>
+      current.some((item) => item.id === asset.id)
+        ? current.filter((item) => item.id !== asset.id)
+        : [...current, asset],
+    )
+  })
+
+  const insertImages = useEventCallback(() => {
+    if (!selected.length) return
+    editor.update(() => {
+      $insertNodes(
+        selected.map((asset) =>
+          createImageNode(asset.id, asset.altText || asset.name, asset.caption),
+        ),
+      )
+    })
+    cancel()
+  })
+
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={changeOpen}>
       <PopoverTrigger
         render={
           <Button
@@ -1026,6 +1045,7 @@ export function ImagePopoverControl({
                   <ImagePickerItem
                     key={asset.id}
                     asset={asset}
+                    order={order.get(asset.id)}
                     onPick={pickImage}
                   />
                 ))}
@@ -1036,6 +1056,24 @@ export function ImagePopoverControl({
                 <Link href="/dashboard/media">Open Media library</Link>
               </Text>
             )}
+            <HStack>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={cancel}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={selected.length === 0}
+                onClick={insertImages}
+              >
+                Insert selected images
+              </Button>
+            </HStack>
           </Stack>
         </Box>
       </PopoverPopup>
@@ -1044,10 +1082,12 @@ export function ImagePopoverControl({
 }
 
 export function ImagePickerItem({
+  order,
   asset,
   onPick,
 }: {
   asset: MediaAsset
+  order?: number
   onPick: (asset: MediaAsset) => void
 }) {
   const handleClick = useEventCallback(() => onPick(asset))
@@ -1058,8 +1098,10 @@ export function ImagePickerItem({
       size="sm"
       variant="ghost"
       onClick={handleClick}
+      aria-pressed={order !== undefined}
       render={<button {...stylex.props(styles.imageOption)} />}
     >
+      {order !== undefined && <Text>{order}</Text>}
       <img
         src={asset.url}
         alt={asset.altText.length > 0 ? asset.altText : asset.name}
