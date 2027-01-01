@@ -15,6 +15,7 @@
     "resources/js/**/*.tsx",
     "tests/accessibility.ts",
     "tests/browser-calendar.ts",
+    "tests/browser-json.ts",
     "tests/browser-markdown.ts",
     "tests/browser-password.ts",
     "tests/browser-smoke.ts",
