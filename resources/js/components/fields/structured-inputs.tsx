@@ -134,7 +134,12 @@ function parseJsonText(
         for (const [key, value] of Object.entries(raw)) {
           stack.push({
             assign(next) {
-              record[key] = next
+              Object.defineProperty(record, key, {
+                value: next,
+                enumerable: true,
+                writable: true,
+                configurable: true,
+              })
             },
             raw: value,
           })
@@ -472,6 +477,7 @@ export function JsonFieldInput({
     (event: ChangeEvent<HTMLTextAreaElement>) => {
       const next = event.target.value
       setText(next)
+      event.currentTarget.setCustomValidity("")
 
       if (next.trim() === "") {
         setSyntaxError(undefined)
@@ -485,26 +491,17 @@ export function JsonFieldInput({
       if (parsed.ok) {
         setSyntaxError(undefined)
         onChange?.(parsed.value)
+      } else {
+        event.currentTarget.setCustomValidity("Enter valid JSON.")
       }
     },
   )
 
-  const validateOnBlur = useEventCallback(() => {
-    if (text.trim() === "") {
-      setSyntaxError(undefined)
-
-      return
-    }
-
-    const parsed = parseJsonText(text)
-
-    if (parsed.ok) {
-      setSyntaxError(undefined)
-      onChange?.(parsed.value)
-    } else {
-      setSyntaxError("Enter valid JSON.")
-    }
-  })
+  const validateOnBlur = useEventCallback(
+    (event: ChangeEvent<HTMLTextAreaElement>) => {
+      setSyntaxError(event.currentTarget.validationMessage || undefined)
+    },
+  )
 
   const invalid = error || syntaxError ? true : undefined
 
@@ -513,6 +510,7 @@ export function JsonFieldInput({
       <Textarea
         id={controlId}
         value={text}
+        data-json-field=""
         placeholder="{}"
         disabled={preview}
         aria-invalid={invalid}
