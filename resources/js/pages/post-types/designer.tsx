@@ -20,6 +20,7 @@ import { nanoid } from "nanoid"
 import { useRef, useState } from "react"
 
 import type {
+  CustomFieldRegistration,
   Field,
   FieldKind,
   FieldConstraints,
@@ -63,6 +64,7 @@ import { Workspace } from "@/layouts/workspace"
 import { fieldKindLabel, fieldKinds, isChoiceKind } from "@/lib/field-kinds"
 import { tokens } from "@/styles/tokens.stylex"
 
+import { CustomFieldSelect } from "./custom-field-select"
 import { FieldConstraintSettings } from "./field-constraints"
 import { FieldIcon, IconLabel } from "./field-icon"
 import { FieldKindSelect } from "./nested-constraints"
@@ -327,6 +329,7 @@ export function PostTypeDesigner({
   activePostType,
   availableTypes,
   roles,
+  customFields,
   migrationPreview,
   startingPoint,
   starter,
@@ -338,6 +341,7 @@ export function PostTypeDesigner({
   activePostType?: PostType
   availableTypes?: TypeOption[]
   roles?: RoleSummary[]
+  customFields?: CustomFieldRegistration[]
   migrationPreview?: MigrationReport
   startingPoint?: PostType
   starter?: { key: string; companions: TypeOption[] }
@@ -602,6 +606,7 @@ export function PostTypeDesigner({
             sourcePlural={plural}
             relationPattern={relationPattern}
             activeFields={activeFields}
+            customFields={customFields}
             hasActiveType={hasActiveType}
             hasLocales={hasLocales}
             onFinish={finish}
@@ -1254,6 +1259,8 @@ export function DesignerFieldRow({
 
 const emptyRelationConstraints: FieldConstraints = {}
 
+const emptyCustomFields: CustomFieldRegistration[] = []
+
 interface FieldEditorProps {
   companions?: TypeOption[]
   sourceKey: string
@@ -1264,6 +1271,7 @@ interface FieldEditorProps {
   availableTypes?: TypeOption[]
   relationPattern?: (typeof relationPatterns)[number] | null
   activeFields: Map<string, Field>
+  customFields?: CustomFieldRegistration[]
   hasActiveType: boolean
   hasLocales: boolean
   onFinish: (item: DesignerField) => void
@@ -1388,6 +1396,7 @@ export function FieldSettings({
   availableTypes: existing,
   companions,
   activeFields,
+  customFields = emptyCustomFields,
   hasActiveType,
   hasLocales,
   onFinish,
@@ -1483,6 +1492,7 @@ export function FieldSettings({
     if (value !== null)
       patchField({
         kind: value,
+        customField: value === field.kind ? field.customField : undefined,
         booleanDefault: undefined,
         constraints:
           value === "relation"
@@ -1562,6 +1572,13 @@ export function FieldSettings({
               onChange={changeKind}
             />
           </Box>
+          <CustomFieldSelect
+            localId={localId}
+            field={field}
+            registrations={customFields}
+            locked={locked}
+            onUpdate={patchField}
+          />
           <HStack>
             <Checkbox
               id={`required-${localId}`}

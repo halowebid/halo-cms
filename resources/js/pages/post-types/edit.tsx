@@ -1,4 +1,5 @@
 import type {
+  CustomFieldRegistration,
   MigrationReport,
   PostType,
   RoleSummary,
@@ -12,12 +13,14 @@ export function EditPostType({
   activePostType,
   availableTypes,
   roles,
+  customFields,
   migrationPreview,
 }: {
   postType: PostType
   activePostType?: PostType
   availableTypes?: TypeOption[]
   roles?: RoleSummary[]
+  customFields?: CustomFieldRegistration[]
   migrationPreview?: MigrationReport
 }) {
   return (
@@ -27,6 +30,7 @@ export function EditPostType({
       activePostType={activePostType}
       availableTypes={availableTypes}
       roles={roles}
+      customFields={customFields}
       migrationPreview={migrationPreview}
     />
   )

@@ -4,7 +4,12 @@ import { Link } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 import { useRef, useState } from "react"
 
-import type { PostType, RoleSummary, TypeOption } from "@/types/content"
+import type {
+  CustomFieldRegistration,
+  PostType,
+  RoleSummary,
+  TypeOption,
+} from "@/types/content"
 
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
@@ -37,6 +42,7 @@ export function CreatePostType({
   starters,
   availableTypes,
   roles,
+  customFields,
   importedDefinition,
   importReport,
   matchedTypeId,
@@ -44,6 +50,7 @@ export function CreatePostType({
   starters: Starter[]
   availableTypes?: TypeOption[]
   roles?: RoleSummary[]
+  customFields?: CustomFieldRegistration[]
   importedDefinition?: PostType
   importReport?: ACFImportItem[]
   matchedTypeId?: string
@@ -264,6 +271,7 @@ export function CreatePostType({
       imported={!override.active && Boolean(importedDefinition)}
       availableTypes={availableTypes}
       roles={roles}
+      customFields={customFields}
       chooser={chooser}
       onDirtyChange={setDirty}
     />

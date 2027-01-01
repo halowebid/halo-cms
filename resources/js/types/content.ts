@@ -89,7 +89,15 @@ export interface FieldConstraints {
   formula?: string
 }
 
+export interface CustomFieldRegistration {
+  pluginId: string
+  key: string
+  label: string
+  valueType: string
+}
+
 export interface Field {
+  customField?: { pluginId: string; key: string }
   acfFieldKey?: string
   id: string
   key: string
