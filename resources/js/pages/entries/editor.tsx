@@ -89,13 +89,16 @@ function fieldHasError(field: Field, errors: Record<string, string>): boolean {
 
 function initialEntryValues(
   postType: PostType,
+  readOnlyFieldIds: string[],
   entry?: Entry,
 ): Record<string, FieldValue> {
   if (entry) return entry.values
 
+  const readOnly = new Set(readOnlyFieldIds)
+
   return Object.fromEntries(
     postType.fields
-      .filter((field) => field.kind === "boolean")
+      .filter((field) => field.kind === "boolean" && !readOnly.has(field.id))
       .map((field) => [
         field.id,
         field.booleanDefault ?? (field.required ? false : null),
@@ -196,8 +199,12 @@ export function EntryEditor({
   assignableStaff,
   pendingReleases,
 }: EntryEditorProps) {
+  const {
+    props: { readOnlyFieldIds },
+  } = usePage<{ readOnlyFieldIds: string[] }>()
+
   const [values, setValues] = useState<Record<string, FieldValue>>(() =>
-    initialEntryValues(postType, entry),
+    initialEntryValues(postType, readOnlyFieldIds, entry),
   )
 
   const [livePreviewOpen, setLivePreviewOpen] = useState(false)
@@ -416,6 +423,7 @@ export function EntryEditor({
                 />
               )}
               <EntryFieldsList
+                readOnlyFieldIds={readOnlyFieldIds}
                 availableLocales={entry?.availableLocales}
                 fields={postType.fields}
                 values={values}
@@ -933,6 +941,7 @@ function entrySection(field: Field) {
 }
 
 export function EntryFieldsList({
+  readOnlyFieldIds,
   availableLocales,
   fields,
   values,
@@ -945,6 +954,7 @@ export function EntryFieldsList({
   mediaAssets,
   onChange,
 }: {
+  readOnlyFieldIds: string[]
   availableLocales?: string[]
   fields: Field[]
   values: Record<string, FieldValue>
@@ -957,6 +967,8 @@ export function EntryFieldsList({
   mediaAssets?: MediaAsset[]
   onChange: (id: string, value: FieldValue) => void
 }) {
+  const lockedIds = new Set(readOnlyFieldIds)
+
   const otherDrafts = availableLocales
     ?.filter((code) => code !== defaultLocale)
     .join(", ")
@@ -976,10 +988,12 @@ export function EntryFieldsList({
     if (tabs.length > 0 && tabName(field) !== currentTab) continue
 
     const lockedShared = isNonDefaultLocale && !field.localized
+    const readOnly = lockedIds.has(field.id)
 
     sections[entrySection(field)].push(
       <EntryField
-        key={field.id}
+        key={`${field.id}-${readOnly}`}
+        readOnly={readOnly}
         field={field}
         value={values[field.id]}
         error={errors[field.key]}
@@ -1180,6 +1194,7 @@ export function EntryField({
   sourceValue,
   otherDrafts,
   lockedShared,
+  readOnly,
   defaultLocale,
   onChange,
 }: {
@@ -1191,12 +1206,15 @@ export function EntryField({
   mediaAssets?: MediaAsset[]
   sourceValue?: string
   otherDrafts?: string
-  lockedShared?: boolean
+  readOnly: boolean
+  lockedShared: boolean
   defaultLocale?: string
   onChange: (id: string, value: FieldValue) => void
 }) {
+  const locked = lockedShared || readOnly
+
   const change = useEventCallback((value: FieldValue) => {
-    onChange(field.id, value)
+    if (!locked) onChange(field.id, value)
   })
 
   const clearField = useEventCallback(() => onChange(field.id, null))
@@ -1212,10 +1230,10 @@ export function EntryField({
         relationOptions={relationOptions}
         mediaAssets={mediaAssets}
         sourceValue={sourceValue}
-        preview={lockedShared}
+        preview={locked}
         onChange={change}
       />
-      {!field.localized && !lockedShared && otherDrafts && (
+      {!field.localized && !locked && otherDrafts && (
         <Text tone="muted" size="small">
           Edits also affect drafts in {otherDrafts}. Published versions stay
           unchanged.
@@ -1223,7 +1241,12 @@ export function EntryField({
             " If a translation is missing, its draft keeps the previous link."}
         </Text>
       )}
-      {lockedShared && (
+      {readOnly && (
+        <Text tone="muted" size="small">
+          Read only
+        </Text>
+      )}
+      {lockedShared && !readOnly && (
         <Text tone="muted" size="small">
           Shared field — edit in default locale ({defaultLocale}).
         </Text>
@@ -1232,7 +1255,7 @@ export function EntryField({
         field.kind !== "computed" &&
         field.kind !== "password" &&
         field.kind !== "relation" &&
-        !lockedShared &&
+        !locked &&
         value != null && (
           <Button
             onClick={clearField}
