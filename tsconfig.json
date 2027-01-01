@@ -16,6 +16,7 @@
     "tests/accessibility.ts",
     "tests/browser-calendar.ts",
     "tests/browser-markdown.ts",
+    "tests/browser-password.ts",
     "tests/browser-smoke.ts",
     "tests/browser-signout.ts",
     "tests/browser-starter-preview.ts",
