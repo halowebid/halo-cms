@@ -1,10 +1,181 @@
-import { createElement } from "react"
+import type { ChangeEvent, KeyboardEvent, MouseEvent } from "react"
+
+import * as stylex from "@stylexjs/stylex"
+import { createElement, useRef } from "react"
 
 import { Box } from "@/components/ui/box"
+import { Button } from "@/components/ui/button"
+import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
+import { Textarea } from "@/components/ui/textarea"
+import { useEventCallback } from "@/hooks/use-event-callback"
 import { isString } from "@/lib/stylex"
 
+import type { MarkdownCommand } from "./markdown-commands"
+
+import { continueMarkdownList, formatMarkdown } from "./markdown-commands"
 import { markdownLines } from "./markdown-preview-data"
+
+const styles = stylex.create({
+  controls: { display: "flex", flexWrap: "wrap", gap: "0.25rem" },
+})
+
+const commands: { label: string; command: MarkdownCommand }[] = [
+  { label: "Bold", command: "bold" },
+  { label: "Italic", command: "italic" },
+  { label: "Underline", command: "underline" },
+  { label: "Strikethrough", command: "strike" },
+  { label: "Link", command: "link" },
+  { label: "Heading 1", command: "heading1" },
+  { label: "Heading 2", command: "heading2" },
+  { label: "Heading 3", command: "heading3" },
+  { label: "Heading 4", command: "heading4" },
+  { label: "Heading 5", command: "heading5" },
+  { label: "Heading 6", command: "heading6" },
+  { label: "Quote", command: "quote" },
+  { label: "Code block", command: "code" },
+  { label: "Bulleted list", command: "bullet" },
+  { label: "Numbered list", command: "numbered" },
+]
+
+interface MarkdownSourceProps {
+  id?: string
+  value: string
+  onChange?: (value: string) => void
+  disabled?: boolean
+  minLength?: number
+  maxLength?: number
+  error?: string
+  describedBy?: string
+}
+
+export function MarkdownSource({
+  id,
+  value,
+  onChange,
+  disabled,
+  minLength,
+  maxLength,
+  error,
+  describedBy,
+}: MarkdownSourceProps) {
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  function applyEdit(edit: {
+    start: number
+    end: number
+    text: string
+    selectionStart: number
+    selectionEnd: number
+  }) {
+    const textarea = textareaRef.current
+
+    if (
+      !textarea ||
+      disabled ||
+      (maxLength != null &&
+        textarea.value.length - (edit.end - edit.start) + edit.text.length >
+          maxLength)
+    )
+      return
+    textarea.focus()
+    textarea.setSelectionRange(edit.start, edit.end)
+
+    // insertText preserves native undo history in browsers that support it.
+    if (!document.execCommand("insertText", false, edit.text)) {
+      textarea.setRangeText(edit.text, edit.start, edit.end, "end")
+      onChange?.(textarea.value)
+    }
+
+    textarea.setSelectionRange(
+      edit.start + edit.selectionStart,
+      edit.start + edit.selectionEnd,
+    )
+  }
+
+  const handleChange = useEventCallback(
+    (event: ChangeEvent<HTMLTextAreaElement>) => {
+      onChange?.(event.target.value)
+    },
+  )
+
+  const handleCommand = useEventCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      const textarea = textareaRef.current
+
+      const command = commands.find(
+        (item) => item.command === event.currentTarget.value,
+      )?.command
+
+      if (textarea && command)
+        applyEdit(
+          formatMarkdown(
+            textarea.value,
+            textarea.selectionStart,
+            textarea.selectionEnd,
+            command,
+          ),
+        )
+    },
+  )
+
+  const handleKeyDown = useEventCallback(
+    (event: KeyboardEvent<HTMLTextAreaElement>) => {
+      if (
+        event.key !== "Enter" ||
+        event.shiftKey ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.nativeEvent.isComposing
+      )
+        return
+      const textarea = event.currentTarget
+
+      if (textarea.selectionStart !== textarea.selectionEnd) return
+      const edit = continueMarkdownList(textarea.value, textarea.selectionStart)
+
+      if (!edit) return
+      event.preventDefault()
+      applyEdit(edit)
+    },
+  )
+
+  return (
+    <Stack>
+      <fieldset
+        aria-label="Markdown formatting"
+        {...stylex.props(styles.controls)}
+      >
+        {commands.map(({ label, command }) => (
+          <Button
+            key={command}
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            value={command}
+            onClick={handleCommand}
+          >
+            {label}
+          </Button>
+        ))}
+      </fieldset>
+      <Textarea
+        ref={textareaRef}
+        id={id}
+        value={value}
+        minLength={minLength}
+        maxLength={maxLength}
+        disabled={disabled}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        onChange={handleChange}
+        onKeyDown={handleKeyDown}
+      />
+    </Stack>
+  )
+}
 
 export function MarkdownPreview({ source }: { source: string }) {
   return (
