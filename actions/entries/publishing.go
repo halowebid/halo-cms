@@ -415,6 +415,9 @@ func UnpublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID,
 		}); err != nil {
 			return err
 		}
+		if err := posttypes.ProjectRevision(ctx, pt, newRevID, pubValues); err != nil {
+			return err
+		}
 		if err := writeRevisionReferences(ctx, newRevID, docID, refs, mediaRefs); err != nil {
 			return err
 		}

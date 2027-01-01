@@ -270,6 +270,9 @@ func RestoreRevision(ctx context.Context, scope models.AccessScope, typeID, docI
 		}); err != nil {
 			return err
 		}
+		if err := posttypes.ProjectRevision(ctx, pt, newRevisionID, storedValues); err != nil {
+			return err
+		}
 		if err := writeRevisionReferences(ctx, newRevisionID, row.ID, refs, mediaRefs); err != nil {
 			return err
 		}

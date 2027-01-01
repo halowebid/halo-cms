@@ -671,6 +671,9 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			if err := db.Table("content_revisions").Insert(ctx, db.Values{"id": revisionID, "variant_id": v.ID, "schema_id": input.SchemaRevision, "parent_id": v.DraftID, "payload": string(payload), "origin": operation, "actor": actor, "created_at": now}); err != nil {
 				return err
 			}
+			if err := posttypes.ProjectRevision(ctx, pt, revisionID, storedValues); err != nil {
+				return err
+			}
 			if err := writeRevisionReferences(ctx, revisionID, row.ID, refs, mediaRefs); err != nil {
 				return err
 			}
