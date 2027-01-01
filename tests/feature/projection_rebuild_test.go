@@ -43,7 +43,7 @@ func TestInterruptedProjectionRebuild(t *testing.T) {
 		return saved
 	}
 	id := write("", "Original", "published")
-	write("", "Second", "published")
+	second := write("", "Second", "published")
 	active, err := posttypes.Get(ctx, pt.ID, true)
 	if err != nil {
 		t.Fatal(err)
@@ -89,4 +89,21 @@ func TestInterruptedProjectionRebuild(t *testing.T) {
 	}
 	client.AssertDatabaseCount("revision_projections", 5)
 	client.Get("/api/v2/articles").AssertOK().AssertSee("Original").AssertDontSee("Private draft")
+
+	if _, err := delivery.GetOne(ctx, caller, pt.Key, second, delivery.QueryOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// A damaged publication pointer must not expose another document's draft.
+	draft, err := db.Table("document_variants").WhereEq("document_id", id).Select("draft_id").First[struct {
+		ID string `db:"draft_id"`
+	}](ctx)
+	if err != nil || draft.ID == "" {
+		t.Fatalf("read private draft: %v", err)
+	}
+	if n, err := db.Table("document_variants").WhereEq("document_id", second).Update(ctx, db.Values{"published_id": draft.ID}); err != nil || n != 1 {
+		t.Fatalf("set invalid pointer: %v", err)
+	}
+	if _, err := delivery.GetOne(ctx, caller, pt.Key, second, delivery.QueryOptions{}); err == nil {
+		t.Fatal("projected read accepted a revision from another variant")
+	}
 }
