@@ -3,6 +3,7 @@ package models
 import "encoding/json"
 
 type Entry struct {
+	Version          string                     `json:"version,omitempty"`
 	ID               string                     `json:"id"`
 	Title            string                     `json:"title"`
 	Status           string                     `json:"status"`

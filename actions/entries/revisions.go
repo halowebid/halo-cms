@@ -16,6 +16,7 @@ import (
 )
 
 type AutosaveResult struct {
+	Version    string `json:"version"`
 	DocumentID string `json:"documentId"`
 	DraftID    string `json:"draftId"`
 	SavedAt    string `json:"savedAt"`
@@ -31,6 +32,7 @@ func Autosave(ctx context.Context, scope models.AccessScope, typeID, docID strin
 		return AutosaveResult{}, err
 	}
 	return AutosaveResult{
+		Version:    entry.Version,
 		DocumentID: id,
 		DraftID:    entry.DraftID,
 		SavedAt:    date.Now(ctx).UTC().Format(time.RFC3339),

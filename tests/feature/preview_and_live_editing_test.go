@@ -125,12 +125,13 @@ func TestPreviewSessionIsolationOriginExpiryCloseAndLiveEditingReconnect(t *test
 	bChanges, _ := json.Marshal(map[string]any{ids["title"]: "Entry B Live Draft Edit"})
 
 	autoRes1 := previewBrowser.Post("/dashboard/content/"+pt.ID+"/"+docBID+"/autosave", url.Values{
-		"schemaRevision": {pt.CandidateID},
-		"expectedDraft":  {entryBBefore.DraftID},
-		"operationId":    {"d13-autosave-op-1"},
-		"locale":         {"en"},
-		"changesJson":    {string(bChanges)},
-		"clearJson":      {"[]"},
+		"schemaRevision":  {pt.CandidateID},
+		"expectedDraft":   {entryBBefore.DraftID},
+		"expectedVersion": {entryBBefore.Version},
+		"operationId":     {"d13-autosave-op-1"},
+		"locale":          {"en"},
+		"changesJson":     {string(bChanges)},
+		"clearJson":       {"[]"},
 	})
 	autoRes1.AssertOK()
 	var saved1 struct {
@@ -153,12 +154,13 @@ func TestPreviewSessionIsolationOriginExpiryCloseAndLiveEditingReconnect(t *test
 	// must NOT duplicate revisions or lose input!
 	revsBeforeReplay, _ := entries.ListRevisions(ctx, scope, pt.ID, docBID, "en")
 	autoResReplay := previewBrowser.Post("/dashboard/content/"+pt.ID+"/"+docBID+"/autosave", url.Values{
-		"schemaRevision": {pt.CandidateID},
-		"expectedDraft":  {entryBBefore.DraftID},
-		"operationId":    {"d13-autosave-op-1"},
-		"locale":         {"en"},
-		"changesJson":    {string(bChanges)},
-		"clearJson":      {"[]"},
+		"schemaRevision":  {pt.CandidateID},
+		"expectedDraft":   {entryBBefore.DraftID},
+		"expectedVersion": {entryBBefore.Version},
+		"operationId":     {"d13-autosave-op-1"},
+		"locale":          {"en"},
+		"changesJson":     {string(bChanges)},
+		"clearJson":       {"[]"},
 	})
 	autoResReplay.AssertOK()
 	revsAfterReplay, _ := entries.ListRevisions(ctx, scope, pt.ID, docBID, "en")

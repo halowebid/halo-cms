@@ -41,18 +41,20 @@ func (f *filters) Rules() validation.Rules {
 }
 
 type input struct {
-	SchemaRevision string `json:"schemaRevision"`
-	ExpectedDraft  string `json:"expectedDraft"`
-	OperationID    string `json:"operationId"`
-	Locale         string `json:"locale"`
-	ChangesJSON    string `json:"changesJson"`
-	ClearJSON      string `json:"clearJson"`
+	ExpectedVersion string `json:"expectedVersion"`
+	SchemaRevision  string `json:"schemaRevision"`
+	ExpectedDraft   string `json:"expectedDraft"`
+	OperationID     string `json:"operationId"`
+	Locale          string `json:"locale"`
+	ChangesJSON     string `json:"changesJson"`
+	ClearJSON       string `json:"clearJson"`
 }
 
 func (f *input) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.SchemaRevision, rule.Required, rule.Max(255)),
 		rule.Field(&f.ExpectedDraft, rule.Max(255)),
+		rule.Field(&f.ExpectedVersion, rule.Max(20)),
 		rule.Field(&f.OperationID, rule.Required, rule.Max(255)),
 		rule.Field(&f.Locale, rule.Max(64)),
 		rule.Field(&f.ChangesJSON, rule.Max(262144)),
@@ -963,7 +965,7 @@ func Autosave(r *web.Request) *web.Response {
 	if err != nil {
 		return web.JSON(map[string]any{"error": "Invalid autosave payload."}).WithStatus(http.StatusUnprocessableEntity)
 	}
-	if !rules.ContentFields(r, "schemaRevision", "expectedDraft", "operationId", "locale", "changesJson", "clearJson") {
+	if !rules.ContentFields(r, "schemaRevision", "expectedDraft", "expectedVersion", "operationId", "locale", "changesJson", "clearJson") {
 		return web.JSON(map[string]any{"error": "Submit only the listed fields, once each."}).WithStatus(http.StatusUnprocessableEntity)
 	}
 	scope, err := accounts.AccessScope(r)
@@ -971,12 +973,13 @@ func Autosave(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	result, err := entries.Autosave(r, scope, r.PathValue("type"), r.PathValue("document"), entries.Input{
-		SchemaRevision: form.SchemaRevision,
-		ExpectedDraft:  form.ExpectedDraft,
-		OperationID:    form.OperationID,
-		Locale:         form.Locale,
-		ChangesJSON:    form.ChangesJSON,
-		ClearJSON:      form.ClearJSON,
+		SchemaRevision:  form.SchemaRevision,
+		ExpectedDraft:   form.ExpectedDraft,
+		ExpectedVersion: form.ExpectedVersion,
+		OperationID:     form.OperationID,
+		Locale:          form.Locale,
+		ChangesJSON:     form.ChangesJSON,
+		ClearJSON:       form.ClearJSON,
 	})
 	if err != nil {
 		if errors.Is(err, models.ErrForbidden) {

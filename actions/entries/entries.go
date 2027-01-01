@@ -21,12 +21,13 @@ import (
 )
 
 type Input struct {
-	SchemaRevision string
-	ExpectedDraft  string
-	OperationID    string
-	Locale         string
-	ChangesJSON    string
-	ClearJSON      string
+	SchemaRevision  string
+	ExpectedDraft   string
+	ExpectedVersion string `json:",omitempty"`
+	OperationID     string
+	Locale          string
+	ChangesJSON     string
+	ClearJSON       string
 	// SkipHistory prunes the immediately superseded draft/published snapshot
 	// when API revision history recording is disabled (D14).
 	SkipHistory bool
@@ -263,6 +264,7 @@ func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessSc
 			Locale:           locale,
 			AvailableLocales: available,
 			TrashedLocales:   trashed,
+			Version:          strconv.Itoa(defVariant.Version),
 			DraftID:          defVariant.DraftID,
 			TrashedDraftID:   defVariant.TrashedDraftID,
 			PublishedID:      defVariant.PublishedID,
@@ -294,6 +296,7 @@ func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessSc
 			Locale:           locale,
 			AvailableLocales: available,
 			TrashedLocales:   trashed,
+			Version:          strconv.Itoa(locVariant.Version),
 			DraftID:          locVariant.DraftID,
 			TrashedDraftID:   locVariant.TrashedDraftID,
 			PublishedID:      locVariant.PublishedID,
@@ -542,6 +545,10 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			}
 		}
 		passwords := make(map[string]json.RawMessage)
+		// Discard can restore an earlier draft ID. A delayed autosave must not reuse it.
+		if operation == "autosave" && v.ID != "" && (input.ExpectedVersion != "" || v.DraftID == v.PublishedID) && input.ExpectedVersion != strconv.Itoa(v.Version) {
+			return conflict("The draft changed. Reload before saving.")
+		}
 		if operation == "create" || operation == "update" || operation == "autosave" {
 			values, err = applyChanges(pt, scope, values, input, locale, !isDefault, passwords)
 			if err != nil {
