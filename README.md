@@ -174,6 +174,15 @@ privacy settings and disclose this processing in the privacy notice.
 Open `/` to check the welcome page. Visit `/account` to check access with
 the auth mode you selected during setup.
 
+### Save email fields
+
+The browser checks email syntax when you submit the editor form. It can
+block an incomplete address such as `unfinished` before the request starts.
+The delivery API accepts incomplete addresses with `?status=draft` on types
+that support drafts. Required fields, length limits, configured patterns and
+uniqueness still apply. The server checks email syntax at publication and
+on every save for types without drafts.
+
 ### Run the browser smoke test
 
 Run `pnpm exec playwright install --only-shell chromium` once. Build and
