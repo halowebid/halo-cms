@@ -174,6 +174,10 @@ func RenameField(ctx context.Context, actor, typeID, fieldID, newKey string) (Fi
 			}); err != nil {
 				return "", err
 			}
+			// Projections use field IDs. A key rename does not change their values.
+			if _, err := db.Table("revision_projections").WhereEq("schema_id", rev.ID).Update(ctx, db.Values{"schema_id": newRevID}); err != nil {
+				return "", err
+			}
 			return newRevID, nil
 		}
 

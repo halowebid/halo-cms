@@ -1028,6 +1028,11 @@ func Save(ctx context.Context, actor, id string, input models.PostType, starterK
 		if err := db.Table("type_revisions").Insert(ctx, db.Values{"id": revisionID, "type_id": id, "base_id": row.ActiveID, "definition": string(encoded), "fingerprint": hex.EncodeToString(digest[:]), "actor": actor, "created_at": now}); err != nil {
 			return err
 		}
+		if row.CandidateID != "" && row.CandidateID != row.ActiveID {
+			if _, err := db.Table("revision_projections").WhereEq("schema_id", row.CandidateID).Delete(ctx); err != nil {
+				return err
+			}
+		}
 		count, err := db.Table("post_types").WhereEq("id", id).WhereEq("candidate_id", row.CandidateID).WhereEq("active_id", row.ActiveID).WhereEq("generation", row.Generation).Update(ctx, db.Values{"candidate_id": revisionID, "generation": row.Generation + 1, "updated_at": now})
 		if err != nil {
 			return err
@@ -1058,6 +1063,11 @@ func DraftRevisions(ctx context.Context) (map[string]string, error) {
 }
 
 func Activate(ctx context.Context, actor, id, candidateID, activeID string, linked map[string]string) error {
+	if activeID != "" && candidateID != activeID {
+		if err := prepareProjections(ctx, ProjectionBatch{TypeID: id, SchemaID: candidateID, Limit: projectionBatchSize}); err != nil {
+			return err
+		}
+	}
 	return db.Transaction(ctx, func(ctx context.Context) error {
 		rows, err := db.Table("post_types").OrderBy("id").LockForUpdate().Get[typeRow](ctx)
 		if err != nil {
@@ -1160,6 +1170,20 @@ func Activate(ctx context.Context, actor, id, candidateID, activeID string, link
 			}
 			if count != 1 {
 				return invalid("A linked definition changed. Reload and try again.")
+			}
+		}
+		// The type lock keeps writers out between this final batch and the pointer change.
+		if activeID != "" {
+			candidate.ActiveID = candidateID
+			n, err := projectMissing(ctx, candidate, projectionBatchSize+1)
+			if err != nil {
+				return err
+			}
+			if n > projectionBatchSize {
+				return invalid("Entries changed during preparation. Retry activation.")
+			}
+			if _, err := db.Table("revision_projections").WhereEq("schema_id", activeID).Delete(ctx); err != nil {
+				return err
 			}
 		}
 		count, err := db.Table("post_types").WhereEq("id", id).WhereEq("candidate_id", candidateID).WhereEq("active_id", activeID).WhereEq("generation", row.Generation).Update(ctx, db.Values{"active_id": candidateID, "status": "active", "generation": row.Generation + 1, "updated_at": date.Now(ctx).UTC()})

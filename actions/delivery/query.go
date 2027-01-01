@@ -224,7 +224,11 @@ func loadVariantValues(ctx context.Context, pt models.PostType, docID, locale st
 	if revID == "" {
 		return nil, v, false, nil
 	}
-	rev, err := db.Table("content_revisions").Select("id", "payload").WhereEq("id", revID).First[revRow](ctx)
+	rev, err := db.Table("revision_projections").Select("payload").WhereEq("schema_id", pt.ActiveID).WhereEq("revision_id", revID).First[revRow](ctx)
+	// Upgraded installations can serve canonical revisions before the first rebuild.
+	if db.IsNotFound(err) {
+		rev, err = db.Table("content_revisions").Select("id", "payload").WhereEq("id", revID).WhereEq("variant_id", v.ID).First[revRow](ctx)
+	}
 	if err != nil {
 		return nil, v, false, err
 	}
