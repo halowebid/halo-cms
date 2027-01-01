@@ -198,6 +198,27 @@ func TestRelationFieldsAndInverseReferences(t *testing.T) {
 		props.Where("inverseRelations.3.selectedIds", func(ids []string) bool { return len(ids) == 2 }).Etc()
 	})
 
+	mixed, err := json.Marshal(map[string]any{
+		aIDs["title"]: "Invalid operation", aIDs["lead_author"]: ada.ID,
+		aIDs["contributors"]: map[string][]string{"set": {ada.ID}, "connect": {grace.ID}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.From(articleWorkspace+"/create").Post(articleWorkspace, url.Values{
+		"schemaRevision": {articleType.CandidateID}, "operationId": {"invalid-relation-mixed"}, "changesJson": {string(mixed)}, "clearJson": {"[]"},
+	}).AssertInvalid("form", "contributors")
+
+	invalidFields, err := json.Marshal([]models.Field{{Key: "author", Label: "Author", Kind: "relation", Constraints: &models.Constraints{
+		TargetTypeKey: "authors", Cardinality: "one", InverseKey: "name", InverseCardinality: "many",
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.From(postTypesPath+"/create").Post(postTypesPath, url.Values{
+		"label": {"Invalid"}, "plural": {"Invalids"}, "key": {"invalids"}, "kind": {"collection"}, "fieldsJson": {string(invalidFields)},
+	}).AssertInvalid("form")
+
 	// Trashing Grace prevents new articles from selecting Grace.
 	client.Post(authorWorkspace+"/"+grace.ID+"/trash", url.Values{
 		"schemaRevision": {authorType.CandidateID}, "expectedDraft": {grace.DraftID}, "operationId": {"trashGrace00000000001"},
