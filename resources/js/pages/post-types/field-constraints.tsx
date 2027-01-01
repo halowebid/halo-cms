@@ -252,6 +252,7 @@ export function ScalarConstraintSection({
   if (
     field.kind === "text" ||
     field.kind === "textarea" ||
+    field.kind === "email" ||
     field.kind === "markdown"
   )
     return (

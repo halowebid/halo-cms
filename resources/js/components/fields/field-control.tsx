@@ -418,7 +418,7 @@ export function ScalarTextInput({
 
   const isInt = field.kind === "integer"
   const fractional = field.kind === "decimal" || field.kind === "float"
-  const isText = field.kind === "text"
+  const isText = field.kind === "text" || field.kind === "email"
 
   return (
     <Input
