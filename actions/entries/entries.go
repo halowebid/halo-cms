@@ -17,6 +17,7 @@ import (
 	nanoid "github.com/matoous/go-nanoid/v2"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/hash"
 )
 
 type Input struct {
@@ -441,7 +442,7 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 		}
 		previous, err := db.Table("entry_operations").WhereEq("id", key).First[operationResult](ctx)
 		if err == nil {
-			if previous.Fingerprint != fingerprint {
+			if !matchesFingerprint(previous.Fingerprint, fingerprint) {
 				return invalid("Operation ID was already used.")
 			}
 			if _, err := findDocument(ctx, typeID, previous.DocumentID); err != nil {
@@ -540,8 +541,9 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 				}
 			}
 		}
+		passwords := make(map[string]json.RawMessage)
 		if operation == "create" || operation == "update" || operation == "autosave" {
-			values, err = applyChanges(pt, scope, values, input, locale, !isDefault)
+			values, err = applyChanges(pt, scope, values, input, locale, !isDefault, passwords)
 			if err != nil {
 				return err
 			}
@@ -655,6 +657,9 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 					return err
 				}
 			}
+			if err := savePasswords(ctx, pt.Fields, row.ID, passwords); err != nil {
+				return err
+			}
 			storedValues := values
 			claimFields := pt.Fields
 			if !isDefault {
@@ -721,12 +726,20 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			}
 		}
 		result = row.ID
-		return db.Table("entry_operations").Insert(ctx, db.Values{"id": key, "fingerprint": fingerprint, "document_id": result, "created_at": now})
+		storedFingerprint := fingerprint
+		// A fast digest of a password-bearing request would permit cheap password guesses.
+		if len(passwords) > 0 {
+			storedFingerprint, err = hash.Make(ctx, fingerprint)
+			if err != nil {
+				return err
+			}
+		}
+		return db.Table("entry_operations").Insert(ctx, db.Values{"id": key, "fingerprint": storedFingerprint, "document_id": result, "created_at": now})
 	})
 	if db.IsUniqueViolation(err) {
 		previous, lookupErr := db.Table("entry_operations").WhereEq("id", key).First[operationResult](ctx)
 		if lookupErr == nil {
-			if previous.Fingerprint != fingerprint {
+			if !matchesFingerprint(previous.Fingerprint, fingerprint) {
 				return "", invalid("Operation ID was already used.")
 			}
 			if _, lookupErr = findDocument(ctx, typeID, previous.DocumentID); lookupErr != nil {
@@ -849,7 +862,7 @@ func titleFor(fields []models.Field, values map[string]json.RawMessage) string {
 	return fallback
 }
 
-func applyChanges(pt models.PostType, scope models.AccessScope, values map[string]json.RawMessage, input Input, locale string, localizedOnly bool) (map[string]json.RawMessage, error) {
+func applyChanges(pt models.PostType, scope models.AccessScope, values map[string]json.RawMessage, input Input, locale string, localizedOnly bool, passwords map[string]json.RawMessage) (map[string]json.RawMessage, error) {
 	fields := pt.Fields
 	if input.ChangesJSON == "" {
 		input.ChangesJSON = "{}"
@@ -915,12 +928,16 @@ func applyChanges(pt models.PostType, scope models.AccessScope, values map[strin
 				Fields:  models.FieldErrors{field.Key: {"Shared fields must be edited in the default locale."}},
 			}
 		}
+		if field.Kind == "password" {
+			passwords[key] = value
+			continue
+		}
 		values[key] = value
 	}
 	seen := map[string]bool{}
 	for _, key := range clear {
 		field, ok := byID[key]
-		if !ok || seen[key] {
+		if !ok || seen[key] || field.Kind == "password" {
 			return nil, invalid("Invalid field clear.")
 		}
 		if !scope.CanEditFieldInLocale(pt.Key, field.Key, locale) {

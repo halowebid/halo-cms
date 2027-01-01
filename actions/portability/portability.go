@@ -606,6 +606,13 @@ func restoreDocumentVariant(ctx context.Context, doc models.BackupDocument, pt m
 		variantID = existingVar.ID
 	}
 
+	for _, field := range pt.Fields {
+		if field.Kind == "password" {
+			if _, ok := doc.Values[field.ID]; ok || field.Required {
+				return fmt.Errorf("cannot restore password fields from content bundles")
+			}
+		}
+	}
 	payload, err := json.Marshal(doc.Values)
 	if err != nil {
 		return err

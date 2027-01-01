@@ -176,7 +176,7 @@ func validateMapping(mapping MigrationMapping, inventoryJSON string, targets map
 		}
 		fields := map[string]models.Field{}
 		for _, field := range target.Fields {
-			if field.Kind != "computed" {
+			if field.Kind != "computed" && field.Kind != "password" {
 				fields[field.ID] = field
 			}
 		}
@@ -261,7 +261,7 @@ func autoMatchFields(src InventoryPostType, tables []InventoryTable, target mode
 	}
 	rules := []FieldMappingRule{}
 	for _, field := range target.Fields {
-		if field.Kind == "computed" {
+		if field.Kind == "computed" || field.Kind == "password" {
 			continue
 		}
 		if metaSet[field.Key] {
@@ -407,7 +407,7 @@ func transformPost(
 	}
 	for _, field := range target.Fields {
 		yoast, rank := seoSourceKeys(field.Key)
-		if yoast == "" || field.Kind == "computed" || mapped[field.ID] {
+		if yoast == "" || field.Kind == "computed" || field.Kind == "password" || mapped[field.ID] {
 			continue
 		}
 		y, yok := post.Meta[yoast]

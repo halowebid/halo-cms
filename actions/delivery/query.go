@@ -169,7 +169,7 @@ func visibleFields(pt models.PostType, policy models.DeliveryPolicy, caller Call
 	}
 	out := make([]models.Field, 0, len(pt.Fields))
 	for _, f := range pt.Fields {
-		if privateSet[f.Key] {
+		if f.Kind == "password" || privateSet[f.Key] {
 			continue
 		}
 		if caller.Anonymous && !allowedSet[f.Key] {

@@ -152,7 +152,7 @@ func (validator fieldValidator) validateScopeWithLocaleAccess(typeKey, locale st
 			if !isFieldVisible(field, byKey, values) {
 				continue
 			}
-			if !field.Required || len(fieldErrs[path]) > 0 {
+			if field.Kind == "password" || !field.Required || len(fieldErrs[path]) > 0 {
 				continue
 			}
 			raw, ok := values[field.ID]

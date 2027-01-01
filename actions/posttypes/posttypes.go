@@ -242,11 +242,14 @@ func validateFieldList(list []models.Field, ids, sources map[string]bool, depth 
 			return invalid("Field localization requires enabled post-type locales on top-level fields.")
 		}
 		switch field.Kind {
-		case "text", "textarea", "markdown", "slug", "email", "url", "boolean", "integer", "bigint", "decimal", "float", "money",
+		case "text", "textarea", "markdown", "password", "slug", "email", "url", "boolean", "integer", "bigint", "decimal", "float", "money",
 			"date", "time", "datetime", "select", "multiselect", "radio", "checkbox_group", "json",
 			"color", "map", "measurement", "computed", "relation", "media", "richtext", "group", "repeater", "flexible":
 		default:
 			return invalid("Unsupported field kind.")
+		}
+		if field.Kind == "password" && (depth != 0 || field.Localized) {
+			return invalid("Use password fields only at the top level. Do not translate them.")
 		}
 		if field.BooleanDefault != nil && (field.Kind != "boolean" || depth != 0) {
 			return invalid("Only top-level boolean fields can have a boolean default.")
@@ -539,9 +542,12 @@ func validateConstraints(field models.Field) error {
 	if c == nil {
 		return nil
 	}
+	if field.Kind == "password" && ((c.MinLength != nil && *c.MinLength > 72) || (c.MaxLength != nil && *c.MaxLength > 72)) {
+		return invalid("Password limits cannot exceed 72 bytes.")
+	}
 	if c.MinLength != nil || c.MaxLength != nil || c.Pattern != "" {
-		if field.Kind != "text" && field.Kind != "textarea" && field.Kind != "markdown" && field.Kind != "email" && field.Kind != "slug" {
-			return invalid("Use text constraints only on text, textarea, Markdown, email or slug fields.")
+		if field.Kind != "text" && field.Kind != "textarea" && field.Kind != "markdown" && field.Kind != "password" && field.Kind != "email" && field.Kind != "slug" {
+			return invalid("Use text constraints only on text, textarea, Markdown, password, email or slug fields.")
 		}
 		if c.MinLength != nil && (*c.MinLength < 0 || *c.MinLength > 65536) {
 			return invalid("Minimum length must be between 0 and 65,536.")
