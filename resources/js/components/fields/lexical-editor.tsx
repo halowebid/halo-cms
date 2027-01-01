@@ -27,6 +27,10 @@ import { INSERT_TABLE_COMMAND } from "@lexical/table"
 import * as stylex from "@stylexjs/stylex"
 import {
   $createParagraphNode,
+  $getNearestNodeFromDOMNode,
+  $getNodeByKey,
+  DROP_COMMAND,
+  SKIP_DOM_SELECTION_TAG,
   $isLineBreakNode,
   COMMAND_PRIORITY_HIGH,
   KEY_ENTER_COMMAND,
@@ -48,6 +52,7 @@ import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Text } from "@/components/ui/text"
 import { useEventCallback } from "@/hooks/use-event-callback"
+import { xsrfToken } from "@/lib/autosave"
 import { isNumber, isString } from "@/lib/stylex"
 import { tokens } from "@/styles/tokens.stylex"
 
@@ -62,6 +67,7 @@ import {
   nodesForPreset,
   readActiveSelectionState,
   readSlashTrigger,
+  createImageNode,
   serializeInitialEditorState,
   validBlockLink,
   type SlashTriggerState,
@@ -405,13 +411,119 @@ function $multilineSelection() {
   return { selection, block }
 }
 
-export function BlocksEditable(props: ComponentProps<typeof ContentEditable>) {
+async function uploadDroppedImage(file: File) {
+  const body = new FormData()
+  body.set("file", file)
+  body.set("name", file.name)
+
+  const response = await fetch("/dashboard/media/assets", {
+    method: "POST",
+    body,
+    headers: { Accept: "application/json", "X-XSRF-TOKEN": xsrfToken() },
+    redirect: "error",
+  })
+
+  if (!response.ok) throw new Error("Upload failed")
+  const asset: unknown = await response.json()
+
+  if (
+    !asset ||
+    !(asset instanceof Object) ||
+    !("isImage" in asset) ||
+    asset.isImage !== true ||
+    !("id" in asset) ||
+    !isString(asset.id) ||
+    !asset.id
+  )
+    throw new Error("Invalid image")
+
+  return { id: asset.id, alt: file.name }
+}
+
+export function BlocksEditable({
+  allowImages,
+  ...props
+}: ComponentProps<typeof ContentEditable> & { allowImages: boolean }) {
   const [editor] = useLexicalComposerContext()
+  const [status, setStatus] = useState<"idle" | "pending" | "failed">("idle")
+
+  const upload = useEventCallback(async (key: string, files: File[]) => {
+    setStatus("pending")
+
+    try {
+      const results = await Promise.allSettled(files.map(uploadDroppedImage))
+
+      const images = results.map((result) => {
+        if (result.status === "rejected") throw new Error("Upload failed")
+
+        return result.value
+      })
+
+      if (!editor.getRootElement() || !editor.isEditable()) return
+      editor.update(
+        () => {
+          const block = $getNodeByKey(key)
+
+          if (!block?.isAttached()) {
+            setStatus("failed")
+
+            return
+          }
+
+          const nodes = images.map((image) =>
+            createImageNode(image.id, image.alt, ""),
+          )
+
+          for (const node of nodes.reverse()) block.insertAfter(node)
+
+          if ($isParagraphNode(block) && block.isEmpty()) block.remove()
+          setStatus("idle")
+        },
+        { tag: SKIP_DOM_SELECTION_TAG },
+      )
+    } catch {
+      setStatus("failed")
+    }
+  })
+
+  const drop = useEventCallback((event: DragEvent) => {
+    const files = Array.from(event.dataTransfer?.files ?? [])
+
+    if (!files.length) return false
+    event.preventDefault()
+
+    if (!allowImages || !editor.isEditable() || status === "pending")
+      return true
+
+    const target =
+      event.target instanceof Node
+        ? $getNearestNodeFromDOMNode(event.target)?.getTopLevelElement()
+        : null
+
+    if (
+      !target ||
+      files.length > 10 ||
+      files.some(
+        (file) =>
+          !/^image\/(png|jpeg|webp|gif)$/.test(file.type) ||
+          file.size > 16 * 1024 * 1024,
+      )
+    ) {
+      setStatus("failed")
+
+      return true
+    }
+
+    void upload(target.getKey(), files)
+
+    return true
+  })
 
   const attach = useEventCallback((node: HTMLDivElement | null) => {
     if (!node) return
 
     return mergeRegister(
+      editor.registerCommand(DROP_COMMAND, drop, COMMAND_PRIORITY_HIGH),
       editor.registerCommand(
         PASTE_COMMAND,
         (event) => {
@@ -466,7 +578,18 @@ export function BlocksEditable(props: ComponentProps<typeof ContentEditable>) {
     )
   })
 
-  return <ContentEditable {...props} ref={attach} />
+  return (
+    <>
+      <ContentEditable {...props} ref={attach} />
+      {status === "pending" && <output>Uploading images…</output>}
+      {status === "failed" && (
+        <Text role="alert">
+          Could not insert images. Check the media library before retrying. Drop
+          up to 10 PNG, JPEG, GIF or WebP files, each at most 16 MiB.
+        </Text>
+      )}
+    </>
+  )
 }
 
 export function RichTextFieldInput({
@@ -601,6 +724,7 @@ export function RichTextFieldInput({
           <RichTextPlugin
             contentEditable={
               <BlocksEditable
+                allowImages={preset !== "compact"}
                 id={controlId}
                 aria-label={field.label || "Rich text editor"}
                 aria-describedby={describedBy}
