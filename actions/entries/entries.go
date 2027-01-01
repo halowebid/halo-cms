@@ -932,6 +932,13 @@ func applyChanges(pt models.PostType, scope models.AccessScope, values map[strin
 			passwords[key] = value
 			continue
 		}
+		if field.Kind == "relation" && len(value) > 0 && value[0] == '{' {
+			resolved, err := relationChanges(field, values[key], value)
+			if err != nil {
+				return nil, err
+			}
+			value = resolved
+		}
 		values[key] = value
 	}
 	seen := map[string]bool{}
