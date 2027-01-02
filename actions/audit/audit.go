@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/halowebid/halo-cms/actions/observability"
 	"github.com/halowebid/halo-cms/models"
 	nanoid "github.com/matoous/go-nanoid/v2"
 	"go.laravel.com/date"
@@ -60,6 +61,17 @@ func Record(ctx context.Context, event, actor, resourceType, resourceID string, 
 	var rawDetails any
 	if len(details) > 0 {
 		encoded, err := json.Marshal(details)
+		if err != nil {
+			return models.AuditEntry{}, err
+		}
+		decoder := json.NewDecoder(bytes.NewReader(encoded))
+		decoder.UseNumber()
+		var decoded map[string]any
+		if err := decoder.Decode(&decoded); err != nil {
+			return models.AuditEntry{}, err
+		}
+		details = observability.RedactMap(decoded)
+		encoded, err = json.Marshal(details)
 		if err != nil {
 			return models.AuditEntry{}, err
 		}
@@ -224,7 +236,13 @@ func Search(ctx context.Context, filter Filter) (models.AuditPage, error) {
 	for _, r := range filtered {
 		var details map[string]any
 		if r.DetailsJSON != nil && *r.DetailsJSON != "" {
-			_ = json.Unmarshal([]byte(*r.DetailsJSON), &details)
+			decoder := json.NewDecoder(strings.NewReader(*r.DetailsJSON))
+			decoder.UseNumber()
+			if decoder.Decode(&details) == nil {
+				details = observability.RedactMap(details)
+			} else {
+				details = nil
+			}
 		}
 		items = append(items, models.AuditEntry{
 			ID:           r.ID,
