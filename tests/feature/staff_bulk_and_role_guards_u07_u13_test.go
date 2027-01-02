@@ -263,3 +263,17 @@ func TestRoleUpdateAndPermissionCeilingU09(t *testing.T) {
 		t.Fatalf("expected valid subset role creation to succeed, got %v", err)
 	}
 }
+
+func TestStaffBulkRedirectReportsPartialFailureU07(t *testing.T) {
+	client, auth, admin := setupDeliveryEnv(t)
+	ctx := client.Context()
+	if err := models.CreatePasswordMember(ctx, models.User{Name: "Writer", Email: "writer@example.com", Password: "unused"}); err != nil {
+		t.Fatal(err)
+	}
+	user, err := model.Query[models.User]().WhereEq("email", "writer@example.com").First(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth.WithHeader("X-Inertia", "true").PostJSON("/dashboard/users/bulk", map[string]string{"action": "deactivate", "userIdsCsv": user.ID + "," + admin.ID + ",missing"}).AssertRedirect("/dashboard/users")
+	auth.Get("/dashboard/users").AssertOK().AssertFlash("staffBulkResult", "Staff accounts: 1 updated, 1 skipped, 1 failed.")
+}

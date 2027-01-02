@@ -3,6 +3,7 @@ package accounts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -280,7 +281,7 @@ func BulkUpdatePasswordMembers(r *web.Request) *web.Response {
 		outcomes = append(outcomes, BulkStaffOutcome{UserID: id, Status: "succeeded"})
 	}
 
-	if r.IsJSON() || strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json") {
+	if r.Header.Get("X-Inertia") == "" && (r.IsJSON() || strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json")) {
 		return private(web.JSON(map[string]any{
 			"action":    form.Action,
 			"succeeded": succeeded,
@@ -289,5 +290,6 @@ func BulkUpdatePasswordMembers(r *web.Request) *web.Response {
 			"outcomes":  outcomes,
 		}))
 	}
+	inertia.Flash(r, "staffBulkResult", fmt.Sprintf("Staff accounts: %d updated, %d skipped, %d failed.", succeeded, skipped, failed))
 	return private(web.Redirect(usersPath).WithStatus(http.StatusSeeOther))
 }
