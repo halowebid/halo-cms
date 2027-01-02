@@ -22,9 +22,13 @@ func (f *submitTranslationJobForm) Rules() validation.Rules {
 }
 
 func ListTranslationJobs(r *web.Request) *web.Response {
-	jobs, err := aiactions.ListTranslationJobs(r, r.PathValue("document"))
+	scope, err := accounts.AccessScope(r)
 	if err != nil {
 		return web.Fail(err)
+	}
+	jobs, err := aiactions.ListTranslationJobs(r, scope, r.PathValue("type"), r.PathValue("document"))
+	if err != nil {
+		return respondError(err)
 	}
 	return web.JSON(map[string]any{"jobs": jobs}).WithHeader("Cache-Control", "no-store")
 }

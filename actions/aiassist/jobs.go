@@ -55,9 +55,16 @@ func decodeTranslationJob(r translationJobRow) models.TranslationJob {
 }
 
 // ListTranslationJobs returns translation jobs for a document newest first.
-func ListTranslationJobs(ctx context.Context, documentID string) ([]models.TranslationJob, error) {
+func ListTranslationJobs(ctx context.Context, scope models.AccessScope, typeID, documentID string) ([]models.TranslationJob, error) {
+	if !scope.CanManageContent && !scope.FullAdmin {
+		return nil, models.ErrForbidden
+	}
+	if _, err := entries.Get(ctx, scope, typeID, documentID, ""); err != nil {
+		return nil, err
+	}
 	rows, err := db.Table("cms_translation_jobs").
 		Select("id", "type_id", "document_id", "source_locale", "target_locales_json", "status", "progress_json", "actor", "created_at", "updated_at").
+		WhereEq("type_id", typeID).
 		WhereEq("document_id", documentID).
 		OrderByDesc("created_at").OrderByDesc("id").
 		Get[translationJobRow](ctx)
