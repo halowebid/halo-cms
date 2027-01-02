@@ -1,8 +1,10 @@
 package roles
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"go.laravel.com/inertia"
 	"net/http"
 	"strings"
 
@@ -15,6 +17,7 @@ import (
 )
 
 type roleFormInput struct {
+	AdminPermissionsJSON  string `json:"adminPermissionsJson"`
 	Name                  string `json:"name"`
 	Description           string `json:"description"`
 	Key                   string `json:"key"`
@@ -39,6 +42,7 @@ func (f *roleFormInput) Rules() validation.Rules {
 		rule.Field(&f.ContentScope, rule.In("own", "all")),
 		rule.Field(&f.AllowedTypesJSON, rule.Max(16384)),
 		rule.Field(&f.DeniedFieldsJSON, rule.Max(65536)),
+		rule.Field(&f.AdminPermissionsJSON, rule.Max(512)),
 		rule.Field(&f.AllowedLocalesJSON, rule.Max(8192)),
 		rule.Field(&f.LocaleFieldGrantsJSON, rule.Max(65536)),
 		rule.Field(&f.ConditionKey, rule.Max(64)),
@@ -51,11 +55,17 @@ func parseRoleForm(r *web.Request) (models.Role, *web.Response) {
 		return models.Role{}, web.Fail(err)
 	}
 	if !rules.ContentFields(r,
-		"name", "description", "key", "designTypes", "activateTypes", "manageContent", "publishContent",
+		"name", "description", "key", "adminPermissionsJson", "designTypes", "activateTypes", "manageContent", "publishContent",
 		"contentScope", "allowedTypesJson", "deniedFieldsJson",
 		"localeRestricted", "allowedLocalesJson", "localeFieldGrantsJson", "conditionKey",
 	) {
 		return models.Role{}, web.Invalid("form", "Submit only the listed fields, once each.")
+	}
+	var permissions []string
+	if form.AdminPermissionsJSON != "" {
+		if err := json.Unmarshal([]byte(form.AdminPermissionsJSON), &permissions); err != nil || permissions == nil {
+			return models.Role{}, web.Invalid("adminPermissionsJson", "Select valid permissions.")
+		}
 	}
 	var allowedTypes, deniedFields, allowedLocales []string
 	var localeFieldGrants []models.LocaleFieldGrant
@@ -80,6 +90,7 @@ func parseRoleForm(r *web.Request) (models.Role, *web.Response) {
 		}
 	}
 	return models.Role{
+		AdminPermissions:  permissions,
 		Name:              form.Name,
 		Description:       form.Description,
 		Key:               form.Key,
@@ -131,7 +142,7 @@ func Store(r *web.Request) *web.Response {
 	if wantsRoleJSON(r) {
 		return web.JSON(map[string]any{"role": created}).WithStatus(http.StatusCreated).WithHeader("Cache-Control", "no-store")
 	}
-	return web.Redirect("/dashboard/users").WithStatus(http.StatusSeeOther)
+	return web.Redirect(roleReturnPath(scope)).WithStatus(http.StatusSeeOther)
 }
 
 func Update(r *web.Request) *web.Response {
@@ -143,7 +154,17 @@ func Update(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	updated, err := models.UpdateRoleWithScope(r, r.PathValue("role"), role, scope)
+	var updated models.Role
+	change := func(ctx context.Context) error {
+		var updateErr error
+		updated, updateErr = models.UpdateRoleWithScope(ctx, r.PathValue("role"), role, scope)
+		return updateErr
+	}
+	if scope.FullAdmin {
+		err = change(r)
+	} else {
+		err = models.ChangeUnassignedRole(r, r.PathValue("role"), scope, change)
+	}
 	if errors.Is(err, models.ErrNotFound) {
 		return web.Abort(http.StatusNotFound)
 	}
@@ -159,7 +180,7 @@ func Update(r *web.Request) *web.Response {
 	if wantsRoleJSON(r) {
 		return web.JSON(map[string]any{"role": updated}).WithHeader("Cache-Control", "no-store")
 	}
-	return web.Redirect("/dashboard/users").WithStatus(http.StatusSeeOther)
+	return web.Redirect(roleReturnPath(scope)).WithStatus(http.StatusSeeOther)
 }
 
 func Assign(r *web.Request) *web.Response {
@@ -196,7 +217,24 @@ func Revoke(r *web.Request) *web.Response {
 
 func Destroy(r *web.Request) *web.Response {
 	force := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("force")), "true")
-	assignedCount, err := models.DeleteRole(r, r.PathValue("role"), force)
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	var assignedCount int
+	if scope.FullAdmin {
+		assignedCount, err = models.DeleteRole(r, r.PathValue("role"), force)
+	} else if force {
+		return web.Abort(http.StatusForbidden)
+	} else {
+		err = models.ChangeUnassignedRole(r, r.PathValue("role"), scope, func(ctx context.Context) error {
+			_, deleteErr := models.DeleteRole(ctx, r.PathValue("role"), false)
+			return deleteErr
+		})
+	}
+	if errors.Is(err, models.ErrForbidden) {
+		return web.Abort(http.StatusForbidden)
+	}
 	if errors.Is(err, models.ErrNotFound) {
 		return web.Abort(http.StatusNotFound)
 	}
@@ -220,9 +258,32 @@ func Destroy(r *web.Request) *web.Response {
 			"unassignedCnt": assignedCount,
 		}).WithHeader("Cache-Control", "no-store")
 	}
-	return web.Redirect("/dashboard/users").WithStatus(http.StatusSeeOther)
+	return web.Redirect(roleReturnPath(scope)).WithStatus(http.StatusSeeOther)
 }
 
 func wantsRoleJSON(r *web.Request) bool {
 	return r.Header.Get("X-Inertia") == "" && (r.IsJSON() || strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json"))
+}
+
+func roleReturnPath(scope models.AccessScope) string {
+	if scope.FullAdmin {
+		return "/dashboard/users"
+	}
+	return "/dashboard/roles"
+}
+
+func Index(r *web.Request) *web.Response {
+	roles, err := models.ListRoles(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	assignments, err := models.ListRoleAssignments(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	counts := map[string]int{}
+	for _, a := range assignments {
+		counts[a.RoleID]++
+	}
+	return inertia.Render("dashboard", inertia.Props{"section": "roles", "roles": roles, "roleCounts": counts})
 }
