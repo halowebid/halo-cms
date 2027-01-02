@@ -39,6 +39,7 @@ type mediaRefDetailRow struct {
 	SourceDocumentID string `db:"source_document_id"`
 	TypeID           string `db:"type_id"`
 	TypeKey          string `db:"type_key"`
+	Locale           string `db:"locale"`
 	Title            string `db:"title"`
 	DocStatus        string `db:"doc_status"`
 	DraftID          string `db:"draft_id"`
@@ -195,6 +196,7 @@ func loadDeduplicatedAssetDocuments(ctx context.Context, scope models.AccessScop
 			"rmr.revision_id",
 			"d.type_id",
 			"pt.type_key",
+			"dv.locale",
 			"d.title",
 			"d.status as doc_status",
 			"dv.draft_id",
@@ -244,6 +246,13 @@ func loadDeduplicatedAssetDocuments(ctx context.Context, scope models.AccessScop
 		}
 		if r.PublishedID != "" && r.DraftID != r.PublishedID {
 			agg.draftDiffers = true
+		}
+	}
+
+	// Document titles are shared across locales, so every variant must be accessible.
+	for _, r := range rows {
+		if agg := byDoc[r.SourceDocumentID]; agg != nil && !scope.CanAccessLocale(r.TypeKey, r.Locale) {
+			agg.accessible = false
 		}
 	}
 
