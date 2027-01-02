@@ -53,12 +53,19 @@ func InverseOptions(ctx context.Context, scope models.AccessScope, targetTypeKey
 			if readScope.OwnContentOnly {
 				q = q.WhereEq("creator", readScope.Actor)
 			}
-			options, err := q.Select("id", "title").OrderBy("title").OrderBy("id").Get[RelationOption](ctx)
+			if readScope.ForCreator(readScope.Actor).CanReadDocumentTitle(source) && (readScope.OwnContentOnly || readScope.ForOtherCreators().CanReadDocumentTitle(source)) {
+				q = q.OrderBy("title")
+			}
+			rows, err := q.Select("id", "title", "creator").OrderBy("id").Get[relationOptionRow](ctx)
 			if err != nil {
 				return nil, err
 			}
-			if options == nil {
-				options = []RelationOption{}
+			options := make([]RelationOption, 0, len(rows))
+			for _, row := range rows {
+				if !readScope.ForCreator(row.Creator).CanReadDocumentTitle(source) {
+					row.Title = ""
+				}
+				options = append(options, RelationOption{ID: row.ID, Title: row.Title})
 			}
 			refs := db.Table("revision_references").
 				Join("document_variants", "document_variants.draft_id", "=", "revision_references.revision_id").
@@ -70,7 +77,7 @@ func InverseOptions(ctx context.Context, scope models.AccessScope, targetTypeKey
 			if readScope.OwnContentOnly {
 				refs = refs.WhereEq("documents.creator", readScope.Actor)
 			}
-			selected, err := refs.Select("documents.id", "documents.title").OrderBy("documents.title").OrderBy("documents.id").Get[RelationOption](ctx)
+			selected, err := refs.Select("documents.id").OrderBy("documents.id").Get[RelationOption](ctx)
 			if err != nil {
 				return nil, err
 			}

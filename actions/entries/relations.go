@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	mediaactions "github.com/halowebid/halo-cms/actions/media"
+	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/models"
 	nanoid "github.com/matoous/go-nanoid/v2"
 	"go.laravel.com/db"
@@ -15,6 +16,12 @@ import (
 type RelationOption struct {
 	ID    string `db:"id" json:"id"`
 	Title string `db:"title" json:"title"`
+}
+
+type relationOptionRow struct {
+	ID      string `db:"id"`
+	Title   string `db:"title"`
+	Creator string `db:"creator"`
 }
 
 type InverseReference struct {
@@ -362,25 +369,40 @@ func loadRelationOptionsScope(
 				result[field.ID] = []RelationOption{}
 				continue
 			}
+			pt, err := posttypes.Get(ctx, typeID, true)
+			if err == models.ErrNotFound {
+				optionsByType[targetKey] = []RelationOption{}
+				result[field.ID] = []RelationOption{}
+				continue
+			}
+			if err != nil {
+				return err
+			}
 			q := db.Table("documents").
 				WhereEq("type_id", typeID).
 				WhereEq("status", "draft")
 			if readScope.OwnContentOnly {
 				q = q.WhereEq("creator", readScope.Actor)
 			}
-			rows, err := q.Select("id", "title").
-				OrderBy("title").
+			if readScope.ForCreator(readScope.Actor).CanReadDocumentTitle(pt) && (readScope.OwnContentOnly || readScope.ForOtherCreators().CanReadDocumentTitle(pt)) {
+				q = q.OrderBy("title")
+			}
+			rows, err := q.Select("id", "title", "creator").
 				OrderBy("id").
 				Limit(200).
-				Get[RelationOption](ctx)
+				Get[relationOptionRow](ctx)
 			if err != nil {
 				return err
 			}
-			if rows == nil {
-				rows = []RelationOption{}
+			options := make([]RelationOption, 0, len(rows))
+			for _, row := range rows {
+				if !readScope.ForCreator(row.Creator).CanReadDocumentTitle(pt) {
+					row.Title = ""
+				}
+				options = append(options, RelationOption{ID: row.ID, Title: row.Title})
 			}
-			optionsByType[targetKey] = rows
-			result[field.ID] = rows
+			optionsByType[targetKey] = options
+			result[field.ID] = options
 		case "group", "repeater":
 			if err := loadRelationOptionsScope(ctx, scope, field.Fields, typeIDCache, optionsByType, result); err != nil {
 				return err
@@ -418,16 +440,16 @@ func InverseReferences(ctx context.Context, scope models.AccessScope, documentID
 		if seen[row.DocumentID] {
 			continue
 		}
-		var def struct {
-			Key    string `json:"key"`
-			Plural string `json:"plural"`
-		}
+		var def models.PostType
 		if json.Unmarshal([]byte(row.Definition), &def) != nil {
 			continue
 		}
 		readScope, allowed := scope.ForContentAction(def.Key, "read")
 		if !allowed || (readScope.OwnContentOnly && row.Creator != readScope.Actor) {
 			continue
+		}
+		if !readScope.ForCreator(row.Creator).CanReadDocumentTitle(def) {
+			row.Title = ""
 		}
 		row.TypePlural = def.Plural
 		seen[row.DocumentID] = true
