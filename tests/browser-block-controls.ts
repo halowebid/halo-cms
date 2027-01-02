@@ -1,0 +1,77 @@
+import assert from "node:assert/strict"
+import { chromium } from "playwright"
+
+const target = new URL(process.argv[2] ?? "")
+
+const asset = process.argv[3]
+
+assert.ok(["localhost", "127.0.0.1"].includes(target.hostname))
+
+assert.match(target.pathname, /^\/dashboard\/content\/[\w-]+\/create$/)
+
+assert.ok(asset, "Provide the name of an existing image asset")
+
+const browser = await chromium.launch()
+
+try {
+  const page = await browser.newPage()
+  page.setDefaultTimeout(6000)
+  await page.goto(target.href)
+  const editor = page.getByRole("textbox", { name: "Blocks" })
+  const toolbar = page.getByRole("toolbar")
+  const bold = toolbar.getByRole("button", { name: "Bold", exact: true })
+  const link = page.getByRole("button", { name: "Insert or edit link" })
+  const style = page.getByRole("combobox", { name: "Text style" })
+  const list = toolbar.getByRole("button", { name: "Bulleted list" })
+  await editor.click()
+  await page.keyboard.type("First")
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("Second")
+  await page.keyboard.press("Shift+ArrowUp")
+  await page.keyboard.press("Shift+Home")
+  assert.equal(await bold.isDisabled(), true)
+  assert.equal(await link.isDisabled(), true)
+  assert.equal(await style.isDisabled(), true)
+  const beforeRange = await editor.innerHTML()
+  await page.keyboard.press("Control+b")
+  await page.keyboard.press("Control+i")
+  await page.keyboard.press("Control+u")
+  assert.equal(await editor.innerHTML(), beforeRange)
+  await page.keyboard.press("ArrowRight")
+  assert.equal(await bold.isEnabled(), true)
+  assert.equal(await link.isEnabled(), true)
+  await style.click()
+  await page.getByRole("option", { name: "Code block" }).click()
+  assert.equal(await bold.isDisabled(), true)
+  assert.equal(await link.isDisabled(), true)
+  assert.equal(await list.isDisabled(), true)
+  assert.equal(await style.isEnabled(), true)
+  const beforeCode = await editor.innerHTML()
+  await page.keyboard.press("Control+b")
+  await page.keyboard.press("Control+i")
+  await page.keyboard.press("Control+u")
+  assert.equal(await editor.innerHTML(), beforeCode)
+  await style.click()
+  await page.getByRole("option", { name: "Paragraph", exact: true }).click()
+  assert.equal(await bold.isEnabled(), true)
+  await page
+    .getByRole("button", { name: "Insert image from media library" })
+    .click()
+  await page.getByText(asset, { exact: true }).click()
+  await page.getByRole("button", { name: "Insert selected images" }).click()
+  await editor.getByRole("img").click()
+  assert.equal(await bold.isDisabled(), true)
+  assert.equal(await link.isDisabled(), true)
+  assert.equal(await style.isDisabled(), true)
+  const beforeImage = await editor.innerHTML()
+  await page.keyboard.press("Control+b")
+  await page.keyboard.press("Control+i")
+  await page.keyboard.press("Control+u")
+  assert.equal(await editor.innerHTML(), beforeImage)
+  await editor.locator("p").first().click()
+  assert.equal(await bold.isEnabled(), true)
+  assert.equal(await link.isEnabled(), true)
+  console.info("Block control and shortcut protection checks passed.")
+} finally {
+  await browser.close()
+}
