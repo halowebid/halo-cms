@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/models"
 	"go.laravel.com/db"
 )
@@ -39,6 +40,7 @@ type mediaRefDetailRow struct {
 	SourceDocumentID string `db:"source_document_id"`
 	TypeID           string `db:"type_id"`
 	TypeKey          string `db:"type_key"`
+	Creator          string `db:"creator"`
 	Locale           string `db:"locale"`
 	Title            string `db:"title"`
 	DocStatus        string `db:"doc_status"`
@@ -196,6 +198,7 @@ func loadDeduplicatedAssetDocuments(ctx context.Context, scope models.AccessScop
 			"rmr.revision_id",
 			"d.type_id",
 			"pt.type_key",
+			"d.creator",
 			"dv.locale",
 			"d.title",
 			"d.status as doc_status",
@@ -213,8 +216,10 @@ func loadDeduplicatedAssetDocuments(ctx context.Context, scope models.AccessScop
 		hasPub       bool
 		draftDiffers bool
 		accessible   bool
+		scope        models.AccessScope
 	}
 	byDoc := map[string]*docAgg{}
+	types := map[string]models.PostType{}
 	for _, r := range rows {
 		// Only count references that belong to a current draft or published variant pointer.
 		isDraftRef := r.DraftID != "" && r.RevisionID == r.DraftID
@@ -227,14 +232,31 @@ func loadDeduplicatedAssetDocuments(ctx context.Context, scope models.AccessScop
 		}
 		agg, ok := byDoc[r.SourceDocumentID]
 		if !ok {
+			title := r.Title
+			readScope, allowed := scope.ForContentAction(r.TypeKey, "read")
+			if allowed {
+				readScope = readScope.ForCreator(r.Creator)
+				pt, loaded := types[r.TypeID]
+				if !loaded {
+					pt, err = posttypes.Get(ctx, r.TypeID, true)
+					if err != nil {
+						return nil, 0, err
+					}
+					types[r.TypeID] = pt
+				}
+				if !readScope.CanReadDocumentTitle(pt) {
+					title = ""
+				}
+			}
 			agg = &docAgg{
 				ref: ReferencedDocument{
 					DocumentID: r.SourceDocumentID,
 					TypeID:     r.TypeID,
 					TypeKey:    r.TypeKey,
-					Title:      r.Title,
+					Title:      title,
 				},
-				accessible: scope.CanAccessType(r.TypeKey),
+				accessible: allowed && (!readScope.OwnContentOnly || r.Creator == readScope.Actor),
+				scope:      readScope,
 			}
 			byDoc[r.SourceDocumentID] = agg
 		}
@@ -251,7 +273,7 @@ func loadDeduplicatedAssetDocuments(ctx context.Context, scope models.AccessScop
 
 	// Document titles are shared across locales, so every variant must be accessible.
 	for _, r := range rows {
-		if agg := byDoc[r.SourceDocumentID]; agg != nil && !scope.CanAccessLocale(r.TypeKey, r.Locale) {
+		if agg := byDoc[r.SourceDocumentID]; agg != nil && !agg.scope.CanAccessLocale(r.TypeKey, r.Locale) {
 			agg.accessible = false
 		}
 	}
