@@ -195,6 +195,17 @@ func Update(ctx context.Context, scope models.AccessScope, releaseID string, inp
 	if err != nil {
 		return models.Release{}, err
 	}
+	if scope.HasContentMatrix() && scheduledAt != nil {
+		items, err := db.Table("editorial_release_items").Select("type_id", "document_id", "locale").WhereEq("release_id", releaseID).Get[itemRow](ctx)
+		if err != nil {
+			return models.Release{}, err
+		}
+		for _, item := range items {
+			if err := authorizeItemPublish(ctx, scope, item); err != nil {
+				return models.Release{}, err
+			}
+		}
+	}
 	if _, err := db.Table("editorial_releases").WhereEq("id", releaseID).Update(ctx, db.Values{
 		"name":                name,
 		"mode":                mode,
@@ -355,6 +366,11 @@ func AddItems(ctx context.Context, scope models.AccessScope, releaseID string, i
 			if err != nil {
 				return err
 			}
+			if scope.HasContentMatrix() {
+				if err := authorizeItemPublish(ctx, scope, itemRow{TypeID: pt.ID, DocumentID: entry.ID, Locale: entry.Locale}); err != nil {
+					return err
+				}
+			}
 			key := memberKey{pt.ID, entry.ID, entry.Locale}
 			if seen[key] {
 				duplicates++
@@ -450,6 +466,18 @@ func UpdateItem(ctx context.Context, scope models.AccessScope, releaseID, itemID
 	if row.Status != models.ReleaseStatusPending {
 		return fmt.Errorf("%w: items can only be edited on pending releases", models.ErrConflict)
 	}
+	if scope.HasContentMatrix() {
+		item, err := db.Table("editorial_release_items").Select("type_id", "document_id", "locale").WhereEq("id", itemID).WhereEq("release_id", releaseID).First[itemRow](ctx)
+		if db.IsNotFound(err) {
+			return models.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if err := authorizeItemPublish(ctx, scope, item); err != nil {
+			return err
+		}
+	}
 	count, err := db.Table("editorial_release_items").
 		WhereEq("id", itemID).
 		WhereEq("release_id", releaseID).
@@ -489,6 +517,32 @@ func RemoveItem(ctx context.Context, scope models.AccessScope, releaseID, itemID
 		return models.ErrNotFound
 	}
 	return nil
+}
+
+func authorizeItemPublish(ctx context.Context, scope models.AccessScope, item itemRow) error {
+	if scope.FullAdmin {
+		return nil
+	}
+	pt, err := posttypes.Get(ctx, item.TypeID, true)
+	if err != nil {
+		return err
+	}
+	doc, err := db.Table("documents").Select("creator").WhereEq("id", item.DocumentID).WhereEq("type_id", item.TypeID).First[docLookupRow](ctx)
+	if db.IsNotFound(err) {
+		return models.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	for _, role := range scope.ContentRoles {
+		roleScope := scope
+		roleScope.ContentRoles = []models.Role{role}
+		publishScope, allowed := roleScope.ForContentAction(pt.Key, "publish")
+		if allowed && publishScope.CanAccessLocale(pt.Key, item.Locale) && (!publishScope.OwnContentOnly || doc.Creator == scope.Actor) {
+			return nil
+		}
+	}
+	return models.ErrForbidden
 }
 
 func evaluateItem(ctx context.Context, scope models.AccessScope, item itemRow) (models.ReleaseItem, bool) {
