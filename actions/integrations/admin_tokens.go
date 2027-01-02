@@ -285,6 +285,9 @@ func applyLiveOwnerCeiling(ctx context.Context, tok models.APIToken) (models.API
 			}
 			slices.Sort(effectiveTypes)
 		}
+		if len(effectiveTypes) == 0 {
+			return models.APIToken{}, models.ErrForbidden
+		}
 		tok.AllowedTypes = effectiveTypes
 	}
 	return tok, nil
