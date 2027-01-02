@@ -64,7 +64,11 @@ func Share(r *web.Request) inertia.Props {
 	subject, identity, signedIn := currentIdentity(r)
 	admin := !enabled || signedIn && isInstallationAdmin(installation(r), subject)
 	scope, _ := AccessScope(r)
+	if scope.AdminPermissions == nil {
+		scope.AdminPermissions = []string{}
+	}
 	props := inertia.Props{
+		"adminPermissions":     scope.AdminPermissions,
 		"menuAuthEnabled":      enabled,
 		"menuStaffInvitations": admin && installation(r).AuthMode == models.AuthLaravel,
 		"menuSignedIn":         signedIn,

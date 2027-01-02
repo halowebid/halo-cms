@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/halowebid/halo-cms/models"
 	"go.laravel.com/inertia"
@@ -52,4 +53,13 @@ func requireScope(r *web.Request, next web.Next, allowed func(models.AccessScope
 		}
 		return private(web.Abort(http.StatusForbidden))
 	})
+}
+
+func RequirePermission(permission string) web.MiddlewareFunc {
+	return func(r *web.Request, next web.Next) *web.Response {
+		if !Enabled(r) {
+			return private(web.Abort(http.StatusForbidden))
+		}
+		return requireScope(r, next, func(scope models.AccessScope) bool { return slices.Contains(scope.AdminPermissions, permission) })
+	}
 }

@@ -34,6 +34,7 @@ type Role struct {
 	Key               string             `json:"key"`
 	Name              string             `json:"name"`
 	Description       string             `json:"description"`
+	AdminPermissions  []string           `json:"adminPermissions"`
 	DesignTypes       bool               `json:"designTypes"`
 	ActivateTypes     bool               `json:"activateTypes"`
 	ManageContent     bool               `json:"manageContent"`
@@ -52,6 +53,7 @@ type roleRow struct {
 	Key               string `db:"role_key"`
 	Name              string `db:"name"`
 	Description       string `db:"description"`
+	AdminPermissions  string `db:"admin_permissions"`
 	DesignTypes       bool   `db:"design_types"`
 	ActivateTypes     bool   `db:"activate_types"`
 	ManageContent     bool   `db:"manage_content"`
@@ -74,6 +76,7 @@ type RoleAssignment struct {
 type AccessScope struct {
 	Actor             string
 	FullAdmin         bool
+	AdminPermissions  []string
 	CanDesignTypes    bool
 	CanActivateTypes  bool
 	CanManageContent  bool
@@ -88,6 +91,7 @@ func FullAccess(actor string) AccessScope {
 	return AccessScope{
 		Actor:             actor,
 		FullAdmin:         true,
+		AdminPermissions:  slices.Clone(adminPermissions),
 		CanDesignTypes:    true,
 		CanActivateTypes:  true,
 		CanManageContent:  true,
@@ -239,6 +243,7 @@ func (r roleRow) toRole() Role {
 		Key:               r.Key,
 		Name:              r.Name,
 		Description:       r.Description,
+		AdminPermissions:  strings.Fields(r.AdminPermissions),
 		DesignTypes:       r.DesignTypes,
 		ActivateTypes:     r.ActivateTypes,
 		ManageContent:     r.ManageContent,
@@ -273,6 +278,9 @@ func ListRoleAssignments(ctx context.Context) ([]RoleAssignment, error) {
 }
 
 func CreateRole(ctx context.Context, role Role) (Role, error) {
+	if !validAdminPermissions(role.AdminPermissions) {
+		return Role{}, ErrInvalid
+	}
 	role.Name = strings.TrimSpace(role.Name)
 	role.Description = strings.TrimSpace(role.Description)
 	if utf8.RuneCountInString(role.Description) > 500 {
@@ -334,6 +342,7 @@ func CreateRole(ctx context.Context, role Role) (Role, error) {
 		"name":                role.Name,
 		"name_digest":         fmt.Sprintf("%x", sha256.Sum256([]byte(strings.ToLower(role.Name)))),
 		"description":         role.Description,
+		"admin_permissions":   strings.Join(role.AdminPermissions, " "),
 		"design_types":        role.DesignTypes,
 		"activate_types":      role.ActivateTypes,
 		"manage_content":      role.ManageContent,
@@ -427,7 +436,7 @@ func ResolveAccessScope(ctx context.Context, subject, actor string, fullAdmin bo
 		Join("cms_role_assignments", "cms_role_assignments.role_id", "=", "cms_roles.id").
 		WhereEq("cms_role_assignments.subject", subject).
 		Select(
-			"cms_roles.id", "cms_roles.role_key", "cms_roles.name", "cms_roles.description",
+			"cms_roles.id", "cms_roles.role_key", "cms_roles.name", "cms_roles.description", "cms_roles.admin_permissions",
 			"cms_roles.design_types", "cms_roles.activate_types",
 			"cms_roles.manage_content", "cms_roles.publish_content",
 			"cms_roles.content_scope", "cms_roles.allowed_types", "cms_roles.denied_fields",
@@ -447,6 +456,11 @@ func ResolveAccessScope(ctx context.Context, subject, actor string, fullAdmin bo
 		// Unknown or unregistered conditions fail closed (R03).
 		if !isRegisteredCondition(role.ConditionKey) {
 			continue
+		}
+		for _, permission := range role.AdminPermissions {
+			if !slices.Contains(scope.AdminPermissions, permission) {
+				scope.AdminPermissions = append(scope.AdminPermissions, permission)
+			}
 		}
 		if role.DesignTypes {
 			scope.CanDesignTypes = true
@@ -520,6 +534,9 @@ func ResolveAccessScope(ctx context.Context, subject, actor string, fullAdmin bo
 func ValidateRoleWithinScope(role Role, actorScope AccessScope) error {
 	if actorScope.FullAdmin {
 		return nil
+	}
+	if len(role.AdminPermissions) > 0 {
+		return ErrForbidden
 	}
 	if role.DesignTypes && !actorScope.CanDesignTypes {
 		return ErrForbidden
@@ -628,6 +645,9 @@ func UpdateRole(ctx context.Context, roleID string, role Role) (Role, error) {
 	if !exists {
 		return Role{}, ErrNotFound
 	}
+	if !validAdminPermissions(role.AdminPermissions) {
+		return Role{}, ErrInvalid
+	}
 	role.Name = strings.TrimSpace(role.Name)
 	role.Description = strings.TrimSpace(role.Description)
 	if utf8.RuneCountInString(role.Description) > 500 {
@@ -689,6 +709,7 @@ func UpdateRole(ctx context.Context, roleID string, role Role) (Role, error) {
 		"name":                role.Name,
 		"name_digest":         fmt.Sprintf("%x", sha256.Sum256([]byte(strings.ToLower(role.Name)))),
 		"description":         role.Description,
+		"admin_permissions":   strings.Join(role.AdminPermissions, " "),
 		"design_types":        role.DesignTypes,
 		"activate_types":      role.ActivateTypes,
 		"manage_content":      role.ManageContent,
