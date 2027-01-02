@@ -38,7 +38,7 @@ func scopePermittedByAccess(sc string, scope models.AccessScope) bool {
 // current effective AccessScope ceiling (T04 / R05).
 func CreateScopedAdminToken(ctx context.Context, issuerSubject string, issuerScope models.AccessScope, opts TokenOptions) (models.APIToken, string, error) {
 	issuerSubject = strings.TrimSpace(issuerSubject)
-	if issuerSubject == "" || !hasDashboardAccess(issuerScope) {
+	if issuerSubject == "" || !hasDashboardAccess(issuerScope) || (!issuerScope.FullAdmin && issuerScope.HasContentMatrix()) {
 		return models.APIToken{}, "", models.ErrForbidden
 	}
 	opts.Audience = models.TokenAudienceAdmin
@@ -99,7 +99,7 @@ func CreateScopedAdminToken(ctx context.Context, issuerSubject string, issuerSco
 // the caller's live effective AccessScope ceiling (T05 / R05).
 func UpdateOwnedAdminToken(ctx context.Context, id, callerSubject string, callerScope models.AccessScope, opts TokenOptions) (models.APIToken, error) {
 	callerSubject = strings.TrimSpace(callerSubject)
-	if callerSubject == "" || !hasDashboardAccess(callerScope) {
+	if callerSubject == "" || !hasDashboardAccess(callerScope) || (!callerScope.FullAdmin && callerScope.HasContentMatrix()) {
 		return models.APIToken{}, models.ErrForbidden
 	}
 	row, err := db.Table("cms_api_tokens").
@@ -260,6 +260,9 @@ func applyLiveOwnerCeiling(ctx context.Context, tok models.APIToken) (models.API
 	}
 	if liveScope.FullAdmin {
 		return tok, nil
+	}
+	if liveScope.HasContentMatrix() {
+		return models.APIToken{}, models.ErrForbidden
 	}
 
 	// Intersect token scopes with the owner's live effective AccessScope.
