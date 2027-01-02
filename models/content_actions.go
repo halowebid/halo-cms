@@ -121,3 +121,20 @@ func (s AccessScope) ForOtherCreators() AccessScope {
 	}
 	return s
 }
+
+// The stored title does not record which eligible field supplied it.
+func (s AccessScope) CanReadDocumentTitle(pt PostType) bool {
+	locale := ""
+	if len(pt.Locales) > 0 {
+		locale = pt.DefaultLocale
+	}
+	if !s.CanAccessLocale(pt.Key, locale) {
+		return false
+	}
+	for _, field := range pt.Fields {
+		if field.CanSupplyTitle() && !s.CanEditFieldInLocale(pt.Key, field.Key, locale) {
+			return false
+		}
+	}
+	return true
+}

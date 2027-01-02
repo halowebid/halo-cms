@@ -127,6 +127,10 @@ type Field struct {
 	Layouts        []FieldLayout    `json:"layouts,omitempty"`
 }
 
+func (f Field) CanSupplyTitle() bool {
+	return f.Kind == "text" || f.Kind == "slug" || f.Kind == "email"
+}
+
 func (f Field) IsUnique() bool {
 	return f.Unique || f.Kind == "slug"
 }

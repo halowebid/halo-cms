@@ -129,6 +129,12 @@ func List(ctx context.Context, scope models.AccessScope, typeID, search, status 
 		query = query.WhereEq("status", status)
 	}
 	if search != "" {
+		if !scope.CanReadDocumentTitle(pt) {
+			return []models.Entry{}, false, nil
+		}
+		if !scope.ForOtherCreators().CanReadDocumentTitle(pt) {
+			query = query.WhereEq("creator", scope.Actor)
+		}
 		query = query.Where("title", "like", "%"+search+"%")
 	}
 	rows, err := query.OrderByDesc("updated_at").OrderBy("id").Offset((page - 1) * 20).Limit(21).Get[document](ctx)
@@ -142,6 +148,14 @@ func List(ctx context.Context, scope models.AccessScope, typeID, search, status 
 	defLocale := defaultLocaleFor(pt)
 	result := make([]models.Entry, 0, len(rows))
 	for _, row := range rows {
+		rowScope := scope.ForCreator(row.Creator)
+		if !rowScope.CanReadDocumentTitle(pt) {
+			row.Title = ""
+		}
+		if !rowScope.CanAccessLocale(pt.Key, defLocale) {
+			result = append(result, models.Entry{ID: row.ID, Status: row.Status, Values: map[string]json.RawMessage{}})
+			continue
+		}
 		v, err := findVariant(ctx, row.ID, defLocale)
 		if err != nil {
 			return nil, false, err
@@ -229,6 +243,9 @@ func FindSingleton(ctx context.Context, scope models.AccessScope, typeID, reques
 
 func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessScope, row document, requestedLocale string) (models.Entry, error) {
 	scope = scope.ForCreator(row.Creator)
+	if !scope.CanReadDocumentTitle(pt) {
+		row.Title = ""
+	}
 	locale, isDefault, err := resolveLocale(pt, requestedLocale)
 	if err != nil {
 		return models.Entry{}, err
@@ -892,7 +909,7 @@ func claimValue(ctx context.Context, typeID, documentID, locale string, field mo
 func titleFor(fields []models.Field, values map[string]json.RawMessage) string {
 	var fallback string
 	for _, field := range fields {
-		if field.Kind != "text" && field.Kind != "slug" && field.Kind != "email" {
+		if !field.CanSupplyTitle() {
 			continue
 		}
 		var title string
