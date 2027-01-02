@@ -171,9 +171,7 @@ export function RoleActionMatrix({
                     <td key={action}>
                       {type.singleton &&
                       (action === "create" || action === "delete") ? (
-                        <Box render={<span aria-label="Not available" />}>
-                          —
-                        </Box>
+                        "Not available"
                       ) : (
                         <MatrixCheckbox
                           label={`${action} ${type.label}`}
