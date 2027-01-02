@@ -595,6 +595,36 @@ func ValidateRoleWithinScope(role Role, actorScope AccessScope) error {
 				checkTypes = append(checkTypes, tk)
 			}
 		}
+		if actorHasLocaleRestriction && len(role.LocaleFieldGrants) == 0 {
+			types := checkTypes
+			if len(types) == 0 {
+				types = []string{""}
+			}
+			for _, typeKey := range types {
+				for _, locale := range role.AllowedLocales {
+					covered := false
+					for _, contentRole := range actorScope.ContentRoles {
+						if len(contentRole.LocaleFieldGrants) > 0 || !roleAllowsLocale(contentRole, typeKey, locale) {
+							continue
+						}
+						covered = true
+						for _, denied := range contentRole.DeniedFields {
+							deniedType, _, _ := strings.Cut(denied, ".")
+							if (typeKey == "" || deniedType == typeKey) && !slices.Contains(role.DeniedFields, denied) {
+								covered = false
+								break
+							}
+						}
+						if covered {
+							break
+						}
+					}
+					if !covered {
+						return ErrForbidden
+					}
+				}
+			}
+		}
 		for _, loc := range role.AllowedLocales {
 			if len(checkTypes) == 0 {
 				if !actorScope.CanAccessLocale("", loc) {
