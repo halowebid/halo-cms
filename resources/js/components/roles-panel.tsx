@@ -435,6 +435,16 @@ export function EditRoleForm({
             name="allowedLocalesJson"
             value={parseCSVList(allowedLocales)}
           />
+          <input
+            type="hidden"
+            name="conditionKey"
+            value={role.conditionKey ?? ""}
+          />
+          <input
+            type="hidden"
+            name="localeFieldGrantsJson"
+            value={JSON.stringify(role.localeFieldGrants ?? [])}
+          />
           <HStack>
             <Label htmlFor={`${prefix}-design`}>
               <Checkbox

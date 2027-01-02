@@ -254,6 +254,7 @@ export interface RoleSummary {
   deniedFields: string[]
   localeRestricted?: boolean
   allowedLocales?: string[]
+  localeFieldGrants?: { typeKey: string; locale: string; fields: string[] }[]
   conditionKey?: string
 }
 
