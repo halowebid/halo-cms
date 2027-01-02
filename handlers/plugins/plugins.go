@@ -100,14 +100,20 @@ func Update(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	plugin, err := pluginactions.SetEnabled(r, r.PathValue("plugin"), form.Enabled, form.ServerWorkerEnabled, form.EmergencyDisable)
-	if err != nil {
-		return failure(err)
+	update := func(r *web.Request) *web.Response {
+		plugin, err := pluginactions.SetEnabled(r, r.PathValue("plugin"), form.Enabled, form.ServerWorkerEnabled, form.EmergencyDisable)
+		if err != nil {
+			return failure(err)
+		}
+		if r.IsJSON() {
+			return web.JSON(plugin).WithHeader("Cache-Control", "no-store")
+		}
+		return web.Redirect("/dashboard/plugins").WithStatus(http.StatusSeeOther)
 	}
-	if r.IsJSON() {
-		return web.JSON(plugin).WithHeader("Cache-Control", "no-store")
+	if form.Enabled && form.ServerWorkerEnabled {
+		return accounts.RequireAdmin(r, update)
 	}
-	return web.Redirect("/dashboard/plugins").WithStatus(http.StatusSeeOther)
+	return update(r)
 }
 
 func Extensions(r *web.Request) *web.Response {
