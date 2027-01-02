@@ -128,7 +128,7 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if r.IsJSON() || strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json") {
+	if wantsRoleJSON(r) {
 		return web.JSON(map[string]any{"role": created}).WithStatus(http.StatusCreated).WithHeader("Cache-Control", "no-store")
 	}
 	return web.Redirect("/dashboard/users").WithStatus(http.StatusSeeOther)
@@ -156,7 +156,7 @@ func Update(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if r.IsJSON() || strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json") {
+	if wantsRoleJSON(r) {
 		return web.JSON(map[string]any{"role": updated}).WithHeader("Cache-Control", "no-store")
 	}
 	return web.Redirect("/dashboard/users").WithStatus(http.StatusSeeOther)
@@ -202,7 +202,7 @@ func Destroy(r *web.Request) *web.Response {
 	}
 	var ve *models.ValidationError
 	if errors.As(err, &ve) {
-		if r.IsJSON() || strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json") {
+		if wantsRoleJSON(r) {
 			return web.JSON(map[string]any{
 				"message":       ve.Message,
 				"errors":        ve.Fields,
@@ -214,11 +214,15 @@ func Destroy(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if r.IsJSON() || strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json") {
+	if wantsRoleJSON(r) {
 		return web.JSON(map[string]any{
 			"deleted":       r.PathValue("role"),
 			"unassignedCnt": assignedCount,
 		}).WithHeader("Cache-Control", "no-store")
 	}
 	return web.Redirect("/dashboard/users").WithStatus(http.StatusSeeOther)
+}
+
+func wantsRoleJSON(r *web.Request) bool {
+	return r.Header.Get("X-Inertia") == "" && (r.IsJSON() || strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json"))
 }
