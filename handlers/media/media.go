@@ -426,9 +426,27 @@ func ListAIJobs(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
 	jobs, err := mediaactions.ListAIMetadataJobs(r, query.AssetID)
 	if err != nil {
 		return web.Fail(err)
+	}
+	if scope.OwnContentOnly {
+		visible := make([]models.MediaAIJob, 0, len(jobs))
+		for _, job := range jobs {
+			err := mediaactions.AuthorizeAsset(r, scope, job.AssetID)
+			if errors.Is(err, models.ErrForbidden) || errors.Is(err, models.ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				return web.Fail(err)
+			}
+			visible = append(visible, job)
+		}
+		jobs = visible
 	}
 	return web.JSON(map[string]any{"jobs": jobs}).WithHeader("Cache-Control", "no-store")
 }
@@ -444,7 +462,11 @@ func QueueAIJobs(r *web.Request) *web.Response {
 			assetIDs = append(assetIDs, v)
 		}
 	}
-	jobs, err := mediaactions.QueueAIMetadataJobs(r, accounts.Actor(r), form.Mode, assetIDs)
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	jobs, err := mediaactions.QueueVisibleAIMetadataJobs(r, scope, form.Mode, assetIDs)
 	if err != nil {
 		return aiFailure(err)
 	}
@@ -452,7 +474,14 @@ func QueueAIJobs(r *web.Request) *web.Response {
 }
 
 func InterruptAIJob(r *web.Request) *web.Response {
-	job, err := mediaactions.InterruptAIMetadataJob(r, accounts.Actor(r), r.PathValue("job"))
+	job, err := mediaactions.GetAIMetadataJob(r, r.PathValue("job"))
+	if err != nil {
+		return aiFailure(err)
+	}
+	if response := authorizeAsset(r, job.AssetID); response != nil {
+		return response
+	}
+	job, err = mediaactions.InterruptAIMetadataJob(r, accounts.Actor(r), job.ID)
 	if err != nil {
 		return aiFailure(err)
 	}

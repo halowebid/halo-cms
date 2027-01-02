@@ -64,6 +64,14 @@ func DefaultAltTextGenerator(_ context.Context, _ models.MediaAsset) (string, er
 // QueueAIMetadataJobs enqueues AI alt-text generation jobs in auto, backfill, or explicit mode (M08).
 // Unsupported files (for example PDFs) are immediately recorded with terminal status "skipped".
 func QueueAIMetadataJobs(ctx context.Context, actor, mode string, assetIDs []string) ([]models.MediaAIJob, error) {
+	return queueAIMetadataJobs(ctx, actor, mode, assetIDs, nil)
+}
+
+func QueueVisibleAIMetadataJobs(ctx context.Context, scope models.AccessScope, mode string, assetIDs []string) ([]models.MediaAIJob, error) {
+	return queueAIMetadataJobs(ctx, scope.Actor, mode, assetIDs, &scope)
+}
+
+func queueAIMetadataJobs(ctx context.Context, actor, mode string, assetIDs []string, scope *models.AccessScope) ([]models.MediaAIJob, error) {
 	mode = strings.ToLower(strings.TrimSpace(mode))
 	if mode == "" {
 		mode = models.MediaAIModeBackfill
@@ -90,10 +98,19 @@ func QueueAIMetadataJobs(ctx context.Context, actor, mode string, assetIDs []str
 			if err != nil {
 				return nil, err
 			}
+			if scope != nil && scope.OwnContentOnly && (scope.Actor == "" || asset.Creator != scope.Actor) {
+				return nil, models.ErrForbidden
+			}
 			targets = append(targets, asset)
 		}
 	} else if mode == models.MediaAIModeBackfill {
-		allAssets, err := ListAssets(ctx, "", "", "")
+		var allAssets []models.MediaAsset
+		var err error
+		if scope == nil {
+			allAssets, err = ListAssets(ctx, "", "", "")
+		} else {
+			allAssets, err = ListVisibleAssets(ctx, *scope, "", "", "")
+		}
 		if err != nil {
 			return nil, err
 		}
