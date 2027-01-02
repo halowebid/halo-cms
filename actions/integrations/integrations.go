@@ -98,6 +98,7 @@ type tokenRow struct {
 	AllowedTypesJSON   *string    `db:"allowed_types_json"`
 	AllowedLocalesJSON *string    `db:"allowed_locales_json"`
 	ExpiresAt          *time.Time `db:"expires_at"`
+	CreatedAt          *time.Time `db:"created_at"`
 	LastUsedAt         string     `db:"last_used_at"`
 	Revoked            bool       `db:"revoked"`
 	Creator            string     `db:"creator"`
@@ -229,10 +230,13 @@ func decodeTokenRow(r tokenRow) models.APIToken {
 	if r.ExpiresAt != nil {
 		tok.ExpiresAt = r.ExpiresAt.UTC().Format(time.RFC3339)
 	}
+	if r.CreatedAt != nil {
+		tok.CreatedAt = r.CreatedAt.UTC().Format(time.RFC3339)
+	}
 	return tok
 }
 
-const tokenSelectCols = "id,name,description,audience,token_prefix,token_hash,scopes,grants_json,owner_subject,allowed_types_json,allowed_locales_json,expires_at,last_used_at,revoked,creator"
+const tokenSelectCols = "id,name,description,audience,token_prefix,token_hash,scopes,grants_json,owner_subject,allowed_types_json,allowed_locales_json,expires_at,created_at,last_used_at,revoked,creator"
 
 func tokenColumns() []string {
 	return strings.Split(tokenSelectCols, ",")
@@ -369,6 +373,7 @@ func CreateTokenWithOptions(ctx context.Context, opts TokenOptions) (models.APIT
 		OwnerSubject:   strings.TrimSpace(opts.OwnerSubject),
 		AllowedTypes:   decodeStringList(allowedTypesStr),
 		AllowedLocales: decodeStringList(allowedLocalesStr),
+		CreatedAt:      now.Format(time.RFC3339),
 		Creator:        opts.Creator,
 	}
 	if expiresAt != nil {

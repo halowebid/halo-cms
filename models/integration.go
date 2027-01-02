@@ -12,6 +12,7 @@ type APIToken struct {
 	AllowedTypes   []string            `json:"allowedTypes,omitempty"`
 	AllowedLocales []string            `json:"allowedLocales,omitempty"`
 	ExpiresAt      string              `json:"expiresAt,omitempty"`
+	CreatedAt      string              `json:"createdAt"`
 	LastUsedAt     string              `json:"lastUsedAt"`
 	Revoked        bool                `json:"revoked"`
 	Creator        string              `json:"creator"`
