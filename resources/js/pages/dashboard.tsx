@@ -34,6 +34,7 @@ interface DashboardProps {
   members?: MemberPage
   staffSearch?: string
   staffStatus?: string
+  staffRole?: string
   staffSort?: string
   oidcMembers?: OIDCMemberPage
   roles?: RoleSummary[]
@@ -63,6 +64,7 @@ export function DashboardContent({
   members,
   staffSearch,
   staffStatus,
+  staffRole,
   staffSort,
   adminID,
   oidcMembers,
@@ -89,6 +91,8 @@ export function DashboardContent({
           adminID={adminID}
           search={staffSearch}
           status={staffStatus}
+          role={staffRole}
+          roles={roles}
           sort={staffSort}
         />
         <RolesPanel

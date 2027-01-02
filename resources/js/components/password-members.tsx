@@ -2,6 +2,8 @@ import { Form, Link } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 import { useState } from "react"
 
+import type { RoleSummary } from "@/types/content"
+
 import { InstallationField } from "@/components/installation-layout"
 import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
@@ -22,6 +24,8 @@ import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { tokens } from "@/styles/tokens.stylex"
+
+const emptyRoles: RoleSummary[] = []
 
 const usersPath = "/dashboard/users"
 
@@ -59,6 +63,7 @@ function buildStaffURL(
   page: number,
   search: string,
   status: string,
+  role: string,
   sort: string,
 ): string {
   const params = new URLSearchParams()
@@ -66,6 +71,8 @@ function buildStaffURL(
   if (search) params.set("search", search)
 
   if (status) params.set("status", status)
+
+  if (role) params.set("role", role)
 
   if (sort && sort !== "email_asc") params.set("sort", sort)
 
@@ -79,13 +86,26 @@ function buildStaffURL(
 export function StaffFilterBar({
   search,
   status,
+  role,
+  roles,
   sort,
 }: {
   search: string
   status: string
+  role: string
+  roles: RoleSummary[]
   sort: string
 }) {
-  const hasFilters = search !== "" || status !== "" || sort !== "email_asc"
+  const hasFilters =
+    search !== "" || status !== "" || role !== "" || sort !== "email_asc"
+
+  const unknownRole = role !== "" && !roles.some((item) => item.id === role)
+
+  function roleLabel(value: string | null) {
+    if (!value) return "All roles"
+
+    return roles.find((item) => item.id === value)?.name ?? "Unknown role"
+  }
 
   return (
     <Form action={usersPath} method="get">
@@ -112,6 +132,22 @@ export function StaffFilterBar({
               <SelectItem value="">All statuses</SelectItem>
               <SelectItem value="active">Active</SelectItem>
               <SelectItem value="in_trash">Inactive</SelectItem>
+            </SelectPopup>
+          </Select>
+          <Select key={`role-${role}`} defaultValue={role} name="role">
+            <SelectTrigger aria-label="Filter staff by role">
+              <SelectValue>{roleLabel}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="">All roles</SelectItem>
+              {unknownRole && (
+                <SelectItem value={role}>Unknown role</SelectItem>
+              )}
+              {roles.map((item) => (
+                <SelectItem key={item.id} value={item.id}>
+                  {item.name}
+                </SelectItem>
+              ))}
             </SelectPopup>
           </Select>
           <Select
@@ -149,12 +185,16 @@ export function PasswordMembers({
   adminID,
   search = "",
   status = "",
+  role = "",
+  roles = emptyRoles,
   sort = "email_asc",
 }: {
   members: MemberPage
   adminID: string
   search?: string
   status?: string
+  role?: string
+  roles?: RoleSummary[]
   sort?: string
 }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -213,7 +253,13 @@ export function PasswordMembers({
   return (
     <Stack>
       <NewPasswordMember />
-      <StaffFilterBar search={search} status={status} sort={sort} />
+      <StaffFilterBar
+        search={search}
+        status={status}
+        role={role}
+        roles={roles}
+        sort={sort}
+      />
       <HStack>
         <Heading render={<h2>Existing users</h2>} />
         {eligibleIds.length > 0 && (
@@ -257,6 +303,7 @@ export function PasswordMembers({
                   members.current_page - 1,
                   search,
                   status,
+                  role,
                   sort,
                 )}
               />
@@ -274,6 +321,7 @@ export function PasswordMembers({
                   members.current_page + 1,
                   search,
                   status,
+                  role,
                   sort,
                 )}
               />
