@@ -186,7 +186,9 @@ export function EntriesEmptyState({
   )
 }
 
-export function EntriesIndex(props: {
+interface EntriesIndexProps {
+  bulkMatches: Record<string, number> | null
+  bulkLimitExceeded: boolean
   contentActions?: string[]
   postType: PostType
   entries: Entry[]
@@ -194,7 +196,9 @@ export function EntriesIndex(props: {
   status?: string
   page: number
   hasMore: boolean
-}) {
+}
+
+export function EntriesIndex(props: EntriesIndexProps) {
   return (
     <EntriesIndexContent
       key={JSON.stringify([
@@ -208,6 +212,48 @@ export function EntriesIndex(props: {
   )
 }
 
+export function MatchingEntries({
+  count,
+  selected,
+  exceeded,
+  onSelect,
+}: {
+  count: number
+  selected: number
+  exceeded: boolean
+  onSelect: () => void
+}) {
+  if (exceeded)
+    return <Text>More than 100 matches. Narrow the filters to select all.</Text>
+
+  if (count <= selected) return null
+
+  return (
+    <Button variant="outline" size="sm" onClick={onSelect}>
+      Select all {count} matching entries
+    </Button>
+  )
+}
+
+function entrySelection(
+  entries: Entry[],
+  bulkMatches: EntriesIndexProps["bulkMatches"],
+  selectedIds: string[],
+) {
+  const pageIds = entries.flatMap((item) =>
+    item.version === undefined ? [] : [item.id],
+  )
+
+  const matchingIds = Object.keys(bulkMatches ?? {})
+  const selectable = new Set(bulkMatches ? matchingIds : pageIds)
+  const selectedSet = new Set(selectedIds.filter((id) => selectable.has(id)))
+
+  const allSelected =
+    pageIds.length > 0 && pageIds.every((id) => selectedSet.has(id))
+
+  return { pageIds, matchingIds, selectedSet, allSelected }
+}
+
 export function EntriesIndexContent({
   postType,
   entries,
@@ -216,15 +262,9 @@ export function EntriesIndexContent({
   page,
   hasMore,
   contentActions,
-}: {
-  contentActions?: string[]
-  postType: PostType
-  entries: Entry[]
-  search: string
-  status?: string
-  page: number
-  hasMore: boolean
-}) {
+  bulkMatches,
+  bulkLimitExceeded,
+}: EntriesIndexProps) {
   const canCreate = contentActions?.includes("create") ?? true
   const canPublish = contentActions?.includes("publish") ?? true
   const canDelete = contentActions?.includes("delete") ?? true
@@ -237,10 +277,16 @@ export function EntriesIndexContent({
 
   const { bulkResult } = usePage().flash
 
-  const pageIds = entries.map((item) => item.id)
-  const pageSet = new Set(pageIds)
-  const selectedSet = new Set(selectedIds.filter((id) => pageSet.has(id)))
-  const allSelected = pageIds.length > 0 && selectedSet.size === pageIds.length
+  const { pageIds, matchingIds, selectedSet, allSelected } = entrySelection(
+    entries,
+    bulkMatches,
+    selectedIds,
+  )
+
+  const selectMatches = useEventCallback(() => {
+    setSelectedIds(matchingIds)
+    setPendingSelection(null)
+  })
 
   const toggleEntry = useEventCallback((id: string, checked: boolean) => {
     setSelectedIds((prev) =>
@@ -264,12 +310,17 @@ export function EntriesIndexContent({
   })
 
   const requestAction = useEventCallback((action: BulkEntryAction) => {
-    const selectedEntries = entries.filter((entry) => selectedSet.has(entry.id))
+    const ids = [...selectedSet]
+
+    const versions = Object.fromEntries(
+      entries.map((entry) => [entry.id, Number(entry.version)]),
+    )
+
     setPendingSelection({
       action,
-      ids: selectedEntries.map((entry) => entry.id),
+      ids,
       versions: Object.fromEntries(
-        selectedEntries.map((entry) => [entry.id, Number(entry.version)]),
+        ids.map((id) => [id, versions[id] ?? bulkMatches?.[id]]),
       ),
     })
   })
@@ -293,6 +344,14 @@ export function EntriesIndexContent({
       {isString(bulkResult) && <output>{bulkResult}</output>}
       {entries.length > 0 ? (
         <>
+          {canSelect && allSelected && (
+            <MatchingEntries
+              count={matchingIds.length}
+              selected={selectedSet.size}
+              exceeded={bulkLimitExceeded}
+              onSelect={selectMatches}
+            />
+          )}
           {canSelect && selectedSet.size > 0 && (
             <BulkEntriesActionBar
               bulkPath={`${base}/bulk`}
@@ -321,6 +380,7 @@ export function EntriesIndexContent({
                       <Checkbox
                         aria-label="Select all entries on page"
                         checked={allSelected}
+                        disabled={pageIds.length === 0}
                         onCheckedChange={toggleAll}
                       />
                     </TableHead>
@@ -597,6 +657,7 @@ export function MobileEntryItem({
               id={`mobile-entry-${entry.id}`}
               aria-label={`Select ${title}`}
               checked={selected}
+              disabled={entry.version === undefined}
               onCheckedChange={handleChecked}
             />
           </Label>
@@ -653,6 +714,7 @@ export function EntryRow({
           <Checkbox
             aria-label={`Select ${title}`}
             checked={selected}
+            disabled={entry.version === undefined}
             onCheckedChange={handleChecked}
           />
         </TableCell>
