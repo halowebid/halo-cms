@@ -241,6 +241,7 @@ export interface MigrationReport {
 }
 
 export interface RoleSummary {
+  contentActions: Record<string, string[]> | null
   adminPermissions?: string[]
   description: string
   id: string

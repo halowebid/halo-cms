@@ -5,6 +5,7 @@ import { useRef, useState } from "react"
 import type { MemberPage } from "@/components/password-members"
 import type { RoleSummary } from "@/types/content"
 
+import { RoleActionMatrix } from "@/components/role-action-matrix"
 import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
@@ -148,7 +149,9 @@ export function RoleCard({
 
   const protectedRole =
     !menuManageCMS &&
-    (assignedCount > 0 || Boolean(role.adminPermissions?.length))
+    (assignedCount > 0 ||
+      Boolean(role.adminPermissions?.length) ||
+      role.contentActions != null)
 
   const canEdit = !protectedRole && adminPermissions.includes("roles.update")
   const canDelete = !protectedRole && adminPermissions.includes("roles.delete")
@@ -449,7 +452,10 @@ export function EditRoleForm({
               />
             </Stack>
           </Box>
-          <AdminPermissions initial={role.adminPermissions} />
+          <AdminPermissions
+            initial={role.adminPermissions}
+            actions={role.contentActions}
+          />
           <input
             type="hidden"
             name="designTypes"
@@ -972,10 +978,20 @@ export function RoleDescription({
   )
 }
 
-export function AdminPermissions({ initial = [] }: { initial?: string[] }) {
+export function AdminPermissions({
+  initial = [],
+  actions,
+}: {
+  initial?: string[]
+  actions?: Record<string, string[]> | null
+}) {
   const {
-    props: { menuManageCMS, adminPermissions = [] },
-  } = usePage<{ menuManageCMS: boolean; adminPermissions?: string[] }>()
+    props: { menuManageCMS, adminPermissions = [], roleTypes },
+  } = usePage<{
+    menuManageCMS: boolean
+    adminPermissions?: string[]
+    roleTypes?: { key: string; label: string; singleton: boolean }[]
+  }>()
 
   const [selected, setSelected] = useState(initial)
 
@@ -992,24 +1008,29 @@ export function AdminPermissions({ initial = [] }: { initial?: string[] }) {
   const grants = new Set(selected)
 
   return (
-    <fieldset>
-      <legend>Administration permissions</legend>
-      <input
-        type="hidden"
-        name="adminPermissionsJson"
-        value={JSON.stringify(selected)}
-      />
-      <Stack>
-        {adminPermissions.map((permission) => (
-          <PermissionCheckbox
-            key={permission}
-            permission={permission}
-            selected={grants.has(permission)}
-            toggle={toggle}
-          />
-        ))}
-      </Stack>
-    </fieldset>
+    <Stack>
+      {roleTypes && (
+        <RoleActionMatrix types={roleTypes} initial={actions ?? undefined} />
+      )}
+      <fieldset>
+        <legend>Administration permissions</legend>
+        <input
+          type="hidden"
+          name="adminPermissionsJson"
+          value={JSON.stringify(selected)}
+        />
+        <Stack>
+          {adminPermissions.map((permission) => (
+            <PermissionCheckbox
+              key={permission}
+              permission={permission}
+              selected={grants.has(permission)}
+              toggle={toggle}
+            />
+          ))}
+        </Stack>
+      </fieldset>
+    </Stack>
   )
 }
 
