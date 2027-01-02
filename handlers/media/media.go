@@ -87,11 +87,15 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	folders, err := mediaactions.ListFolders(r)
+	scope, err := accounts.AccessScope(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	assets, err := mediaactions.ListAssets(r, query.Folder, query.Search, query.Kind)
+	folders, err := mediaactions.ListVisibleFolders(r, scope)
+	if err != nil {
+		return web.Fail(err)
+	}
+	assets, err := mediaactions.ListVisibleAssets(r, scope, query.Folder, query.Search, query.Kind)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -142,6 +146,13 @@ func (f *urlIngestInput) Rules() validation.Rules {
 }
 
 func MoveFolder(r *web.Request) *web.Response {
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if scope.OwnContentOnly {
+		return web.Abort(http.StatusForbidden)
+	}
 	form, err := r.Validate[moveFolderInput]()
 	if err != nil {
 		return web.Fail(err)
@@ -184,6 +195,13 @@ func DestroyFolder(r *web.Request) *web.Response {
 		}
 		return web.Redirect("/dashboard/media").WithStatus(http.StatusSeeOther)
 	}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if scope.OwnContentOnly {
+		return web.Abort(http.StatusForbidden)
+	}
 	if err := mediaactions.DeleteFolder(r, r.PathValue("folder")); err != nil {
 		return failure(err)
 	}
@@ -218,6 +236,9 @@ func StoreAsset(r *web.Request) *web.Response {
 }
 
 func UpdateAsset(r *web.Request) *web.Response {
+	if response := authorizeAsset(r, r.PathValue("asset")); response != nil {
+		return response
+	}
 	form, err := r.Validate[metadataInput]()
 	if err != nil {
 		return web.Fail(err)
@@ -234,6 +255,9 @@ func UpdateAsset(r *web.Request) *web.Response {
 }
 
 func ReplaceAsset(r *web.Request) *web.Response {
+	if response := authorizeAsset(r, r.PathValue("asset")); response != nil {
+		return response
+	}
 	form, err := r.Validate[replaceInput]()
 	if err != nil {
 		return web.Fail(err)
@@ -245,6 +269,9 @@ func ReplaceAsset(r *web.Request) *web.Response {
 }
 
 func DestroyAsset(r *web.Request) *web.Response {
+	if response := authorizeAsset(r, r.PathValue("asset")); response != nil {
+		return response
+	}
 	if err := mediaactions.DeleteAsset(r, r.PathValue("asset")); err != nil {
 		return failure(err)
 	}
@@ -265,6 +292,13 @@ func BulkDestroyAssets(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	ids := strings.Split(form.AssetIDsCSV, ",")
+	for _, id := range ids {
+		if id = strings.TrimSpace(id); id != "" {
+			if response := authorizeAsset(r, id); response != nil {
+				return response
+			}
+		}
+	}
 	if err := mediaactions.DeleteAssets(r, ids); err != nil {
 		return failure(err)
 	}
@@ -272,6 +306,9 @@ func BulkDestroyAssets(r *web.Request) *web.Response {
 }
 
 func File(r *web.Request) *web.Response {
+	if response := authorizeAsset(r, r.PathValue("asset")); response != nil {
+		return response
+	}
 	asset, err := mediaactions.GetAsset(r, r.PathValue("asset"))
 	if err != nil {
 		return failure(err)
@@ -332,10 +369,20 @@ func UsageImpact(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	if scope.OwnContentOnly {
+		for _, id := range report.AffectedAssetIDs {
+			if err := mediaactions.AuthorizeAsset(r, scope, id); err != nil {
+				return failure(err)
+			}
+		}
+	}
 	return web.JSON(report).WithHeader("Cache-Control", "no-store")
 }
 
 func References(r *web.Request) *web.Response {
+	if response := authorizeAsset(r, r.PathValue("asset")); response != nil {
+		return response
+	}
 	query, err := r.Query[referencesQuery]()
 	if err != nil {
 		return web.Fail(err)
@@ -429,6 +476,17 @@ func aiFailure(err error) *web.Response {
 		}).WithStatus(http.StatusConflict)
 	}
 	return failure(err)
+}
+
+func authorizeAsset(r *web.Request, id string) *web.Response {
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := mediaactions.AuthorizeAsset(r, scope, id); err != nil {
+		return failure(err)
+	}
+	return nil
 }
 
 func failure(err error) *web.Response {

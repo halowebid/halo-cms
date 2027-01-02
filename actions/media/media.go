@@ -66,6 +66,50 @@ func ListFolders(ctx context.Context) ([]models.MediaFolder, error) {
 	return folders, nil
 }
 
+func ListVisibleFolders(ctx context.Context, scope models.AccessScope) ([]models.MediaFolder, error) {
+	folders, err := ListFolders(ctx)
+	if err != nil || !scope.OwnContentOnly {
+		return folders, err
+	}
+	if scope.Actor == "" {
+		return []models.MediaFolder{}, nil
+	}
+	rows, err := db.Table("media_assets").Select("folder_id").WhereEq("creator", scope.Actor).Get[struct {
+		FolderID string `db:"folder_id"`
+	}](ctx)
+	if err != nil {
+		return nil, err
+	}
+	parents := make(map[string]string, len(folders))
+	for _, folder := range folders {
+		parents[folder.ID] = folder.ParentID
+	}
+	visible := map[string]bool{}
+	for _, row := range rows {
+		for id := row.FolderID; id != "" && !visible[id]; id = parents[id] {
+			visible[id] = true
+		}
+	}
+	result := make([]models.MediaFolder, 0, len(folders))
+	for _, folder := range folders {
+		if visible[folder.ID] {
+			result = append(result, folder)
+		}
+	}
+	return result, nil
+}
+
+func AuthorizeAsset(ctx context.Context, scope models.AccessScope, assetID string) error {
+	asset, err := GetAsset(ctx, assetID)
+	if err != nil {
+		return err
+	}
+	if scope.OwnContentOnly && (scope.Actor == "" || asset.Creator != scope.Actor) {
+		return models.ErrForbidden
+	}
+	return nil
+}
+
 func CreateFolder(ctx context.Context, name, parentID string) (models.MediaFolder, error) {
 	name = strings.TrimSpace(name)
 	parentID = strings.TrimSpace(parentID)
@@ -216,10 +260,24 @@ func DeleteFolderRecursive(ctx context.Context, scope models.AccessScope, folder
 }
 
 func ListAssets(ctx context.Context, folderID, search, kind string) ([]models.MediaAsset, error) {
+	return listAssets(ctx, folderID, search, kind, nil)
+}
+
+func ListVisibleAssets(ctx context.Context, scope models.AccessScope, folderID, search, kind string) ([]models.MediaAsset, error) {
+	return listAssets(ctx, folderID, search, kind, &scope)
+}
+
+func listAssets(ctx context.Context, folderID, search, kind string, scope *models.AccessScope) ([]models.MediaAsset, error) {
 	query := db.Table("media_assets").Select(
 		"id", "folder_id", "name", "filename", "storage_path", "mime_type",
 		"size_bytes", "sha256", "width", "height", "alt_text", "caption", "creator",
 	)
+	if scope != nil && scope.OwnContentOnly {
+		if scope.Actor == "" {
+			return []models.MediaAsset{}, nil
+		}
+		query = query.WhereEq("creator", scope.Actor)
+	}
 	if folderID != "" {
 		query = query.WhereEq("folder_id", folderID)
 	}
