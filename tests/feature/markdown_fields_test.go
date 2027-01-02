@@ -51,4 +51,18 @@ func TestMarkdownFieldPublicationAndDelivery(t *testing.T) {
 		"typeId": {pt.ID}, "publicRead": {"true"}, "allowedFieldsCsv": {"body"}, "apiVersion": {"1"},
 	}).AssertRedirect("/dashboard/integrations")
 	client.Get("/api/v2/articles/"+docID).AssertOK().AssertJSONPath("data.body", source)
+
+	pt.Fields[0].Kind = "richtext"
+	pt.Fields[0].Constraints = nil
+	fields, err := json.Marshal(pt.Fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	designer := postTypesPath + "/" + pt.ID
+	auth.From(designer+"/edit").Patch(designer, url.Values{
+		"label": {"Article"}, "plural": {"Articles"}, "key": {"articles"}, "kind": {"collection"},
+		"candidateId": {pt.CandidateID}, "activeId": {pt.CandidateID}, "fieldsJson": {string(fields)},
+	}).AssertInvalid("form").AssertInvalidMessage("form", "Existing fields cannot be removed")
+	auth.Get(workspace+"/"+docID+"/edit").AssertOK().AssertProp("entry.values."+body, source)
+	client.Get("/api/v2/articles/"+docID).AssertOK().AssertJSONPath("data.body", source)
 }
