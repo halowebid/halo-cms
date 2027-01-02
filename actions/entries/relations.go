@@ -310,11 +310,11 @@ func hasMediaField(fields []models.Field) bool {
 	return false
 }
 
-func MediaOptions(ctx context.Context, fields []models.Field) ([]models.MediaAsset, error) {
+func MediaOptions(ctx context.Context, scope models.AccessScope, fields []models.Field) ([]models.MediaAsset, error) {
 	if !hasMediaField(fields) {
 		return []models.MediaAsset{}, nil
 	}
-	return mediaactions.ListAssets(ctx, "", "", "")
+	return mediaactions.ListVisibleAssets(ctx, scope, "", "", "")
 }
 
 func RelationOptions(ctx context.Context, scope models.AccessScope, fields []models.Field) (map[string][]RelationOption, error) {

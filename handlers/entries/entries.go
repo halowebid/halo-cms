@@ -102,7 +102,7 @@ func Index(r *web.Request) *web.Response {
 		if err != nil {
 			return failure(err)
 		}
-		mediaAssets, err := entries.MediaOptions(r, visibleType.Fields)
+		mediaAssets, err := entries.MediaOptions(r, scope, visibleType.Fields)
 		if err != nil {
 			return failure(err)
 		}
@@ -181,7 +181,7 @@ func Create(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	mediaAssets, err := entries.MediaOptions(r, visibleType.Fields)
+	mediaAssets, err := entries.MediaOptions(r, scope, visibleType.Fields)
 	if err != nil {
 		return failure(err)
 	}
@@ -214,7 +214,7 @@ func Edit(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	mediaAssets, err := entries.MediaOptions(r, visibleType.Fields)
+	mediaAssets, err := entries.MediaOptions(r, scope, visibleType.Fields)
 	if err != nil {
 		return failure(err)
 	}
