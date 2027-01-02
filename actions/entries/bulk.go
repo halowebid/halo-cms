@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/halowebid/halo-cms/actions/posttypes"
@@ -13,9 +14,10 @@ import (
 )
 
 type BulkInput struct {
-	Action      string   `json:"action"`
-	Locale      string   `json:"locale"`
-	DocumentIDs []string `json:"documentIds"`
+	Action           string           `json:"action"`
+	Locale           string           `json:"locale"`
+	DocumentIDs      []string         `json:"documentIds"`
+	ExpectedVersions map[string]int64 `json:"expectedVersions"`
 }
 
 type BulkItemOutcome struct {
@@ -57,6 +59,20 @@ func BulkExecute(ctx context.Context, scope models.AccessScope, typeID string, i
 			Fields:  map[string][]string{"documentIds": {"Provide 1 to 100 document IDs."}},
 		}
 	}
+	if input.ExpectedVersions != nil {
+		for _, rawID := range input.DocumentIDs {
+			id := strings.TrimSpace(rawID)
+			if id == "" {
+				continue
+			}
+			if _, ok := input.ExpectedVersions[id]; !ok {
+				return BulkResult{}, &models.ValidationError{
+					Message: "Provide an expected version for each entry.",
+					Fields:  map[string][]string{"expectedVersions": {"Provide an expected version for each document ID."}},
+				}
+			}
+		}
+	}
 	pt, err := posttypes.Get(ctx, typeID, true)
 	if err != nil {
 		return BulkResult{}, err
@@ -93,30 +109,34 @@ func BulkExecute(ctx context.Context, scope models.AccessScope, typeID string, i
 			continue
 		}
 
+		if input.ExpectedVersions != nil {
+			version, err := strconv.ParseInt(entry.Version, 10, 64)
+			if err != nil || version != input.ExpectedVersions[docID] {
+				res.Failed++
+				res.Outcomes = append(res.Outcomes, BulkItemOutcome{
+					DocumentID: docID,
+					Status:     "stale",
+					Reason:     "Entry version does not match the expected version.",
+				})
+				continue
+			}
+		}
+
+		mutation := Input{Locale: entry.Locale, SchemaRevision: pt.ActiveID, ExpectedDraft: entry.DraftID, ExpectedVersion: entry.Version}
+		publication := PublicationInput{Input: mutation, ExpectedPublished: entry.PublishedID}
 		var opErr error
 		switch action {
 		case "publish":
-			opErr = Publish(ctx, scope, typeID, docID, PublicationInput{
-				Locale:            entry.Locale,
-				SchemaRevision:    pt.ActiveID,
-				ExpectedDraft:     entry.DraftID,
-				ExpectedPublished: entry.PublishedID,
-			})
+			opErr = Publish(ctx, scope, typeID, docID, publication)
 		case "unpublish":
-			opErr = Unpublish(ctx, scope, typeID, docID, "keep_draft", PublicationInput{
-				Locale:            entry.Locale,
-				SchemaRevision:    pt.ActiveID,
-				ExpectedDraft:     entry.DraftID,
-				ExpectedPublished: entry.PublishedID,
-			})
+			opErr = Unpublish(ctx, scope, typeID, docID, "keep_draft", publication)
 		case "trash", "restore":
-			opID, _ := nanoid.New()
-			_, opErr = Write(ctx, scope, typeID, docID, action, Input{
-				SchemaRevision: pt.ActiveID,
-				ExpectedDraft:  entry.DraftID,
-				Locale:         entry.Locale,
-				OperationID:    "bulk-" + opID,
-			})
+			opID, err := nanoid.New()
+			if err != nil {
+				return res, err
+			}
+			mutation.OperationID = "bulk-" + opID
+			_, opErr = Write(ctx, scope, typeID, docID, action, mutation)
 		}
 
 		if opErr != nil {
@@ -139,6 +159,8 @@ func BulkExecute(ctx context.Context, scope models.AccessScope, typeID string, i
 
 func bulkErrorStatus(err error) string {
 	switch {
+	case errors.Is(err, models.ErrConflict):
+		return "stale"
 	case errors.Is(err, models.ErrForbidden):
 		return "denied"
 	case errors.Is(err, models.ErrNotFound):

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	mediaactions "github.com/halowebid/halo-cms/actions/media"
@@ -165,6 +166,9 @@ func PublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID st
 	}
 	if v.DraftID == "" {
 		return invalid("Save a draft before publishing this locale.")
+	}
+	if input.ExpectedVersion != "" && input.ExpectedVersion != strconv.Itoa(v.Version) {
+		return conflict("The entry has changed.")
 	}
 	if input.ExpectedDraft == "" || input.ExpectedDraft != v.DraftID {
 		return conflict("The draft has changed.")
@@ -382,6 +386,9 @@ func UnpublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID,
 	}
 	if v.PublishedID == "" {
 		return invalid("This entry is not currently published.")
+	}
+	if input.ExpectedVersion != "" && input.ExpectedVersion != strconv.Itoa(v.Version) {
+		return conflict("The entry has changed.")
 	}
 	if input.ExpectedDraft == "" || input.ExpectedDraft != v.DraftID {
 		return conflict("The draft has changed.")

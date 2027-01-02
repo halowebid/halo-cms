@@ -3,6 +3,7 @@ package entries
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"go.laravel.com/date"
 	"net/http"
 	"net/url"
@@ -817,9 +818,10 @@ func ClosePreview(r *web.Request) *web.Response {
 }
 
 type bulkActionForm struct {
-	Action         string `json:"action"`
-	Locale         string `json:"locale"`
-	DocumentIDsCSV string `json:"documentIdsCsv"`
+	ExpectedVersionsJSON string `json:"expectedVersionsJson"`
+	Action               string `json:"action"`
+	Locale               string `json:"locale"`
+	DocumentIDsCSV       string `json:"documentIdsCsv"`
 }
 
 func (f *bulkActionForm) Rules() validation.Rules {
@@ -827,6 +829,7 @@ func (f *bulkActionForm) Rules() validation.Rules {
 		rule.Field(&f.Action, rule.Required, rule.In("publish", "unpublish", "trash", "restore")),
 		rule.Field(&f.Locale, rule.Max(64)),
 		rule.Field(&f.DocumentIDsCSV, rule.Required, rule.Max(4096)),
+		rule.Field(&f.ExpectedVersionsJSON, rule.Max(8192)),
 	)
 }
 
@@ -845,13 +848,39 @@ func Bulk(r *web.Request) *web.Response {
 			ids = append(ids, id)
 		}
 	}
+	var versions map[string]int64
+	if form.ExpectedVersionsJSON != "" {
+		var submitted map[string]*int64
+		if err := json.Unmarshal([]byte(form.ExpectedVersionsJSON), &submitted); err != nil || submitted == nil || len(submitted) != len(ids) {
+			return web.Invalid("form", "Refresh the list and select the entries again.")
+		}
+		versions = make(map[string]int64, len(ids))
+		for _, id := range ids {
+			version := submitted[id]
+			if version == nil || *version < 0 {
+				return web.Invalid("form", "Refresh the list and select the entries again.")
+			}
+			versions[id] = *version
+		}
+	}
 	res, err := entries.BulkExecute(r, scope, r.PathValue("type"), entries.BulkInput{
-		Action:      form.Action,
-		Locale:      form.Locale,
-		DocumentIDs: ids,
+		ExpectedVersions: versions,
+		Action:           form.Action,
+		Locale:           form.Locale,
+		DocumentIDs:      ids,
 	})
 	if err != nil {
 		return failure(err)
+	}
+	if r.Header.Get("X-Inertia") != "" {
+		stale := 0
+		for _, outcome := range res.Outcomes {
+			if outcome.Status == "stale" {
+				stale++
+			}
+		}
+		inertia.Flash(r, "bulkResult", fmt.Sprintf("Entries: %d updated, %d stale, %d failed.", res.Succeeded, stale, res.Failed-stale))
+		return web.Redirect("/dashboard/content/"+r.PathValue("type")).WithStatus(http.StatusSeeOther).WithHeader("Cache-Control", "no-store")
 	}
 	return web.JSON(res).WithHeader("Cache-Control", "no-store")
 }

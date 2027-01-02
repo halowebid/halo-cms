@@ -166,6 +166,7 @@ func List(ctx context.Context, scope models.AccessScope, typeID, search, status 
 			Status:           row.Status,
 			Locale:           defLocale,
 			DraftID:          v.DraftID,
+			Version:          strconv.Itoa(v.Version),
 			PublishedID:      v.PublishedID,
 			PublishedAt:      formatOptionalTime(v.PublishedAt),
 			FirstPublishedAt: formatOptionalTime(v.FirstPublishedAt),
@@ -652,6 +653,15 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			isDefault = true
 		}
 		if operation == "trash" || operation == "restore" {
+			if input.ExpectedVersion != "" {
+				count, err := db.Table("document_variants").WhereEq("document_id", id).WhereEq("locale", locale).WhereEq("version", input.ExpectedVersion).Update(ctx, db.Values{"version": db.Raw("version + 1")})
+				if err != nil {
+					return err
+				}
+				if count != 1 {
+					return conflict("The entry has changed.")
+				}
+			}
 			want, next := "draft", "in_trash"
 			if operation == "restore" {
 				want, next = "in_trash", "draft"
