@@ -96,9 +96,13 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 		return ReconciliationReport{}, err
 	}
 	active := map[string]string{}
+	enabled := map[string]bool{}
 	for _, redirect := range redirects {
-		if redirect.Enabled && redirect.StatusCode == http.StatusMovedPermanently {
-			active[redirect.SourcePath] = redirect.TargetURL
+		if redirect.Enabled {
+			enabled[redirect.SourcePath] = true
+			if redirect.StatusCode == http.StatusMovedPermanently {
+				active[redirect.SourcePath] = redirect.TargetURL
+			}
 		}
 	}
 	expected, pendingPublication, unexpectedPublic := plan.cutoverRequirements()
@@ -106,7 +110,7 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 	legacyMatched := 0
 	for _, redirect := range expected {
 		destinations[redirect.SourcePath] = active[redirect.SourcePath]
-		if active[redirect.SourcePath] == redirect.TargetURL {
+		if active[redirect.SourcePath] == redirect.TargetURL && !enabled[redirect.TargetURL] {
 			legacyMatched++
 		}
 	}
@@ -128,7 +132,7 @@ func ReconcileSite(ctx context.Context, siteID string) (ReconciliationReport, er
 			Key:    "legacy_redirects",
 			Label:  "Legacy URLs have the expected permanent redirects",
 			Passed: legacyMatched == len(expected),
-			Detail: fmt.Sprintf("%d of %d expected redirects are active and point to the mapped path.", legacyMatched, len(expected)),
+			Detail: fmt.Sprintf("%d of %d expected redirects are active and point directly to the mapped path.", legacyMatched, len(expected)),
 		},
 		{
 			Key:    "source_coverage",
