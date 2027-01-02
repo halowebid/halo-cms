@@ -530,6 +530,8 @@ export function NewPasswordMember({ roles }: { roles: RoleSummary[] }) {
   )
 }
 
+const accessLabels = { active: "Active", in_trash: "Deactivated" }
+
 export function PasswordMemberRow({
   admin,
   member,
@@ -590,7 +592,12 @@ export function PasswordMemberRow({
             required
           />
           <Label htmlFor={statusID}>Access</Label>
-          <Select name="status" defaultValue={member.status} required>
+          <Select
+            name="status"
+            items={accessLabels}
+            defaultValue={member.status}
+            required
+          >
             <SelectTrigger
               id={statusID}
               aria-invalid={Boolean(errors.status)}
