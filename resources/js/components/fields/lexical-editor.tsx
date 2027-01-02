@@ -56,6 +56,7 @@ import { xsrfToken } from "@/lib/autosave"
 import { isNumber, isString } from "@/lib/stylex"
 import { tokens } from "@/styles/tokens.stylex"
 
+import { BlockOrder } from "./block-order"
 import {
   type ActiveFormatState,
   closedSlashState,
@@ -751,6 +752,7 @@ export function RichTextFieldInput({
             />
           )}
         </Box>
+        {!preview && <BlockOrder />}
         <HistoryPlugin />
         <LinkPlugin validateUrl={validBlockLink} />
         {preset !== "compact" && <ListPlugin />}
