@@ -1,4 +1,4 @@
-import { Form } from "@inertiajs/react"
+import { Form, usePage } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 
 import type { InstalledPlugin } from "@/types/content"
@@ -32,6 +32,10 @@ const sampleManifest = JSON.stringify(
 )
 
 export function PluginsIndex({ plugins }: { plugins: InstalledPlugin[] }) {
+  const {
+    props: { adminPermissions, menuManageCMS },
+  } = usePage<{ adminPermissions: string[]; menuManageCMS: boolean }>()
+
   return (
     <Workspace title="Plugins">
       <Stack>
@@ -40,8 +44,13 @@ export function PluginsIndex({ plugins }: { plugins: InstalledPlugin[] }) {
           approve requested capabilities, and control isolated server worker
           activation. Native CMS workflows operate with all plugins disabled.
         </Text>
-        <RegisterPluginPanel />
-        <InstalledPluginsPanel plugins={plugins} />
+        {adminPermissions.includes("plugins.create") && <RegisterPluginPanel />}
+        <InstalledPluginsPanel
+          plugins={plugins}
+          canUpdate={adminPermissions.includes("plugins.update")}
+          canDelete={adminPermissions.includes("plugins.delete")}
+          canApprove={menuManageCMS}
+        />
       </Stack>
     </Workspace>
   )
@@ -85,8 +94,14 @@ export function RegisterPluginPanel() {
 
 export function InstalledPluginsPanel({
   plugins,
+  canUpdate,
+  canDelete,
+  canApprove,
 }: {
   plugins: InstalledPlugin[]
+  canUpdate: boolean
+  canDelete: boolean
+  canApprove: boolean
 }) {
   return (
     <Box render={<section {...stylex.props(styles.card)} />}>
@@ -99,7 +114,13 @@ export function InstalledPluginsPanel({
         ) : (
           <Stack>
             {plugins.map((plugin) => (
-              <PluginCard key={plugin.id} plugin={plugin} />
+              <PluginCard
+                key={plugin.id}
+                plugin={plugin}
+                canUpdate={canUpdate}
+                canDelete={canDelete}
+                canApprove={canApprove}
+              />
             ))}
           </Stack>
         )}
@@ -108,7 +129,17 @@ export function InstalledPluginsPanel({
   )
 }
 
-export function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
+export function PluginCard({
+  plugin,
+  canUpdate,
+  canDelete,
+  canApprove,
+}: {
+  plugin: InstalledPlugin
+  canUpdate: boolean
+  canDelete: boolean
+  canApprove: boolean
+}) {
   const pendingCsv = plugin.pendingCapabilities.join(",")
 
   return (
@@ -133,18 +164,20 @@ export function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
               {plugin.updatedAt ? ` · Updated ${plugin.updatedAt}` : ""}
             </Text>
           </Stack>
-          <Form action={`/dashboard/plugins/${plugin.id}`} method="delete">
-            {({ processing }) => (
-              <Button
-                type="submit"
-                size="sm"
-                variant="outline"
-                disabled={processing}
-              >
-                Uninstall
-              </Button>
-            )}
-          </Form>
+          {canDelete && (
+            <Form action={`/dashboard/plugins/${plugin.id}`} method="delete">
+              {({ processing }) => (
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="outline"
+                  disabled={processing}
+                >
+                  Uninstall
+                </Button>
+              )}
+            </Form>
+          )}
         </Box>
 
         {plugin.lastError && (
@@ -192,7 +225,7 @@ export function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
           </Stack>
         </Box>
 
-        {plugin.pendingCapabilities.length > 0 && (
+        {canApprove && plugin.pendingCapabilities.length > 0 && (
           <Form
             action={`/dashboard/plugins/${plugin.id}/capabilities`}
             method="post"
@@ -220,39 +253,41 @@ export function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
           </Form>
         )}
 
-        <Form action={`/dashboard/plugins/${plugin.id}`} method="patch">
-          {({ errors, processing }) => (
-            <Stack>
-              <FormErrors errors={errors} />
-              <HStack>
-                <Checkbox
-                  id={`enable-${plugin.id}`}
-                  name="enabled"
-                  value="true"
-                  defaultChecked={plugin.enabled}
-                />
-                <Label htmlFor={`enable-${plugin.id}`}>Plugin enabled</Label>
-                <Checkbox
-                  id={`worker-${plugin.id}`}
-                  name="serverWorkerEnabled"
-                  value="true"
-                  defaultChecked={plugin.serverWorkerEnabled}
-                />
-                <Label htmlFor={`worker-${plugin.id}`}>
-                  Enable isolated Node worker
-                </Label>
-                <Button
-                  type="submit"
-                  size="sm"
-                  variant="outline"
-                  disabled={processing}
-                >
-                  Save plugin state
-                </Button>
-              </HStack>
-            </Stack>
-          )}
-        </Form>
+        {canUpdate && (
+          <Form action={`/dashboard/plugins/${plugin.id}`} method="patch">
+            {({ errors, processing }) => (
+              <Stack>
+                <FormErrors errors={errors} />
+                <HStack>
+                  <Checkbox
+                    id={`enable-${plugin.id}`}
+                    name="enabled"
+                    value="true"
+                    defaultChecked={plugin.enabled}
+                  />
+                  <Label htmlFor={`enable-${plugin.id}`}>Plugin enabled</Label>
+                  <Checkbox
+                    id={`worker-${plugin.id}`}
+                    name="serverWorkerEnabled"
+                    value="true"
+                    defaultChecked={plugin.serverWorkerEnabled}
+                  />
+                  <Label htmlFor={`worker-${plugin.id}`}>
+                    Enable isolated Node worker
+                  </Label>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    variant="outline"
+                    disabled={processing}
+                  >
+                    Save plugin state
+                  </Button>
+                </HStack>
+              </Stack>
+            )}
+          </Form>
+        )}
       </Stack>
     </Box>
   )
