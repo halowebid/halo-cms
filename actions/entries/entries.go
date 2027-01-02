@@ -637,6 +637,21 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			if row.Status != want {
 				return invalid("Entry status has changed.")
 			}
+			allVariants, err := listVariants(ctx, id)
+			if err != nil {
+				return err
+			}
+			publication, canPublish := referenceScope.ForContentAction(pt.Key, "publish")
+			for _, item := range allVariants {
+				if !scope.CanAccessLocale(pt.Key, item.Locale) {
+					return models.ErrForbidden
+				}
+				if operation == "trash" && item.PublishedID != "" && referenceScope.HasContentMatrix() {
+					if !canPublish || !publication.CanPublishContent || !publication.CanAccessLocale(pt.Key, item.Locale) || (publication.OwnContentOnly && row.Creator != scope.Actor) {
+						return models.ErrForbidden
+					}
+				}
+			}
 			count, err := db.Table("documents").WhereEq("id", id).WhereEq("status", want).Update(ctx, db.Values{"status": next, "updated_at": now})
 			if err != nil {
 				return err
@@ -655,10 +670,6 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 					return err
 				}
 			} else {
-				allVariants, err := listVariants(ctx, id)
-				if err != nil {
-					return err
-				}
 				for _, item := range allVariants {
 					itemValues, err := loadValues(ctx, item)
 					if err != nil {
