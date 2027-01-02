@@ -1,4 +1,4 @@
-import { Form } from "@inertiajs/react"
+import { Form, usePage } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 import { useRef, useState } from "react"
 
@@ -62,15 +62,27 @@ function parseCSVList(raw: string): string {
 
 export function RolesPanel({
   roles = emptyRoles,
+  counts,
+  standalone = false,
   assignments = emptyAssignments,
   members,
   adminID,
 }: {
   roles?: RoleSummary[]
+  counts?: Record<string, number>
+  standalone?: boolean
   assignments?: RoleAssignment[]
   members?: MemberPage
   adminID?: string
 }) {
+  const {
+    props: { adminPermissions = [], menuManageCMS },
+  } = usePage<{ adminPermissions?: string[]; menuManageCMS: boolean }>()
+
+  const canCreate = adminPermissions.includes("roles.create")
+  const [generation, setGeneration] = useState(0)
+  const resetCreate = useEventCallback(() => setGeneration((n) => n + 1))
+
   const assignmentCounts = new Map<string, number>()
 
   for (const assignment of assignments) {
@@ -88,7 +100,9 @@ export function RolesPanel({
           Separate schema design, activation, content editing, and field-level
           access per role.
         </Text>
-        <CreateRoleForm />
+        {canCreate && (
+          <CreateRoleForm key={generation} onCreated={resetCreate} />
+        )}
         {roles.length > 0 ? (
           <Stack>
             <Heading render={<h3>Configured roles</h3>} />
@@ -96,16 +110,19 @@ export function RolesPanel({
               <RoleCard
                 key={role.id}
                 role={role}
-                assignedCount={assignmentCounts.get(role.id) ?? 0}
+                assignedCount={
+                  counts?.[role.id] ?? assignmentCounts.get(role.id) ?? 0
+                }
               />
             ))}
           </Stack>
         ) : (
           <Text size="small" tone="muted">
-            No custom roles yet. Create one above to grant scoped staff access.
+            No custom roles yet.{" "}
+            {canCreate && "Create one above to grant scoped staff access."}
           </Text>
         )}
-        {roles.length > 0 && (
+        {!standalone && menuManageCMS && roles.length > 0 && (
           <RoleAssignmentsSection
             adminID={adminID}
             assignments={assignments}
@@ -125,6 +142,17 @@ export function RoleCard({
   role: RoleSummary
   assignedCount: number
 }) {
+  const {
+    props: { adminPermissions = [], menuManageCMS },
+  } = usePage<{ adminPermissions?: string[]; menuManageCMS: boolean }>()
+
+  const protectedRole =
+    !menuManageCMS &&
+    (assignedCount > 0 || Boolean(role.adminPermissions?.length))
+
+  const canEdit = !protectedRole && adminPermissions.includes("roles.update")
+  const canDelete = !protectedRole && adminPermissions.includes("roles.delete")
+
   const [editing, setEditing] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
 
@@ -158,25 +186,36 @@ export function RoleCard({
           <Badge variant="outline">
             {assignedCount} {assignedCount === 1 ? "user" : "users"}
           </Badge>
-          <Button type="button" size="sm" variant="outline" onClick={openEdit}>
-            {editing ? "Close edit" : "Edit"}
-          </Button>
-          <Dialog open={confirmingDelete} onOpenChange={changeDelete}>
-            <DialogTrigger
-              render={<Button type="button" size="sm" variant="destructive" />}
+          {canEdit && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={openEdit}
             >
-              Delete
-            </DialogTrigger>
-            <RoleDeleteConfirm
-              assignedCount={assignedCount}
-              role={role}
-              onCancel={cancelDelete}
-            />
-          </Dialog>
+              {editing ? "Close edit" : "Edit"}
+            </Button>
+          )}
+          {canDelete && (
+            <Dialog open={confirmingDelete} onOpenChange={changeDelete}>
+              <DialogTrigger
+                render={
+                  <Button type="button" size="sm" variant="destructive" />
+                }
+              >
+                Delete
+              </DialogTrigger>
+              <RoleDeleteConfirm
+                assignedCount={assignedCount}
+                role={role}
+                onCancel={cancelDelete}
+              />
+            </Dialog>
+          )}
         </HStack>
         {role.description && <Text>{role.description}</Text>}
         <RoleCapabilitySummary role={role} />
-        {editing && <EditRoleForm role={role} onClose={closeEdit} />}
+        {canEdit && editing && <EditRoleForm role={role} onClose={closeEdit} />}
       </Stack>
     </Box>
   )
@@ -410,6 +449,7 @@ export function EditRoleForm({
               />
             </Stack>
           </Box>
+          <AdminPermissions initial={role.adminPermissions} />
           <input
             type="hidden"
             name="designTypes"
@@ -565,7 +605,7 @@ export function EditRoleForm({
   )
 }
 
-export function CreateRoleForm() {
+export function CreateRoleForm({ onCreated }: { onCreated: () => void }) {
   const [designTypes, setDesignTypes] = useState(false)
   const [activateTypes, setActivateTypes] = useState(false)
   const [manageContent, setManageContent] = useState(true)
@@ -613,6 +653,7 @@ export function CreateRoleForm() {
     <Form
       action="/dashboard/roles"
       errorBag="createRole"
+      onSuccess={onCreated}
       method="post"
       resetOnSuccess
     >
@@ -645,6 +686,7 @@ export function CreateRoleForm() {
               />
             </Stack>
           </Box>
+          <AdminPermissions />
           <input
             type="hidden"
             name="designTypes"
@@ -927,5 +969,67 @@ export function RoleDescription({
         </Text>
       )}
     </Stack>
+  )
+}
+
+export function AdminPermissions({ initial = [] }: { initial?: string[] }) {
+  const {
+    props: { menuManageCMS, adminPermissions = [] },
+  } = usePage<{ menuManageCMS: boolean; adminPermissions?: string[] }>()
+
+  const [selected, setSelected] = useState(initial)
+
+  const toggle = useEventCallback((permission: string, checked: boolean) =>
+    setSelected((current) =>
+      checked
+        ? [...current, permission]
+        : current.filter((item) => item !== permission),
+    ),
+  )
+
+  if (!menuManageCMS) return null
+
+  const grants = new Set(selected)
+
+  return (
+    <fieldset>
+      <legend>Administration permissions</legend>
+      <input
+        type="hidden"
+        name="adminPermissionsJson"
+        value={JSON.stringify(selected)}
+      />
+      <Stack>
+        {adminPermissions.map((permission) => (
+          <PermissionCheckbox
+            key={permission}
+            permission={permission}
+            selected={grants.has(permission)}
+            toggle={toggle}
+          />
+        ))}
+      </Stack>
+    </fieldset>
+  )
+}
+
+export function PermissionCheckbox({
+  permission,
+  selected,
+  toggle,
+}: {
+  permission: string
+  selected: boolean
+  toggle: (permission: string, checked: boolean) => void
+}) {
+  const change = useEventCallback((checked: boolean | "indeterminate") =>
+    toggle(permission, checked === true),
+  )
+
+  return (
+    <Label>
+      <Checkbox checked={selected} onCheckedChange={change} />
+      {permission.replace(".", ": ")}
+    </Label>
   )
 }

@@ -241,6 +241,7 @@ export interface MigrationReport {
 }
 
 export interface RoleSummary {
+  adminPermissions?: string[]
   description: string
   id: string
   key: string

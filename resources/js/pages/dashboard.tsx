@@ -25,7 +25,12 @@ import { Workspace } from "@/layouts/workspace"
 import { isString } from "@/lib/stylex"
 import { tokens } from "@/styles/tokens.stylex"
 
-const sections = { overview: "Overview", settings: "Settings", users: "Users" }
+const sections = {
+  roles: "Roles",
+  overview: "Overview",
+  settings: "Settings",
+  users: "Users",
+}
 
 interface DashboardProps {
   section: keyof typeof sections
@@ -39,6 +44,7 @@ interface DashboardProps {
   staffSort?: string
   oidcMembers?: OIDCMemberPage
   roles?: RoleSummary[]
+  roleCounts?: Record<string, number>
   roleAssignments?: RoleAssignment[]
   adminID?: string
   appURL?: string
@@ -49,7 +55,11 @@ interface DashboardProps {
 export function Dashboard(props: DashboardProps) {
   return (
     <Workspace title={sections[props.section]}>
-      <DashboardContent {...props} />
+      {props.section === "roles" ? (
+        <RolesPanel roles={props.roles} counts={props.roleCounts} standalone />
+      ) : (
+        <DashboardContent {...props} />
+      )}
     </Workspace>
   )
 }
