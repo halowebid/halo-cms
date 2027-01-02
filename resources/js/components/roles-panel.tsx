@@ -160,6 +160,7 @@ export function RoleCard({
             Delete
           </Button>
         </HStack>
+        {role.description && <Text>{role.description}</Text>}
         <RoleCapabilitySummary role={role} />
         {editing && <EditRoleForm role={role} onClose={closeEdit} />}
         {confirmingDelete && (
@@ -378,6 +379,11 @@ export function EditRoleForm({
                 required
               />
             </Stack>
+            <RoleDescription
+              id={`${prefix}-description`}
+              value={role.description}
+              error={errors.description}
+            />
             <Stack>
               <Label htmlFor={`${prefix}-key`}>Role key</Label>
               <Input
@@ -598,6 +604,11 @@ export function CreateRoleForm() {
               <Label htmlFor="role-name">Role name</Label>
               <Input id="role-name" name="name" maxLength={120} required />
             </Stack>
+            <RoleDescription
+              id="role-description"
+              value=""
+              error={errors.description}
+            />
             <Stack>
               <Label htmlFor="role-key">Role key</Label>
               <Input
@@ -864,3 +875,32 @@ const styles = stylex.create({
     gap: `calc(${tokens["--spacing"]} * 3)`,
   },
 })
+
+export function RoleDescription({
+  id,
+  value,
+  error,
+}: {
+  id: string
+  value: string
+  error?: string
+}) {
+  return (
+    <Stack>
+      <Label htmlFor={id}>Description</Label>
+      <Input
+        id={id}
+        name="description"
+        defaultValue={value}
+        maxLength={500}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
+      />
+      {error && (
+        <Text role="alert" id={`${id}-error`} tone="destructive">
+          {error}
+        </Text>
+      )}
+    </Stack>
+  )
+}

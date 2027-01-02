@@ -241,6 +241,7 @@ export interface MigrationReport {
 }
 
 export interface RoleSummary {
+  description: string
   id: string
   key: string
   name: string
