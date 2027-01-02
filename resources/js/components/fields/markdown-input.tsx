@@ -1,7 +1,7 @@
 import type { ChangeEvent, KeyboardEvent, MouseEvent } from "react"
 
 import * as stylex from "@stylexjs/stylex"
-import { createElement, useRef } from "react"
+import { createElement, useRef, useState } from "react"
 
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
@@ -59,6 +59,17 @@ export function MarkdownSource({
   error,
   describedBy,
 }: MarkdownSourceProps) {
+  const [view, setView] = useState("Source and preview")
+  const [expanded, setExpanded] = useState(false)
+
+  const changeView = useEventCallback((event: MouseEvent<HTMLButtonElement>) =>
+    setView(event.currentTarget.value),
+  )
+
+  const toggleExpanded = useEventCallback(() =>
+    setExpanded((current) => !current),
+  )
+
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   function applyEdit(edit: {
@@ -143,36 +154,65 @@ export function MarkdownSource({
 
   return (
     <Stack>
-      <fieldset
-        aria-label="Markdown formatting"
-        {...stylex.props(styles.controls)}
-      >
-        {commands.map(({ label, command }) => (
+      <fieldset aria-label="Markdown view" {...stylex.props(styles.controls)}>
+        {["Source only", "Preview only", "Source and preview"].map((mode) => (
           <Button
-            key={command}
+            key={mode}
             type="button"
-            variant="outline"
             size="sm"
-            disabled={disabled}
-            value={command}
-            onClick={handleCommand}
+            variant="outline"
+            value={mode}
+            aria-pressed={view === mode}
+            onClick={changeView}
           >
-            {label}
+            {mode}
           </Button>
         ))}
+        {view !== "Preview only" && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={toggleExpanded}
+          >
+            {expanded ? "Collapse Markdown" : "Expand Markdown"}
+          </Button>
+        )}
       </fieldset>
-      <Textarea
-        ref={textareaRef}
-        id={id}
-        value={value}
-        minLength={minLength}
-        maxLength={maxLength}
-        disabled={disabled}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy}
-        onChange={handleChange}
-        onKeyDown={handleKeyDown}
-      />
+      <Box render={<div hidden={view === "Preview only" && !error} />}>
+        <fieldset
+          aria-label="Markdown formatting"
+          {...stylex.props(styles.controls)}
+        >
+          {commands.map(({ label, command }) => (
+            <Button
+              key={command}
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={disabled}
+              value={command}
+              onClick={handleCommand}
+            >
+              {label}
+            </Button>
+          ))}
+        </fieldset>
+        <Textarea
+          ref={textareaRef}
+          rows={expanded ? 24 : 6}
+          id={id}
+          value={value}
+          minLength={minLength}
+          maxLength={maxLength}
+          disabled={disabled}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy}
+          onChange={handleChange}
+          onKeyDown={handleKeyDown}
+        />
+      </Box>
+      {view !== "Source only" && <MarkdownPreview source={value} />}
     </Stack>
   )
 }

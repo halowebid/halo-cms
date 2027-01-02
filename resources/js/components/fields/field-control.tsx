@@ -38,7 +38,7 @@ import {
   MeasurementFieldInput,
 } from "./extra-inputs"
 import { RichTextFieldInput } from "./lexical-editor"
-import { MarkdownPreview, MarkdownSource } from "./markdown-input"
+import { MarkdownSource } from "./markdown-input"
 import { MediaFieldInput } from "./media-input"
 import {
   FlexibleFieldInput,
@@ -234,19 +234,16 @@ export function TextareaInput({
 
 export function MarkdownInput(props: InputProps) {
   return (
-    <Stack>
-      <MarkdownSource
-        id={props.controlId}
-        value={textValue(props.value)}
-        onChange={props.onChange}
-        disabled={props.preview}
-        minLength={props.field.constraints?.minLength}
-        maxLength={props.field.constraints?.maxLength}
-        error={props.error}
-        describedBy={props.describedBy}
-      />
-      <MarkdownPreview source={textValue(props.value)} />
-    </Stack>
+    <MarkdownSource
+      id={props.controlId}
+      value={textValue(props.value)}
+      onChange={props.onChange}
+      disabled={props.preview}
+      minLength={props.field.constraints?.minLength}
+      maxLength={props.field.constraints?.maxLength}
+      error={props.error}
+      describedBy={props.describedBy}
+    />
   )
 }
 
