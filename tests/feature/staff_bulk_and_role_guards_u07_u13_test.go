@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/halowebid/halo-cms/models"
@@ -131,6 +132,7 @@ func TestRoleUpdateAndPermissionCeilingU09(t *testing.T) {
 	// 1. Create role via HTTP and update via PATCH /dashboard/roles/{role}.
 	createdRes := auth.WithHeader("Accept", "application/json").PostJSON("/dashboard/roles", map[string]any{
 		"name":             "Regional Editor",
+		"description":      " Drafts for one region. ",
 		"key":              "regional_editor",
 		"manageContent":    true,
 		"publishContent":   false,
@@ -145,9 +147,14 @@ func TestRoleUpdateAndPermissionCeilingU09(t *testing.T) {
 		t.Fatalf("decode create role: %v body=%s", err, createdRes.Body)
 	}
 
+	if createPayload.Role.Description != "Drafts for one region." {
+		t.Fatal("missing role description")
+	}
+	auth.WithHeader("Accept", "application/json").PostJSON("/dashboard/roles", map[string]string{"name": "Writer", "key": "writer", "contentScope": "own", "description": strings.Repeat("a", 501)}).AssertInvalid("description")
 	// Update role via PATCH: add publishContent, locale restriction, and verify persistence.
 	patchRes := auth.WithHeader("Accept", "application/json").PatchJSON("/dashboard/roles/"+createPayload.Role.ID, map[string]any{
 		"name":               "Regional Lead",
+		"description":        "Publishes regional articles.",
 		"key":                "regional_editor",
 		"manageContent":      true,
 		"publishContent":     true,
@@ -177,7 +184,7 @@ func TestRoleUpdateAndPermissionCeilingU09(t *testing.T) {
 	for _, r := range rolesList {
 		if r.ID == createPayload.Role.ID {
 			found = true
-			if r.Name != "Regional Lead" || !r.PublishContent || !r.LocaleRestricted || r.ConditionKey != "creator" {
+			if r.Description != "Publishes regional articles." || r.Name != "Regional Lead" || !r.PublishContent || !r.LocaleRestricted || r.ConditionKey != "creator" {
 				t.Fatalf("reloaded role mismatch: %+v", r)
 			}
 		}

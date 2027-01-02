@@ -16,6 +16,7 @@ import (
 
 type roleFormInput struct {
 	Name                  string `json:"name"`
+	Description           string `json:"description"`
 	Key                   string `json:"key"`
 	DesignTypes           bool   `json:"designTypes"`
 	ActivateTypes         bool   `json:"activateTypes"`
@@ -32,6 +33,7 @@ type roleFormInput struct {
 
 func (f *roleFormInput) Rules() validation.Rules {
 	return validation.For(f,
+		rule.Field(&f.Description, rule.Max(500)),
 		rule.Field(&f.Name, rule.Required, rule.Max(120)),
 		rule.Field(&f.Key, rule.Required, rule.Max(64)),
 		rule.Field(&f.ContentScope, rule.In("own", "all")),
@@ -49,7 +51,7 @@ func parseRoleForm(r *web.Request) (models.Role, *web.Response) {
 		return models.Role{}, web.Fail(err)
 	}
 	if !rules.ContentFields(r,
-		"name", "key", "designTypes", "activateTypes", "manageContent", "publishContent",
+		"name", "description", "key", "designTypes", "activateTypes", "manageContent", "publishContent",
 		"contentScope", "allowedTypesJson", "deniedFieldsJson",
 		"localeRestricted", "allowedLocalesJson", "localeFieldGrantsJson", "conditionKey",
 	) {
@@ -79,6 +81,7 @@ func parseRoleForm(r *web.Request) (models.Role, *web.Response) {
 	}
 	return models.Role{
 		Name:              form.Name,
+		Description:       form.Description,
 		Key:               form.Key,
 		DesignTypes:       form.DesignTypes,
 		ActivateTypes:     form.ActivateTypes,

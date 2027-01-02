@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	nanoid "github.com/matoous/go-nanoid/v2"
 	"go.laravel.com/date"
@@ -31,6 +32,7 @@ type Role struct {
 	ID                string             `json:"id"`
 	Key               string             `json:"key"`
 	Name              string             `json:"name"`
+	Description       string             `json:"description"`
 	DesignTypes       bool               `json:"designTypes"`
 	ActivateTypes     bool               `json:"activateTypes"`
 	ManageContent     bool               `json:"manageContent"`
@@ -48,6 +50,7 @@ type roleRow struct {
 	ID                string `db:"id"`
 	Key               string `db:"role_key"`
 	Name              string `db:"name"`
+	Description       string `db:"description"`
 	DesignTypes       bool   `db:"design_types"`
 	ActivateTypes     bool   `db:"activate_types"`
 	ManageContent     bool   `db:"manage_content"`
@@ -234,6 +237,7 @@ func (r roleRow) toRole() Role {
 		ID:                r.ID,
 		Key:               r.Key,
 		Name:              r.Name,
+		Description:       r.Description,
 		DesignTypes:       r.DesignTypes,
 		ActivateTypes:     r.ActivateTypes,
 		ManageContent:     r.ManageContent,
@@ -269,6 +273,10 @@ func ListRoleAssignments(ctx context.Context) ([]RoleAssignment, error) {
 
 func CreateRole(ctx context.Context, role Role) (Role, error) {
 	role.Name = strings.TrimSpace(role.Name)
+	role.Description = strings.TrimSpace(role.Description)
+	if utf8.RuneCountInString(role.Description) > 500 {
+		return Role{}, ErrInvalid
+	}
 	role.Key = strings.TrimSpace(role.Key)
 	if role.Name == "" || len(role.Name) > 120 {
 		return Role{}, ErrInvalid
@@ -323,6 +331,7 @@ func CreateRole(ctx context.Context, role Role) (Role, error) {
 		"id":                  id,
 		"role_key":            role.Key,
 		"name":                role.Name,
+		"description":         role.Description,
 		"design_types":        role.DesignTypes,
 		"activate_types":      role.ActivateTypes,
 		"manage_content":      role.ManageContent,
@@ -407,7 +416,7 @@ func ResolveAccessScope(ctx context.Context, subject, actor string, fullAdmin bo
 		Join("cms_role_assignments", "cms_role_assignments.role_id", "=", "cms_roles.id").
 		WhereEq("cms_role_assignments.subject", subject).
 		Select(
-			"cms_roles.id", "cms_roles.role_key", "cms_roles.name",
+			"cms_roles.id", "cms_roles.role_key", "cms_roles.name", "cms_roles.description",
 			"cms_roles.design_types", "cms_roles.activate_types",
 			"cms_roles.manage_content", "cms_roles.publish_content",
 			"cms_roles.content_scope", "cms_roles.allowed_types", "cms_roles.denied_fields",
@@ -609,6 +618,10 @@ func UpdateRole(ctx context.Context, roleID string, role Role) (Role, error) {
 		return Role{}, ErrNotFound
 	}
 	role.Name = strings.TrimSpace(role.Name)
+	role.Description = strings.TrimSpace(role.Description)
+	if utf8.RuneCountInString(role.Description) > 500 {
+		return Role{}, ErrInvalid
+	}
 	role.Key = strings.TrimSpace(role.Key)
 	if role.Name == "" || len(role.Name) > 120 {
 		return Role{}, ErrInvalid
@@ -663,6 +676,7 @@ func UpdateRole(ctx context.Context, roleID string, role Role) (Role, error) {
 	_, err = db.Table("cms_roles").WhereEq("id", roleID).Update(ctx, db.Values{
 		"role_key":            role.Key,
 		"name":                role.Name,
+		"description":         role.Description,
 		"design_types":        role.DesignTypes,
 		"activate_types":      role.ActivateTypes,
 		"manage_content":      role.ManageContent,
