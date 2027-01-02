@@ -43,6 +43,13 @@ func isInstallationAdmin(installed models.Installation, subject string) bool {
 }
 
 func ShowSiteSettings(r *web.Request) *web.Response {
+	if installation(r).AuthMode == models.AuthOff {
+		return private(inertia.Render("dashboard", inertia.Props{"section": "settings"}))
+	}
+	return RequirePermission("settings.read")(r, renderSiteSettings)
+}
+
+func renderSiteSettings(r *web.Request) *web.Response {
 	site := installation(r).Settings()
 	if site.Name == "" {
 		site = models.SiteSettings{Name: config.From(r).App.Name, Language: "en", Timezone: "UTC"}

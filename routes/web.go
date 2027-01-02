@@ -221,7 +221,7 @@ func Web(route *routing.Router, _ *config.Config) {
 	route.Post("/dashboard/plugins/{plugin}/capabilities", plugins.Approve).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Patch("/dashboard/plugins/{plugin}", plugins.Update).Middleware(accounts.RequirePermission("plugins.update"))
 	route.Delete("/dashboard/plugins/{plugin}", plugins.Destroy).Middleware(accounts.RequirePermission("plugins.delete"))
-	route.Get("/dashboard/settings", accounts.ShowSiteSettings).Middleware(accounts.RequirePermission("settings.read"))
+	route.Get("/dashboard/settings", accounts.ShowSiteSettings)
 	route.Post("/dashboard/settings", accounts.UpdateSiteSettings).Middleware(accounts.RequirePermission("settings.update"))
 	route.Get("/dashboard/settings/locales", locales.Workspace).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
 	route.Get("/dashboard/locales", locales.Index).Middleware(web.MiddlewareFunc(accounts.RequireAdmin))
