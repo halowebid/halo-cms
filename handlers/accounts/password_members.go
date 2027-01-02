@@ -107,12 +107,17 @@ func ShowUsers(r *web.Request) *web.Response {
 		if err != nil {
 			return web.Fail(err)
 		}
+		roleTypes, err := ListRoleTypes(r)
+		if err != nil {
+			return web.Fail(err)
+		}
 		inertia.EncryptHistory(r)
 		return private(inertia.Render("dashboard", inertia.Props{
 			"section":         "users",
 			"members":         members,
 			"adminID":         installed.AdminUserID,
 			"roles":           rolesList,
+			"roleTypes":       roleTypes,
 			"roleAssignments": assignments,
 			"staffSearch":     search,
 			"staffStatus":     statusFilter,

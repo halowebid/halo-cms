@@ -75,11 +75,16 @@ func showOIDCMembers(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	roleTypes, err := ListRoleTypes(r)
+	if err != nil {
+		return web.Fail(err)
+	}
 	inertia.EncryptHistory(r)
 	return private(inertia.Render("dashboard", inertia.Props{
 		"section":         "users",
 		"oidcMembers":     members,
 		"roles":           rolesList,
+		"roleTypes":       roleTypes,
 		"roleAssignments": assignments,
 	}))
 }

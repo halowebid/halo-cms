@@ -128,6 +128,7 @@ func Index(r *web.Request) *web.Response {
 			}
 			allowPreview(r, entry.DraftID)
 			props := inertia.Props{
+				"contentActions":    scope.ActionsForType(visibleType.Key),
 				"postType":          visibleType,
 				"readOnlyFieldIds":  readOnlyFieldIDs(visibleType, scope, entry.Locale),
 				"entry":             entry,
@@ -142,7 +143,7 @@ func Index(r *web.Request) *web.Response {
 			}
 			return inertia.Render("entries/edit", props)
 		}
-		return inertia.Render("entries/create", inertia.Props{"postType": visibleType, "readOnlyFieldIds": readOnlyFieldIDs(visibleType, scope, visibleType.DefaultLocale), "relationOptions": relOptions, "mediaAssets": mediaAssets})
+		return inertia.Render("entries/create", inertia.Props{"contentActions": scope.ActionsForType(visibleType.Key), "postType": visibleType, "readOnlyFieldIds": readOnlyFieldIDs(visibleType, scope, visibleType.DefaultLocale), "relationOptions": relOptions, "mediaAssets": mediaAssets})
 	}
 	items, hasMore, err := entries.List(r, scope, id, query.Search, query.Status, query.Page)
 	if err != nil {
@@ -151,7 +152,7 @@ func Index(r *web.Request) *web.Response {
 	if items == nil {
 		items = []models.Entry{}
 	}
-	return inertia.Render("entries/index", inertia.Props{"postType": visibleType, "entries": items, "search": query.Search, "status": query.Status, "page": query.Page, "hasMore": hasMore})
+	return inertia.Render("entries/index", inertia.Props{"contentActions": scope.ActionsForType(visibleType.Key), "postType": visibleType, "entries": items, "search": query.Search, "status": query.Status, "page": query.Page, "hasMore": hasMore})
 }
 
 func Create(r *web.Request) *web.Response {
@@ -164,7 +165,7 @@ func Create(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	if !scope.CanAccessType(postType.Key) {
+	if _, allowed := scope.ForContentAction(postType.Key, "create"); !allowed {
 		return web.Abort(http.StatusForbidden)
 	}
 	visibleType := entries.FilterPostTypeForScope(postType, scope)
@@ -185,7 +186,7 @@ func Create(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	return inertia.Render("entries/create", inertia.Props{"postType": visibleType, "readOnlyFieldIds": readOnlyFieldIDs(visibleType, scope, visibleType.DefaultLocale), "relationOptions": relOptions, "mediaAssets": mediaAssets})
+	return inertia.Render("entries/create", inertia.Props{"contentActions": scope.ActionsForType(visibleType.Key), "postType": visibleType, "readOnlyFieldIds": readOnlyFieldIDs(visibleType, scope, visibleType.DefaultLocale), "relationOptions": relOptions, "mediaAssets": mediaAssets})
 }
 
 func Edit(r *web.Request) *web.Response {
@@ -239,6 +240,7 @@ func Edit(r *web.Request) *web.Response {
 	}
 	allowPreview(r, entry.DraftID)
 	props := inertia.Props{
+		"contentActions":    scope.ActionsForType(visibleType.Key),
 		"postType":          visibleType,
 		"readOnlyFieldIds":  readOnlyFieldIDs(visibleType, scope, entry.Locale),
 		"entry":             entry,
