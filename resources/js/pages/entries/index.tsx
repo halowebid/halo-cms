@@ -1,4 +1,4 @@
-import { Form, Link } from "@inertiajs/react"
+import { Form, Link, usePage } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 import { PlusIcon, SearchIcon } from "lucide-react"
 import { useState } from "react"
@@ -24,9 +24,16 @@ import {
 import { Text } from "@/components/ui/text"
 import { useEventCallback } from "@/hooks/use-event-callback"
 import { Workspace } from "@/layouts/workspace"
+import { isString } from "@/lib/stylex"
 import { tokens } from "@/styles/tokens.stylex"
 
-type BulkEntryAction = "publish" | "unpublish" | "trash" | "restore" | null
+type BulkEntryAction = "publish" | "unpublish" | "trash" | "restore"
+
+interface BulkSelection {
+  action: BulkEntryAction
+  ids: string[]
+  versions: Record<string, number>
+}
 
 const statusFilters = [
   { value: "", label: "All" },
@@ -179,7 +186,29 @@ export function EntriesEmptyState({
   )
 }
 
-export function EntriesIndex({
+export function EntriesIndex(props: {
+  contentActions?: string[]
+  postType: PostType
+  entries: Entry[]
+  search: string
+  status?: string
+  page: number
+  hasMore: boolean
+}) {
+  return (
+    <EntriesIndexContent
+      key={JSON.stringify([
+        props.postType.id,
+        props.search,
+        props.status ?? "",
+        props.page,
+      ])}
+      {...props}
+    />
+  )
+}
+
+export function EntriesIndexContent({
   postType,
   entries,
   search,
@@ -202,12 +231,15 @@ export function EntriesIndex({
   const canSelect = canPublish || canDelete
   const base = `/dashboard/content/${postType.id}`
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const [pendingAction, setPendingAction] = useState<BulkEntryAction>(null)
+
+  const [pendingSelection, setPendingSelection] =
+    useState<BulkSelection | null>(null)
+
+  const { bulkResult } = usePage().flash
 
   const pageIds = entries.map((item) => item.id)
   const pageSet = new Set(pageIds)
   const selectedSet = new Set(selectedIds.filter((id) => pageSet.has(id)))
-  const selectedCsv = [...selectedSet].join(",")
   const allSelected = pageIds.length > 0 && selectedSet.size === pageIds.length
 
   const toggleEntry = useEventCallback((id: string, checked: boolean) => {
@@ -218,24 +250,35 @@ export function EntriesIndex({
           : [...prev, id]
         : prev.filter((item) => item !== id),
     )
-    setPendingAction(null)
+    setPendingSelection(null)
   })
 
   const toggleAll = useEventCallback((checked: boolean | "indeterminate") => {
     setSelectedIds(checked === true ? pageIds : [])
-    setPendingAction(null)
+    setPendingSelection(null)
   })
 
   const clearSelection = useEventCallback(() => {
     setSelectedIds([])
-    setPendingAction(null)
+    setPendingSelection(null)
   })
 
-  const requestPublish = useEventCallback(() => setPendingAction("publish"))
-  const requestUnpublish = useEventCallback(() => setPendingAction("unpublish"))
-  const requestTrash = useEventCallback(() => setPendingAction("trash"))
-  const requestRestore = useEventCallback(() => setPendingAction("restore"))
-  const cancelBulk = useEventCallback(() => setPendingAction(null))
+  const requestAction = useEventCallback((action: BulkEntryAction) => {
+    const selectedEntries = entries.filter((entry) => selectedSet.has(entry.id))
+    setPendingSelection({
+      action,
+      ids: selectedEntries.map((entry) => entry.id),
+      versions: Object.fromEntries(
+        selectedEntries.map((entry) => [entry.id, Number(entry.version)]),
+      ),
+    })
+  })
+
+  const requestPublish = useEventCallback(() => requestAction("publish"))
+  const requestUnpublish = useEventCallback(() => requestAction("unpublish"))
+  const requestTrash = useEventCallback(() => requestAction("trash"))
+  const requestRestore = useEventCallback(() => requestAction("restore"))
+  const cancelBulk = useEventCallback(() => setPendingSelection(null))
 
   return (
     <Workspace title={postType.plural}>
@@ -247,6 +290,7 @@ export function EntriesIndex({
         search={search}
         status={status}
       />
+      {isString(bulkResult) && <output>{bulkResult}</output>}
       {entries.length > 0 ? (
         <>
           {canSelect && selectedSet.size > 0 && (
@@ -255,9 +299,8 @@ export function EntriesIndex({
               canDelete={canDelete}
               canPublish={canPublish}
               defaultLocale={postType.defaultLocale}
-              pendingAction={pendingAction}
+              pendingSelection={pendingSelection}
               selectedCount={selectedSet.size}
-              selectedCsv={selectedCsv}
               onCancel={cancelBulk}
               onClear={clearSelection}
               onRequestPublish={requestPublish}
@@ -387,7 +430,7 @@ function entryStatus(entry: Entry) {
   return "Draft"
 }
 
-const bulkActionLabels: Record<Exclude<BulkEntryAction, null>, string> = {
+const bulkActionLabels: Record<BulkEntryAction, string> = {
   publish: "Publish",
   unpublish: "Unpublish",
   trash: "Move to trash",
@@ -400,8 +443,7 @@ export function BulkEntriesActionBar({
   canPublish = true,
   defaultLocale,
   selectedCount,
-  selectedCsv,
-  pendingAction,
+  pendingSelection,
   onRequestPublish,
   onRequestUnpublish,
   onRequestTrash,
@@ -414,8 +456,7 @@ export function BulkEntriesActionBar({
   canPublish?: boolean
   defaultLocale?: string
   selectedCount: number
-  selectedCsv: string
-  pendingAction: BulkEntryAction
+  pendingSelection: BulkSelection | null
   onRequestPublish: () => void
   onRequestUnpublish: () => void
   onRequestTrash: () => void
@@ -458,14 +499,19 @@ export function BulkEntriesActionBar({
           Clear
         </Button>
       </HStack>
-      {pendingAction !== null &&
-        (pendingAction === "publish" || pendingAction === "unpublish"
+      {pendingSelection !== null &&
+        (pendingSelection.action === "publish" ||
+        pendingSelection.action === "unpublish"
           ? canPublish
           : canDelete) && (
           <Form action={bulkPath} method="post" onSuccess={onClear}>
             {({ errors, processing }) => (
               <HStack>
-                <input type="hidden" name="action" value={pendingAction} />
+                <input
+                  type="hidden"
+                  name="action"
+                  value={pendingSelection.action}
+                />
                 <input
                   type="hidden"
                   name="locale"
@@ -474,23 +520,31 @@ export function BulkEntriesActionBar({
                 <input
                   type="hidden"
                   name="documentIdsCsv"
-                  value={selectedCsv}
+                  value={pendingSelection.ids.join(",")}
+                />
+                <input
+                  type="hidden"
+                  name="expectedVersionsJson"
+                  value={JSON.stringify(pendingSelection.versions)}
                 />
                 <Text>
-                  Confirm {bulkActionLabels[pendingAction]} for {selectedCount}{" "}
-                  {selectedCount === 1 ? "entry" : "entries"}?
+                  Confirm {bulkActionLabels[pendingSelection.action]} for{" "}
+                  {pendingSelection.ids.length}{" "}
+                  {pendingSelection.ids.length === 1 ? "entry" : "entries"}?
                 </Text>
                 <Button
                   size="sm"
                   type="submit"
                   variant={
-                    pendingAction === "trash" ? "destructive" : "default"
+                    pendingSelection.action === "trash"
+                      ? "destructive"
+                      : "default"
                   }
                   disabled={processing}
                 >
                   {processing
                     ? "Applying..."
-                    : `Confirm ${bulkActionLabels[pendingAction]}`}
+                    : `Confirm ${bulkActionLabels[pendingSelection.action]}`}
                 </Button>
                 <Button
                   size="sm"
