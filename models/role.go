@@ -30,41 +30,43 @@ type LocaleFieldGrant struct {
 }
 
 type Role struct {
-	ID                string             `json:"id"`
-	Key               string             `json:"key"`
-	Name              string             `json:"name"`
-	Description       string             `json:"description"`
-	AdminPermissions  []string           `json:"adminPermissions"`
-	DesignTypes       bool               `json:"designTypes"`
-	ActivateTypes     bool               `json:"activateTypes"`
-	ManageContent     bool               `json:"manageContent"`
-	PublishContent    bool               `json:"publishContent"`
-	ContentScope      string             `json:"contentScope"`
-	AllowedTypes      []string           `json:"allowedTypes"`
-	DeniedFields      []string           `json:"deniedFields"`
-	LocaleRestricted  bool               `json:"localeRestricted,omitempty"`
-	AllowedLocales    []string           `json:"allowedLocales,omitempty"`
-	LocaleFieldGrants []LocaleFieldGrant `json:"localeFieldGrants,omitempty"`
-	ConditionKey      string             `json:"conditionKey,omitempty"`
+	ContentActions    map[string][]string `json:"contentActions"`
+	ID                string              `json:"id"`
+	Key               string              `json:"key"`
+	Name              string              `json:"name"`
+	Description       string              `json:"description"`
+	AdminPermissions  []string            `json:"adminPermissions"`
+	DesignTypes       bool                `json:"designTypes"`
+	ActivateTypes     bool                `json:"activateTypes"`
+	ManageContent     bool                `json:"manageContent"`
+	PublishContent    bool                `json:"publishContent"`
+	ContentScope      string              `json:"contentScope"`
+	AllowedTypes      []string            `json:"allowedTypes"`
+	DeniedFields      []string            `json:"deniedFields"`
+	LocaleRestricted  bool                `json:"localeRestricted,omitempty"`
+	AllowedLocales    []string            `json:"allowedLocales,omitempty"`
+	LocaleFieldGrants []LocaleFieldGrant  `json:"localeFieldGrants,omitempty"`
+	ConditionKey      string              `json:"conditionKey,omitempty"`
 }
 
 type roleRow struct {
-	ID                string `db:"id"`
-	Key               string `db:"role_key"`
-	Name              string `db:"name"`
-	Description       string `db:"description"`
-	AdminPermissions  string `db:"admin_permissions"`
-	DesignTypes       bool   `db:"design_types"`
-	ActivateTypes     bool   `db:"activate_types"`
-	ManageContent     bool   `db:"manage_content"`
-	PublishContent    bool   `db:"publish_content"`
-	ContentScope      string `db:"content_scope"`
-	AllowedTypes      string `db:"allowed_types"`
-	DeniedFields      string `db:"denied_fields"`
-	LocaleRestricted  bool   `db:"locale_restricted"`
-	AllowedLocales    string `db:"allowed_locales"`
-	LocaleFieldGrants string `db:"locale_field_grants"`
-	ConditionKey      string `db:"condition_key"`
+	ContentActions    *string `db:"content_actions"`
+	ID                string  `db:"id"`
+	Key               string  `db:"role_key"`
+	Name              string  `db:"name"`
+	Description       string  `db:"description"`
+	AdminPermissions  string  `db:"admin_permissions"`
+	DesignTypes       bool    `db:"design_types"`
+	ActivateTypes     bool    `db:"activate_types"`
+	ManageContent     bool    `db:"manage_content"`
+	PublishContent    bool    `db:"publish_content"`
+	ContentScope      string  `db:"content_scope"`
+	AllowedTypes      string  `db:"allowed_types"`
+	DeniedFields      string  `db:"denied_fields"`
+	LocaleRestricted  bool    `db:"locale_restricted"`
+	AllowedLocales    string  `db:"allowed_locales"`
+	LocaleFieldGrants string  `db:"locale_field_grants"`
+	ConditionKey      string  `db:"condition_key"`
 }
 
 type RoleAssignment struct {
@@ -220,6 +222,12 @@ func (s AccessScope) CanEditFieldInLocale(typeKey, fieldKey, locale string) bool
 }
 
 func (r roleRow) toRole() Role {
+	var actions map[string][]string
+	if r.ContentActions != nil && (json.Unmarshal([]byte(*r.ContentActions), &actions) != nil || actions == nil) {
+		actions = map[string][]string{}
+		r.ManageContent = false
+		r.PublishContent = false
+	}
 	var allowed, denied, allowedLocales []string
 	var localeFieldGrants []LocaleFieldGrant
 	_ = json.Unmarshal([]byte(r.AllowedTypes), &allowed)
@@ -239,6 +247,7 @@ func (r roleRow) toRole() Role {
 		localeFieldGrants = []LocaleFieldGrant{}
 	}
 	return Role{
+		ContentActions:    actions,
 		ID:                r.ID,
 		Key:               r.Key,
 		Name:              r.Name,
@@ -278,6 +287,10 @@ func ListRoleAssignments(ctx context.Context) ([]RoleAssignment, error) {
 }
 
 func CreateRole(ctx context.Context, role Role) (Role, error) {
+	contentActions, actionErr := role.encodeContentActions()
+	if actionErr != nil {
+		return Role{}, actionErr
+	}
 	if !validAdminPermissions(role.AdminPermissions) {
 		return Role{}, ErrInvalid
 	}
@@ -343,6 +356,7 @@ func CreateRole(ctx context.Context, role Role) (Role, error) {
 		"name_digest":         fmt.Sprintf("%x", sha256.Sum256([]byte(strings.ToLower(role.Name)))),
 		"description":         role.Description,
 		"admin_permissions":   strings.Join(role.AdminPermissions, " "),
+		"content_actions":     contentActions,
 		"design_types":        role.DesignTypes,
 		"activate_types":      role.ActivateTypes,
 		"manage_content":      role.ManageContent,
@@ -436,7 +450,7 @@ func ResolveAccessScope(ctx context.Context, subject, actor string, fullAdmin bo
 		Join("cms_role_assignments", "cms_role_assignments.role_id", "=", "cms_roles.id").
 		WhereEq("cms_role_assignments.subject", subject).
 		Select(
-			"cms_roles.id", "cms_roles.role_key", "cms_roles.name", "cms_roles.description", "cms_roles.admin_permissions",
+			"cms_roles.id", "cms_roles.role_key", "cms_roles.name", "cms_roles.description", "cms_roles.admin_permissions", "cms_roles.content_actions",
 			"cms_roles.design_types", "cms_roles.activate_types",
 			"cms_roles.manage_content", "cms_roles.publish_content",
 			"cms_roles.content_scope", "cms_roles.allowed_types", "cms_roles.denied_fields",
@@ -535,7 +549,7 @@ func ValidateRoleWithinScope(role Role, actorScope AccessScope) error {
 	if actorScope.FullAdmin {
 		return nil
 	}
-	if len(role.AdminPermissions) > 0 {
+	if len(role.AdminPermissions) > 0 || role.ContentActions != nil || (actorScope.HasContentMatrix() && (role.ManageContent || role.PublishContent)) {
 		return ErrForbidden
 	}
 	if role.DesignTypes && !actorScope.CanDesignTypes {
@@ -675,6 +689,10 @@ func UpdateRole(ctx context.Context, roleID string, role Role) (Role, error) {
 	if !exists {
 		return Role{}, ErrNotFound
 	}
+	contentActions, actionErr := role.encodeContentActions()
+	if actionErr != nil {
+		return Role{}, actionErr
+	}
 	if !validAdminPermissions(role.AdminPermissions) {
 		return Role{}, ErrInvalid
 	}
@@ -740,6 +758,7 @@ func UpdateRole(ctx context.Context, roleID string, role Role) (Role, error) {
 		"name_digest":         fmt.Sprintf("%x", sha256.Sum256([]byte(strings.ToLower(role.Name)))),
 		"description":         role.Description,
 		"admin_permissions":   strings.Join(role.AdminPermissions, " "),
+		"content_actions":     contentActions,
 		"design_types":        role.DesignTypes,
 		"activate_types":      role.ActivateTypes,
 		"manage_content":      role.ManageContent,
