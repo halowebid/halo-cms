@@ -23,6 +23,10 @@ func FindPasswordMember(ctx context.Context, userID string) (PasswordMember, err
 }
 
 func CreatePasswordMember(ctx context.Context, user User) error {
+	return CreatePasswordMemberWithRole(ctx, user, "")
+}
+
+func CreatePasswordMemberWithRole(ctx context.Context, user User, roleID string) error {
 	key, err := gonanoid.New()
 	if err != nil {
 		return err
@@ -31,7 +35,14 @@ func CreatePasswordMember(ctx context.Context, user User) error {
 		if err := model.Create(ctx, &user); err != nil {
 			return err
 		}
-		return db.Table("cms_password_members").Insert(ctx, db.Values{"user_id": user.ID, "status": MemberActive, "access_key": key})
+		if err := db.Table("cms_password_members").Insert(ctx, db.Values{"user_id": user.ID, "status": MemberActive, "access_key": key}); err != nil {
+			return err
+		}
+		if roleID == "" {
+			return nil
+		}
+		_, err := AssignRole(ctx, user.ID, roleID)
+		return err
 	})
 }
 

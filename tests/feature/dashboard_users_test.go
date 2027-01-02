@@ -56,3 +56,28 @@ func TestDashboardUsersOffModeDoesNotExposeUserRecords(t *testing.T) {
 	client.Get("/dashboard/users").AssertOK().AssertProp("section", "users")
 	client.Post("/dashboard/users", nil).AssertStatus(403)
 }
+
+func TestCreateStaffWithInitialRoleU05(t *testing.T) {
+	client, auth, _ := setupDeliveryEnv(t)
+	ctx := client.Context()
+	role, err := models.CreateRole(ctx, models.Role{Key: "desk_writer", Name: "Desk writer", ManageContent: true, ContentScope: "own"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "/dashboard/users"
+	const email = "desk@example.com"
+	form := url.Values{"name": {"Desk writer"}, "email": {email}, "password": {"sufficiently long password"}, "roleId": {"missing"}}
+	auth.From(path).Post(path, form).AssertRedirect(path).AssertInvalid("roleId")
+	client.AssertDatabaseMissing("users", db.Values{"email": email})
+	form.Set("roleId", role.ID)
+	auth.From(path).Post(path, form).AssertRedirect(path)
+	user, err := model.Query[models.User]().WhereEq("email", email).First(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.AssertDatabaseHas("cms_password_members", db.Values{"user_id": user.ID, "status": models.MemberActive})
+	client.AssertDatabaseHas("cms_role_assignments", db.Values{"subject": user.ID, "role_id": role.ID})
+	form.Set("email", "DESK@example.com")
+	auth.From(path).Post(path, form).AssertRedirect(path).AssertInvalid("email")
+	client.AssertDatabaseCount("cms_role_assignments", 1)
+}

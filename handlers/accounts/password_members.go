@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -27,12 +28,14 @@ type newPasswordMember struct {
 	Name     string `json:"name"`
 	Email    string `json:"email" transform:"lowercase"`
 	Password string `json:"password"`
+	RoleID   string `json:"roleId"`
 }
 
 func (f *newPasswordMember) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
 		rule.Field(&f.Email, rule.Required, rule.Email, rule.Max(255)),
+		rule.Field(&f.RoleID, rule.Max(21)),
 		rule.Field(&f.Password, rule.Required, rule.Min(12), hash.Password),
 	)
 }
@@ -137,7 +140,11 @@ func StorePasswordMember(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := models.CreatePasswordMember(r, models.User{Name: input.Name, Email: input.Email, Password: password}); err != nil {
+	user := models.User{Name: input.Name, Email: input.Email, Password: password}
+	if err := models.CreatePasswordMemberWithRole(r, user, input.RoleID); err != nil {
+		if errors.Is(err, models.ErrNotFound) {
+			return private(web.Redirect(usersPath).WithStatus(http.StatusSeeOther).WithError("roleId", "Select an available role."))
+		}
 		if db.IsUniqueViolation(err) {
 			return private(web.Redirect(usersPath).WithStatus(http.StatusSeeOther).WithError("email", "This email is already in use."))
 		}
