@@ -1,3 +1,5 @@
+import type { MediaAsset } from "@/types/content"
+
 export type MarkdownCommand =
   | "bold"
   | "italic"
@@ -108,5 +110,30 @@ export function continueMarkdownList(source: string, cursor: number) {
     text,
     selectionStart: text.length,
     selectionEnd: text.length,
+  }
+}
+
+export function markdownMedia(
+  source: string,
+  start: number,
+  end: number,
+  asset: Pick<MediaAsset, "isImage" | "url" | "altText" | "name">,
+) {
+  const label = ((asset.isImage && asset.altText.trim()) || asset.name)
+    .replaceAll(/\s+/gu, " ")
+    .replaceAll(/[\\[\]`*_<>]/gu, "\\$&")
+
+  const spaceBefore =
+    start > 0 && /\S/u.test(source.charAt(start - 1)) ? " " : ""
+
+  const spaceAfter = /\S/u.test(source.charAt(end)) ? " " : ""
+  const prefix = spaceBefore + (asset.isImage ? "![" : "[")
+
+  return {
+    start,
+    end,
+    text: `${prefix}${label}](${asset.url})${spaceAfter}`,
+    selectionStart: prefix.length,
+    selectionEnd: prefix.length + label.length,
   }
 }

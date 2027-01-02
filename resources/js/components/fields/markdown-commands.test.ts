@@ -1,7 +1,11 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { formatMarkdown, continueMarkdownList } from "./markdown-commands.ts"
+import {
+  markdownMedia,
+  formatMarkdown,
+  continueMarkdownList,
+} from "./markdown-commands.ts"
 
 void test("inline commands wrap selections and select placeholders", () => {
   for (const [command, expected] of [
@@ -68,4 +72,28 @@ void test("enter continues lists and ends empty items", () => {
     selectionEnd: 1,
   })
   assert.equal(continueMarkdownList("ordinary", 8), null)
+})
+
+void test("media uses a single editable label and keeps adjacent text", () => {
+  const image = {
+    name: "Portrait",
+    altText: "A ](bad)\nface",
+    isImage: true,
+    url: "/dashboard/media/assets/one/file",
+  }
+
+  const edit = markdownMedia("aOLD b", 1, 4, image)
+  assert.equal(
+    edit.text,
+    " ![A \\](bad) face](/dashboard/media/assets/one/file)",
+  )
+  assert.equal(
+    edit.text.slice(edit.selectionStart, edit.selectionEnd),
+    "A \\](bad) face",
+  )
+  assert.equal(
+    markdownMedia("\nend", 1, 1, { ...image, isImage: false, name: "Guide" })
+      .text,
+    "[Guide](/dashboard/media/assets/one/file) ",
+  )
 })
