@@ -153,7 +153,11 @@ func Index(r *web.Request) *web.Response {
 	if items == nil {
 		items = []models.Entry{}
 	}
-	return inertia.Render("entries/index", inertia.Props{"contentActions": scope.ActionsForType(visibleType.Key), "postType": visibleType, "entries": items, "search": query.Search, "status": query.Status, "page": query.Page, "hasMore": hasMore})
+	matches, tooMany, err := entries.BulkMatches(r, scope, postType, query.Search, query.Status)
+	if err != nil {
+		return failure(err)
+	}
+	return inertia.Render("entries/index", inertia.Props{"bulkMatches": matches, "bulkLimitExceeded": tooMany, "contentActions": scope.ActionsForType(visibleType.Key), "postType": visibleType, "entries": items, "search": query.Search, "status": query.Status, "page": query.Page, "hasMore": hasMore})
 }
 
 func Create(r *web.Request) *web.Response {

@@ -106,6 +106,26 @@ func resolveLocale(pt models.PostType, requested string) (string, bool, error) {
 	return requested, requested == pt.DefaultLocale, nil
 }
 
+func matchingDocuments(scope models.AccessScope, pt models.PostType, search, status string) *db.Query {
+	query := db.Table("documents").WhereEq("documents.type_id", pt.ID)
+	if scope.OwnContentOnly {
+		query = query.WhereEq("documents.creator", scope.Actor)
+	}
+	if status == "draft" || status == "in_trash" {
+		query = query.WhereEq("documents.status", status)
+	}
+	if search != "" {
+		if !scope.CanReadDocumentTitle(pt) {
+			return nil
+		}
+		if !scope.ForOtherCreators().CanReadDocumentTitle(pt) {
+			query = query.WhereEq("documents.creator", scope.Actor)
+		}
+		query = query.Where("documents.title", "like", "%"+search+"%")
+	}
+	return query
+}
+
 func List(ctx context.Context, scope models.AccessScope, typeID, search, status string, page int) ([]models.Entry, bool, error) {
 	pt, err := posttypes.Get(ctx, typeID, true)
 	if err != nil {
@@ -121,21 +141,9 @@ func List(ctx context.Context, scope models.AccessScope, typeID, search, status 
 	if page > 1000000 {
 		return nil, false, invalid("Page is too large.")
 	}
-	query := db.Table("documents").WhereEq("type_id", typeID)
-	if scope.OwnContentOnly {
-		query = query.WhereEq("creator", scope.Actor)
-	}
-	if status == "draft" || status == "in_trash" {
-		query = query.WhereEq("status", status)
-	}
-	if search != "" {
-		if !scope.CanReadDocumentTitle(pt) {
-			return []models.Entry{}, false, nil
-		}
-		if !scope.ForOtherCreators().CanReadDocumentTitle(pt) {
-			query = query.WhereEq("creator", scope.Actor)
-		}
-		query = query.Where("title", "like", "%"+search+"%")
+	query := matchingDocuments(scope, pt, search, status)
+	if query == nil {
+		return []models.Entry{}, false, nil
 	}
 	rows, err := query.OrderByDesc("updated_at").OrderBy("id").Offset((page - 1) * 20).Limit(21).Get[document](ctx)
 	if err != nil {
