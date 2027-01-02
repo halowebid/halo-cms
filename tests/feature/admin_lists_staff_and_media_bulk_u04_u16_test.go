@@ -2,6 +2,7 @@ package feature_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"image/color"
 	"net/http"
 	"net/url"
@@ -13,6 +14,50 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/webtest"
 )
+
+func TestPasswordStaffRoleFilterU04(t *testing.T) {
+	client, auth, _ := setupDeliveryEnv(t)
+	ctx := client.Context()
+	role, err := models.CreateRole(ctx, models.Role{Key: "staff_editor", Name: "Staff Editor", ContentScope: "all"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 21 {
+		email := fmt.Sprintf("editor%02d@example.com", i)
+		if err := models.CreatePasswordMember(ctx, models.User{Name: "Editor", Email: email, Password: "unused"}); err != nil {
+			t.Fatal(err)
+		}
+		user, err := model.Query[models.User]().WhereEq("email", email).First(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := models.AssignRole(ctx, user.ID, role.ID); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			if err := models.UpdatePasswordMember(ctx, user.ID, user.Name, models.MemberInactive); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	auth.Get("/dashboard/users?role=" + url.QueryEscape(role.ID) + "&sort=email_desc&page=2").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("staffRole", func(v string) bool { return v == role.ID }).
+			Where("members.current_page", func(v float64) bool { return v == 2 }).
+			Where("members.data", func(v []map[string]any) bool {
+				return len(v) == 1 && v[0]["email"] == "editor00@example.com"
+			}).Etc()
+	})
+	auth.Get("/dashboard/users?role=" + url.QueryEscape(role.ID) + "&search=editor00&status=in_trash").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("members.data", func(v []map[string]any) bool {
+			return len(v) == 1 && v[0]["email"] == "editor00@example.com"
+		}).Etc()
+	})
+	auth.Get("/dashboard/users?role=unknown-role").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("staffRole", func(v string) bool { return v == "unknown-role" }).
+			Where("members.data", func(v []map[string]any) bool { return len(v) == 0 }).Etc()
+	})
+}
 
 func TestAdminListsU04StaffSearchFilterSortAndU16MediaBulkDelete(t *testing.T) {
 	client, auth, admin := setupDeliveryEnv(t)

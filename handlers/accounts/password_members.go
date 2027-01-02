@@ -60,6 +60,7 @@ func ShowUsers(r *web.Request) *web.Response {
 		}
 		search := strings.TrimSpace(r.URL.Query().Get("search"))
 		statusFilter := strings.TrimSpace(r.URL.Query().Get("status"))
+		roleFilter := strings.TrimSpace(r.URL.Query().Get("role"))
 		sortBy := strings.TrimSpace(r.URL.Query().Get("sort"))
 		if statusFilter != models.MemberActive && statusFilter != models.MemberInactive {
 			statusFilter = ""
@@ -72,6 +73,12 @@ func ShowUsers(r *web.Request) *web.Response {
 		}
 		if statusFilter != "" {
 			q = q.WhereEq("cms_password_members.status", statusFilter)
+		}
+		if roleFilter != "" {
+			assignedSubjects := db.Table("cms_role_assignments").
+				Join("cms_roles", "cms_roles.id", "=", "cms_role_assignments.role_id").
+				Select("cms_role_assignments.subject").WhereEq("cms_roles.id", roleFilter)
+			q = q.WhereIn("users.id", assignedSubjects)
 		}
 		switch sortBy {
 		case "email_desc":
@@ -105,6 +112,7 @@ func ShowUsers(r *web.Request) *web.Response {
 			"roleAssignments": assignments,
 			"staffSearch":     search,
 			"staffStatus":     statusFilter,
+			"staffRole":       roleFilter,
 			"staffSort":       sortBy,
 		}))
 	})
