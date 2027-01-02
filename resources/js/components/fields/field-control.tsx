@@ -235,6 +235,7 @@ export function TextareaInput({
 export function MarkdownInput(props: InputProps) {
   return (
     <MarkdownSource
+      mediaAssets={props.mediaAssets}
       id={props.controlId}
       value={textValue(props.value)}
       onChange={props.onChange}

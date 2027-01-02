@@ -3,6 +3,8 @@ import type { ChangeEvent, KeyboardEvent, MouseEvent } from "react"
 import * as stylex from "@stylexjs/stylex"
 import { createElement, useRef, useState } from "react"
 
+import type { MediaAsset } from "@/types/content"
+
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Stack } from "@/components/ui/stack"
@@ -13,7 +15,11 @@ import { isString } from "@/lib/stylex"
 
 import type { MarkdownCommand } from "./markdown-commands"
 
-import { continueMarkdownList, formatMarkdown } from "./markdown-commands"
+import {
+  continueMarkdownList,
+  formatMarkdown,
+  markdownMedia,
+} from "./markdown-commands"
 import { markdownLines } from "./markdown-preview-data"
 
 const styles = stylex.create({
@@ -39,6 +45,7 @@ const commands: { label: string; command: MarkdownCommand }[] = [
 ]
 
 interface MarkdownSourceProps {
+  mediaAssets?: MediaAsset[]
   id?: string
   value: string
   onChange?: (value: string) => void
@@ -50,6 +57,7 @@ interface MarkdownSourceProps {
 }
 
 export function MarkdownSource({
+  mediaAssets,
   id,
   value,
   onChange,
@@ -103,6 +111,20 @@ export function MarkdownSource({
       edit.start + edit.selectionEnd,
     )
   }
+
+  const insertMedia = useEventCallback((asset: MediaAsset) => {
+    const textarea = textareaRef.current
+
+    if (textarea)
+      applyEdit(
+        markdownMedia(
+          textarea.value,
+          textarea.selectionStart,
+          textarea.selectionEnd,
+          asset,
+        ),
+      )
+  })
 
   const handleChange = useEventCallback(
     (event: ChangeEvent<HTMLTextAreaElement>) => {
@@ -197,6 +219,9 @@ export function MarkdownSource({
               {label}
             </Button>
           ))}
+          {mediaAssets && mediaAssets.length > 0 && !disabled && (
+            <MarkdownMedia assets={mediaAssets} onInsert={insertMedia} />
+          )}
         </fieldset>
         <Textarea
           ref={textareaRef}
@@ -242,6 +267,56 @@ export function MarkdownPreview({ source }: { source: string }) {
           ),
         )}
       </Box>
+    </>
+  )
+}
+
+export function MarkdownMedia({
+  assets,
+  onInsert,
+}: {
+  assets: MediaAsset[]
+  onInsert: (asset: MediaAsset) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const toggle = useEventCallback(() => setOpen((current) => !current))
+
+  const choose = useEventCallback((event: MouseEvent<HTMLButtonElement>) => {
+    const asset = assets.find((item) => item.id === event.currentTarget.value)
+
+    if (!asset) return
+    setOpen(false)
+    onInsert(asset)
+  })
+
+  return (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        aria-expanded={open}
+        onClick={toggle}
+      >
+        Insert media
+      </Button>
+      {open && (
+        <Stack>
+          <Text>These links require access to the media library.</Text>
+          {assets.map((asset) => (
+            <Button
+              key={asset.id}
+              value={asset.id}
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={choose}
+            >
+              {asset.name}
+            </Button>
+          ))}
+        </Stack>
+      )}
     </>
   )
 }
