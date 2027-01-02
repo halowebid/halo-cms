@@ -95,7 +95,7 @@ func ListRevisions(ctx context.Context, scope models.AccessScope, typeID, docID,
 			Actor:     item.Actor,
 			CreatedAt: item.CreatedAt.UTC().Format(time.RFC3339),
 			Current:   item.ID == v.DraftID,
-			Values:    filterReadableValues(pt, scope, vals),
+			Values:    filterReadableValues(pt, scope, locale, vals),
 		})
 	}
 	return result, nil

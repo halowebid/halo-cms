@@ -271,7 +271,7 @@ func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessSc
 			PublishedAt:      formatOptionalTime(defVariant.PublishedAt),
 			FirstPublishedAt: formatOptionalTime(defVariant.FirstPublishedAt),
 			PublicationState: publicationState(defVariant.DraftID, defVariant.PublishedID),
-			Values:           filterReadableValues(pt, scope, defValues),
+			Values:           filterReadableValues(pt, scope, locale, defValues),
 		}, nil
 	}
 	locVariant, err := findVariant(ctx, row.ID, locale)
@@ -303,7 +303,7 @@ func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessSc
 			PublishedAt:      formatOptionalTime(locVariant.PublishedAt),
 			FirstPublishedAt: formatOptionalTime(locVariant.FirstPublishedAt),
 			PublicationState: publicationState(locVariant.DraftID, locVariant.PublishedID),
-			Values:           filterReadableValues(pt, scope, merged),
+			Values:           filterReadableValues(pt, scope, locale, merged),
 		}, nil
 	}
 	if err != models.ErrNotFound {
@@ -323,17 +323,17 @@ func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessSc
 		TrashedLocales:   trashed,
 		DraftID:          "",
 		PublicationState: "draft",
-		Values:           filterReadableValues(pt, scope, merged),
+		Values:           filterReadableValues(pt, scope, locale, merged),
 	}, nil
 }
 
-func filterReadableValues(pt models.PostType, scope models.AccessScope, values map[string]json.RawMessage) map[string]json.RawMessage {
-	if scope.FullAdmin || len(scope.DeniedFields) == 0 {
+func filterReadableValues(pt models.PostType, scope models.AccessScope, locale string, values map[string]json.RawMessage) map[string]json.RawMessage {
+	if scope.FullAdmin {
 		return values
 	}
 	filtered := make(map[string]json.RawMessage, len(values))
 	for _, field := range pt.Fields {
-		if !scope.CanAccessField(pt.Key, field.Key) {
+		if !scope.CanEditFieldInLocale(pt.Key, field.Key, locale) {
 			continue
 		}
 		if raw, ok := values[field.ID]; ok {
