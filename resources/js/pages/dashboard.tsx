@@ -1,4 +1,4 @@
-import { Form, Link } from "@inertiajs/react"
+import { Form, Link, usePage } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 import { PlusIcon, FileTextIcon, ChevronRightIcon } from "lucide-react"
 
@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { Workspace } from "@/layouts/workspace"
+import { isString } from "@/lib/stylex"
 import { tokens } from "@/styles/tokens.stylex"
 
 const sections = { overview: "Overview", settings: "Settings", users: "Users" }
@@ -86,6 +87,7 @@ export function DashboardContent({
   if (section === "users" && members && adminID) {
     return (
       <Stack>
+        <StaffBulkResult />
         <PasswordMembers
           members={members}
           adminID={adminID}
@@ -531,3 +533,11 @@ const styles = stylex.create({
     backgroundColor: { default: "transparent", ":hover": tokens["--accent"] },
   },
 })
+
+export function StaffBulkResult() {
+  const result = usePage().flash.staffBulkResult
+
+  if (!isString(result)) return null
+
+  return <output>{result}</output>
+}
