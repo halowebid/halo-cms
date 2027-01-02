@@ -252,7 +252,7 @@ export function PasswordMembers({
 
   return (
     <Stack>
-      <NewPasswordMember />
+      <NewPasswordMember roles={roles} />
       <StaffFilterBar
         search={search}
         status={status}
@@ -443,9 +443,19 @@ export function BulkStaffActionBar({
   )
 }
 
-export function NewPasswordMember() {
+export function NewPasswordMember({ roles }: { roles: RoleSummary[] }) {
+  const [roleId, setRoleId] = useState<string | null>("")
+
+  const resetRole = useEventCallback(() => setRoleId(""))
+
   return (
-    <Form action={usersPath} errorBag="createUser" method="post" resetOnSuccess>
+    <Form
+      action={usersPath}
+      errorBag="createUser"
+      method="post"
+      resetOnSuccess
+      onSuccess={resetRole}
+    >
       {({ errors, processing }) => (
         <Stack>
           <Heading render={<h2>Add user</h2>} />
@@ -477,6 +487,38 @@ export function NewPasswordMember() {
             Use at least 12 characters. Give the password to the user through a
             secure channel.
           </Text>
+          {roles.length > 0 && (
+            <>
+              <Label htmlFor="create-user-role">Initial role</Label>
+              <Select name="roleId" value={roleId} onValueChange={setRoleId}>
+                <SelectTrigger
+                  id="create-user-role"
+                  aria-invalid={Boolean(errors.roleId)}
+                  aria-describedby={
+                    errors.roleId ? "create-user-role-error" : undefined
+                  }
+                >
+                  <SelectValue>
+                    {roles.find((role) => role.id === roleId)?.name ??
+                      "No role"}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup>
+                  <SelectItem value="">No role</SelectItem>
+                  {roles.map((role) => (
+                    <SelectItem key={role.id} value={role.id}>
+                      {role.name}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </>
+          )}
+          {errors.roleId && (
+            <Text id="create-user-role-error" role="alert" tone="destructive">
+              {errors.roleId}
+            </Text>
+          )}
           <HStack>
             <Button type="submit" disabled={processing}>
               Create user
