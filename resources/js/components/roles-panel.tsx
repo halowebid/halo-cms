@@ -1,6 +1,6 @@
 import { Form } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import type { MemberPage } from "@/components/password-members"
 import type { RoleSummary } from "@/types/content"
@@ -9,6 +9,15 @@ import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPopup,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
 import { Heading } from "@/components/ui/heading"
 import { HStack } from "@/components/ui/hstack"
 import { Input } from "@/components/ui/input"
@@ -128,9 +137,10 @@ export function RoleCard({
     setEditing(false)
   })
 
-  const openDelete = useEventCallback(() => {
-    setConfirmingDelete(true)
-    setEditing(false)
+  const changeDelete = useEventCallback((open: boolean) => {
+    setConfirmingDelete(open)
+
+    if (open) setEditing(false)
   })
 
   const cancelDelete = useEventCallback(() => {
@@ -151,25 +161,22 @@ export function RoleCard({
           <Button type="button" size="sm" variant="outline" onClick={openEdit}>
             {editing ? "Close edit" : "Edit"}
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="destructive"
-            onClick={openDelete}
-          >
-            Delete
-          </Button>
+          <Dialog open={confirmingDelete} onOpenChange={changeDelete}>
+            <DialogTrigger
+              render={<Button type="button" size="sm" variant="destructive" />}
+            >
+              Delete
+            </DialogTrigger>
+            <RoleDeleteConfirm
+              assignedCount={assignedCount}
+              role={role}
+              onCancel={cancelDelete}
+            />
+          </Dialog>
         </HStack>
         {role.description && <Text>{role.description}</Text>}
         <RoleCapabilitySummary role={role} />
         {editing && <EditRoleForm role={role} onClose={closeEdit} />}
-        {confirmingDelete && (
-          <RoleDeleteConfirm
-            assignedCount={assignedCount}
-            role={role}
-            onCancel={cancelDelete}
-          />
-        )}
       </Stack>
     </Box>
   )
@@ -224,55 +231,63 @@ export function RoleDeleteConfirm({
   assignedCount: number
   onCancel: () => void
 }) {
+  const cancelButton = useRef<HTMLButtonElement>(null)
+
   const deleteAction =
     assignedCount > 0
       ? `/dashboard/roles/${role.id}?force=true`
       : `/dashboard/roles/${role.id}`
 
   return (
-    <Form
-      action={deleteAction}
-      errorBag={`deleteRole-${role.id}`}
-      method="delete"
-      onSuccess={onCancel}
-    >
-      {({ errors, processing }) => (
-        <Stack>
-          {errors.form && (
-            <Text role="alert" tone="destructive">
-              {errors.form}
-            </Text>
-          )}
-          <Text size="small">
-            Delete role &ldquo;{role.name}&rdquo; ({role.key})?{" "}
-            {assignedCount > 0
-              ? `${assignedCount} assigned user${assignedCount === 1 ? "" : "s"} will be unassigned immediately.`
-              : "No staff members are currently assigned."}
-          </Text>
-          <HStack>
-            <Button
-              type="submit"
-              size="sm"
-              variant="destructive"
-              disabled={processing}
-            >
-              {assignedCount > 0
-                ? "Unassign and delete role"
-                : "Confirm delete"}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={processing}
-              onClick={onCancel}
-            >
-              Cancel
-            </Button>
-          </HStack>
-        </Stack>
-      )}
-    </Form>
+    <DialogPopup initialFocus={cancelButton} showCloseButton={false}>
+      <Form
+        action={deleteAction}
+        errorBag={`deleteRole-${role.id}`}
+        method="delete"
+        onSuccess={onCancel}
+      >
+        {({ errors, processing }) => (
+          <>
+            <DialogHeader>
+              <DialogTitle>Delete role &ldquo;{role.name}&rdquo;?</DialogTitle>
+              <DialogDescription>
+                Role key: {role.key}.{" "}
+                {assignedCount > 0
+                  ? `${assignedCount} assigned user${assignedCount === 1 ? "" : "s"} will be unassigned immediately.`
+                  : "No staff members are currently assigned."}
+              </DialogDescription>
+              {errors.form && (
+                <Text role="alert" tone="destructive">
+                  {errors.form}
+                </Text>
+              )}
+            </DialogHeader>
+            <DialogFooter>
+              <Button
+                ref={cancelButton}
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={processing}
+                onClick={onCancel}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                variant="destructive"
+                disabled={processing}
+              >
+                {assignedCount > 0
+                  ? "Unassign and delete role"
+                  : "Confirm delete"}
+              </Button>
+            </DialogFooter>
+          </>
+        )}
+      </Form>
+    </DialogPopup>
   )
 }
 
