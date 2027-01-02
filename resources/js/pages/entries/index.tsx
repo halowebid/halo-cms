@@ -61,8 +61,10 @@ export function EntriesToolbar({
   plural,
   search,
   status,
+  canCreate = true,
 }: {
   base: string
+  canCreate?: boolean
   label: string
   plural: string
   search: string
@@ -130,14 +132,16 @@ export function EntriesToolbar({
           </Button>
         ))}
       </Box>
-      <Button
-        render={<Link href={`${base}/create`} />}
-        size="sm"
-        xstyle={styles.create}
-      >
-        <PlusIcon size={16} aria-hidden />
-        New {label}
-      </Button>
+      {canCreate && (
+        <Button
+          render={<Link href={`${base}/create`} />}
+          size="sm"
+          xstyle={styles.create}
+        >
+          <PlusIcon size={16} aria-hidden />
+          New {label}
+        </Button>
+      )}
     </Box>
   )
 }
@@ -146,8 +150,10 @@ export function EntriesEmptyState({
   base,
   search,
   status,
+  canCreate = true,
 }: {
   base: string
+  canCreate?: boolean
   search: string
   status: string
 }) {
@@ -157,7 +163,9 @@ export function EntriesEmptyState({
       ? "Trash is empty."
       : status
         ? "No entries in this status."
-        : "No entries yet. Create one to get started."
+        : canCreate
+          ? "No entries yet. Create one to get started."
+          : "No entries yet."
 
   return (
     <Box render={<div {...stylex.props(styles.empty)} />}>
@@ -178,7 +186,9 @@ export function EntriesIndex({
   status = "",
   page,
   hasMore,
+  contentActions,
 }: {
+  contentActions?: string[]
   postType: PostType
   entries: Entry[]
   search: string
@@ -186,6 +196,10 @@ export function EntriesIndex({
   page: number
   hasMore: boolean
 }) {
+  const canCreate = contentActions?.includes("create") ?? true
+  const canPublish = contentActions?.includes("publish") ?? true
+  const canDelete = contentActions?.includes("delete") ?? true
+  const canSelect = canPublish || canDelete
   const base = `/dashboard/content/${postType.id}`
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [pendingAction, setPendingAction] = useState<BulkEntryAction>(null)
@@ -227,6 +241,7 @@ export function EntriesIndex({
     <Workspace title={postType.plural}>
       <EntriesToolbar
         base={base}
+        canCreate={canCreate}
         label={postType.label}
         plural={postType.plural}
         search={search}
@@ -234,9 +249,11 @@ export function EntriesIndex({
       />
       {entries.length > 0 ? (
         <>
-          {selectedSet.size > 0 && (
+          {canSelect && selectedSet.size > 0 && (
             <BulkEntriesActionBar
               bulkPath={`${base}/bulk`}
+              canDelete={canDelete}
+              canPublish={canPublish}
               defaultLocale={postType.defaultLocale}
               pendingAction={pendingAction}
               selectedCount={selectedSet.size}
@@ -256,13 +273,15 @@ export function EntriesIndex({
               </TableCaption>
               <TableHeader>
                 <TableRow>
-                  <TableHead scope="col">
-                    <Checkbox
-                      aria-label="Select all entries on page"
-                      checked={allSelected}
-                      onCheckedChange={toggleAll}
-                    />
-                  </TableHead>
+                  {canSelect && (
+                    <TableHead scope="col">
+                      <Checkbox
+                        aria-label="Select all entries on page"
+                        checked={allSelected}
+                        onCheckedChange={toggleAll}
+                      />
+                    </TableHead>
+                  )}
                   <TableHead scope="col">Title</TableHead>
                   <TableHead scope="col">Status</TableHead>
                   <TableHead scope="col">Actions</TableHead>
@@ -274,6 +293,7 @@ export function EntriesIndex({
                     key={entry.id}
                     entry={entry}
                     base={base}
+                    canSelect={canSelect}
                     selected={selectedSet.has(entry.id)}
                     onToggleSelect={toggleEntry}
                   />
@@ -294,6 +314,7 @@ export function EntriesIndex({
                 key={entry.id}
                 entry={entry}
                 base={base}
+                canSelect={canSelect}
                 selected={selectedSet.has(entry.id)}
                 onToggleSelect={toggleEntry}
               />
@@ -301,7 +322,12 @@ export function EntriesIndex({
           </Box>
         </>
       ) : (
-        <EntriesEmptyState base={base} search={search} status={status} />
+        <EntriesEmptyState
+          base={base}
+          canCreate={canCreate}
+          search={search}
+          status={status}
+        />
       )}
       <Box render={<div {...stylex.props(styles.actions)} />}>
         {page > 1 && (
@@ -370,6 +396,8 @@ const bulkActionLabels: Record<Exclude<BulkEntryAction, null>, string> = {
 
 export function BulkEntriesActionBar({
   bulkPath,
+  canDelete = true,
+  canPublish = true,
   defaultLocale,
   selectedCount,
   selectedCsv,
@@ -382,6 +410,8 @@ export function BulkEntriesActionBar({
   onClear,
 }: {
   bulkPath: string
+  canDelete?: boolean
+  canPublish?: boolean
   defaultLocale?: string
   selectedCount: number
   selectedCsv: string
@@ -404,60 +434,81 @@ export function BulkEntriesActionBar({
     >
       <HStack>
         <Text>{selectedCount} selected</Text>
-        <Button size="sm" variant="outline" onClick={onRequestPublish}>
-          Publish
-        </Button>
-        <Button size="sm" variant="outline" onClick={onRequestUnpublish}>
-          Unpublish
-        </Button>
-        <Button size="sm" variant="outline" onClick={onRequestRestore}>
-          Restore
-        </Button>
-        <Button size="sm" variant="destructive" onClick={onRequestTrash}>
-          Trash
-        </Button>
+        {canPublish && (
+          <>
+            <Button size="sm" variant="outline" onClick={onRequestPublish}>
+              Publish
+            </Button>
+            <Button size="sm" variant="outline" onClick={onRequestUnpublish}>
+              Unpublish
+            </Button>
+          </>
+        )}
+        {canDelete && (
+          <>
+            <Button size="sm" variant="outline" onClick={onRequestRestore}>
+              Restore
+            </Button>
+            <Button size="sm" variant="destructive" onClick={onRequestTrash}>
+              Trash
+            </Button>
+          </>
+        )}
         <Button size="sm" variant="ghost" onClick={onClear}>
           Clear
         </Button>
       </HStack>
-      {pendingAction !== null && (
-        <Form action={bulkPath} method="post" onSuccess={onClear}>
-          {({ errors, processing }) => (
-            <HStack>
-              <input type="hidden" name="action" value={pendingAction} />
-              <input type="hidden" name="locale" value={defaultLocale ?? ""} />
-              <input type="hidden" name="documentIdsCsv" value={selectedCsv} />
-              <Text>
-                Confirm {bulkActionLabels[pendingAction]} for {selectedCount}{" "}
-                {selectedCount === 1 ? "entry" : "entries"}?
-              </Text>
-              <Button
-                size="sm"
-                type="submit"
-                variant={pendingAction === "trash" ? "destructive" : "default"}
-                disabled={processing}
-              >
-                {processing
-                  ? "Applying..."
-                  : `Confirm ${bulkActionLabels[pendingAction]}`}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                type="button"
-                onClick={onCancel}
-              >
-                Cancel
-              </Button>
-              {errors.form && (
-                <Text role="alert" tone="destructive">
-                  {errors.form}
+      {pendingAction !== null &&
+        (pendingAction === "publish" || pendingAction === "unpublish"
+          ? canPublish
+          : canDelete) && (
+          <Form action={bulkPath} method="post" onSuccess={onClear}>
+            {({ errors, processing }) => (
+              <HStack>
+                <input type="hidden" name="action" value={pendingAction} />
+                <input
+                  type="hidden"
+                  name="locale"
+                  value={defaultLocale ?? ""}
+                />
+                <input
+                  type="hidden"
+                  name="documentIdsCsv"
+                  value={selectedCsv}
+                />
+                <Text>
+                  Confirm {bulkActionLabels[pendingAction]} for {selectedCount}{" "}
+                  {selectedCount === 1 ? "entry" : "entries"}?
                 </Text>
-              )}
-            </HStack>
-          )}
-        </Form>
-      )}
+                <Button
+                  size="sm"
+                  type="submit"
+                  variant={
+                    pendingAction === "trash" ? "destructive" : "default"
+                  }
+                  disabled={processing}
+                >
+                  {processing
+                    ? "Applying..."
+                    : `Confirm ${bulkActionLabels[pendingAction]}`}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  type="button"
+                  onClick={onCancel}
+                >
+                  Cancel
+                </Button>
+                {errors.form && (
+                  <Text role="alert" tone="destructive">
+                    {errors.form}
+                  </Text>
+                )}
+              </HStack>
+            )}
+          </Form>
+        )}
     </Box>
   )
 }
@@ -465,11 +516,13 @@ export function BulkEntriesActionBar({
 export function MobileEntryItem({
   entry,
   base,
+  canSelect = true,
   selected,
   onToggleSelect,
 }: {
   entry: Entry
   base: string
+  canSelect?: boolean
   selected: boolean
   onToggleSelect: (id: string, checked: boolean) => void
 }) {
@@ -484,14 +537,16 @@ export function MobileEntryItem({
   return (
     <Box render={<li {...stylex.props(styles.mobileEntry)} />}>
       <HStack>
-        <Label htmlFor={`mobile-entry-${entry.id}`}>
-          <Checkbox
-            id={`mobile-entry-${entry.id}`}
-            aria-label={`Select ${title}`}
-            checked={selected}
-            onCheckedChange={handleChecked}
-          />
-        </Label>
+        {canSelect && (
+          <Label htmlFor={`mobile-entry-${entry.id}`}>
+            <Checkbox
+              id={`mobile-entry-${entry.id}`}
+              aria-label={`Select ${title}`}
+              checked={selected}
+              onCheckedChange={handleChecked}
+            />
+          </Label>
+        )}
         <Link href={`${base}/${entry.id}/edit`} {...stylex.props(styles.title)}>
           {title}
         </Link>
@@ -518,11 +573,13 @@ export function MobileEntryItem({
 export function EntryRow({
   entry,
   base,
+  canSelect = true,
   selected,
   onToggleSelect,
 }: {
   entry: Entry
   base: string
+  canSelect?: boolean
   selected: boolean
   onToggleSelect: (id: string, checked: boolean) => void
 }) {
@@ -537,13 +594,15 @@ export function EntryRow({
 
   return (
     <TableRow>
-      <TableCell>
-        <Checkbox
-          aria-label={`Select ${title}`}
-          checked={selected}
-          onCheckedChange={handleChecked}
-        />
-      </TableCell>
+      {canSelect && (
+        <TableCell>
+          <Checkbox
+            aria-label={`Select ${title}`}
+            checked={selected}
+            onCheckedChange={handleChecked}
+          />
+        </TableCell>
+      )}
       <TableCell>
         <Link href={href} {...stylex.props(styles.title)}>
           {title}
