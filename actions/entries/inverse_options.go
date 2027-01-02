@@ -40,7 +40,8 @@ func InverseOptions(ctx context.Context, scope models.AccessScope, targetTypeKey
 		if err := json.Unmarshal([]byte(row.Definition), &source); err != nil {
 			return nil, err
 		}
-		if !scope.CanAccessType(source.Key) {
+		readScope, allowed := scope.ForContentAction(source.Key, "read")
+		if !allowed {
 			continue
 		}
 		for _, field := range source.Fields {
@@ -49,8 +50,8 @@ func InverseOptions(ctx context.Context, scope models.AccessScope, targetTypeKey
 				continue
 			}
 			q := db.Table("documents").WhereEq("type_id", row.ID).WhereEq("status", "draft")
-			if scope.OwnContentOnly {
-				q = q.WhereEq("creator", scope.Actor)
+			if readScope.OwnContentOnly {
+				q = q.WhereEq("creator", readScope.Actor)
 			}
 			options, err := q.Select("id", "title").OrderBy("title").OrderBy("id").Get[RelationOption](ctx)
 			if err != nil {
@@ -66,8 +67,8 @@ func InverseOptions(ctx context.Context, scope models.AccessScope, targetTypeKey
 				WhereEq("documents.type_id", row.ID).WhereEq("documents.status", "draft").
 				WhereEq("revision_references.field_id", field.ID).
 				WhereEq("revision_references.target_document_id", targetDocumentID)
-			if scope.OwnContentOnly {
-				refs = refs.WhereEq("documents.creator", scope.Actor)
+			if readScope.OwnContentOnly {
+				refs = refs.WhereEq("documents.creator", readScope.Actor)
 			}
 			selected, err := refs.Select("documents.id", "documents.title").OrderBy("documents.title").OrderBy("documents.id").Get[RelationOption](ctx)
 			if err != nil {

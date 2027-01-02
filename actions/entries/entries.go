@@ -458,6 +458,7 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 				return models.ErrForbidden
 			}
 		}
+		referenceScope := scope
 		scope, allowed := scope.ForContentAction(pt.Key, action)
 		if !allowed {
 			return models.ErrForbidden
@@ -695,7 +696,7 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 				storedValues = pickLocalizedValues(pt.Fields, values)
 				claimFields = localizedFieldsOnly(pt.Fields)
 			}
-			refs, mediaRefs, err := validateAndCollectReferences(ctx, scope, claimFields, storedValues)
+			refs, mediaRefs, err := validateAndCollectReferences(ctx, referenceScope, claimFields, storedValues)
 			if err != nil {
 				return err
 			}

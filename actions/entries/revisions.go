@@ -119,6 +119,7 @@ func RestoreRevision(ctx context.Context, scope models.AccessScope, typeID, docI
 		if err != nil {
 			return err
 		}
+		referenceScope := scope
 		scope, allowed := scope.ForContentAction(pt.Key, "update")
 		if !allowed {
 			return models.ErrForbidden
@@ -246,7 +247,7 @@ func RestoreRevision(ctx context.Context, scope models.AccessScope, typeID, docI
 			return err
 		}
 		prunedFields = pruned
-		refs, mediaRefs, err := validateAndCollectReferences(ctx, scope, claimFields, storedValues)
+		refs, mediaRefs, err := validateAndCollectReferences(ctx, referenceScope, claimFields, storedValues)
 		if err != nil {
 			return err
 		}

@@ -23,6 +23,7 @@ type InverseReference struct {
 	Title      string `db:"title" json:"title"`
 	TypePlural string `json:"typePlural"`
 	Definition string `db:"definition" json:"-"`
+	Creator    string `db:"creator" json:"-"`
 }
 
 type referenceRecord struct {
@@ -115,7 +116,8 @@ func collectReferencesScope(
 			if err != nil {
 				return err
 			}
-			if targetTypeID == "" || !scope.CanAccessType(field.Constraints.TargetTypeKey) {
+			targetScope, readable := scope.ForContentAction(field.Constraints.TargetTypeKey, "read")
+			if targetTypeID == "" || !readable {
 				fieldErrs.Add(path, fmt.Sprintf("Target post type %q is not available.", field.Constraints.TargetTypeKey))
 				continue
 			}
@@ -124,7 +126,7 @@ func collectReferencesScope(
 					WhereEq("id", targetID).
 					WhereEq("type_id", targetTypeID).
 					WhereEq("status", "draft")
-				if scope.OwnContentOnly {
+				if targetScope.OwnContentOnly {
 					q = q.WhereEq("creator", scope.Actor)
 				}
 				doc, err := q.First[document](ctx)
@@ -342,7 +344,8 @@ func loadRelationOptionsScope(
 				continue
 			}
 			targetKey := field.Constraints.TargetTypeKey
-			if !scope.CanAccessType(targetKey) {
+			readScope, allowed := scope.ForContentAction(targetKey, "read")
+			if !allowed {
 				result[field.ID] = []RelationOption{}
 				continue
 			}
@@ -362,8 +365,8 @@ func loadRelationOptionsScope(
 			q := db.Table("documents").
 				WhereEq("type_id", typeID).
 				WhereEq("status", "draft")
-			if scope.OwnContentOnly {
-				q = q.WhereEq("creator", scope.Actor)
+			if readScope.OwnContentOnly {
+				q = q.WhereEq("creator", readScope.Actor)
 			}
 			rows, err := q.Select("id", "title").
 				OrderBy("title").
@@ -401,10 +404,7 @@ func InverseReferences(ctx context.Context, scope models.AccessScope, documentID
 		Join("type_revisions", "type_revisions.id", "=", "post_types.active_id").
 		WhereEq("revision_references.target_document_id", documentID).
 		WhereEq("documents.status", "draft")
-	if scope.OwnContentOnly {
-		q = q.WhereEq("documents.creator", scope.Actor)
-	}
-	rows, err := q.Select("documents.id as document_id", "documents.type_id", "documents.title", "type_revisions.definition").
+	rows, err := q.Select("documents.id as document_id", "documents.type_id", "documents.title", "documents.creator", "type_revisions.definition").
 		OrderByDesc("documents.updated_at").
 		OrderBy("documents.id").
 		Limit(50).
@@ -422,12 +422,14 @@ func InverseReferences(ctx context.Context, scope models.AccessScope, documentID
 			Key    string `json:"key"`
 			Plural string `json:"plural"`
 		}
-		if json.Unmarshal([]byte(row.Definition), &def) == nil {
-			if !scope.CanAccessType(def.Key) {
-				continue
-			}
-			row.TypePlural = def.Plural
+		if json.Unmarshal([]byte(row.Definition), &def) != nil {
+			continue
 		}
+		readScope, allowed := scope.ForContentAction(def.Key, "read")
+		if !allowed || (readScope.OwnContentOnly && row.Creator != readScope.Actor) {
+			continue
+		}
+		row.TypePlural = def.Plural
 		seen[row.DocumentID] = true
 		dedup = append(dedup, row)
 	}

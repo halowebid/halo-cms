@@ -130,6 +130,7 @@ func PublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID st
 	if err != nil {
 		return err
 	}
+	referenceScope := scope
 	scope, allowed := scope.ForContentAction(pt.Key, "publish")
 	if !allowed {
 		return models.ErrForbidden
@@ -213,7 +214,7 @@ func PublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID st
 	if err := checkPublishedRouteOwnership(ctx, pt, docID, locale, isDefault, slugFor(pt.Fields, values, docID)); err != nil {
 		return err
 	}
-	_, refs, err := validateAndCollectReferences(ctx, scope, pt.Fields, values)
+	_, refs, err := validateAndCollectReferences(ctx, referenceScope, pt.Fields, values)
 	if err != nil {
 		return err
 	}
@@ -354,6 +355,7 @@ func UnpublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID,
 	if err != nil {
 		return err
 	}
+	referenceScope := scope
 	scope, allowed := scope.ForContentAction(pt.Key, "publish")
 	if !allowed {
 		return models.ErrForbidden
@@ -402,7 +404,7 @@ func UnpublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID,
 		if !isDefault {
 			claimFields = localizedFieldsOnly(pt.Fields)
 		}
-		refs, mediaRefs, err := validateAndCollectReferences(ctx, scope, claimFields, pubValues)
+		refs, mediaRefs, err := validateAndCollectReferences(ctx, referenceScope, claimFields, pubValues)
 		if err != nil {
 			return err
 		}
