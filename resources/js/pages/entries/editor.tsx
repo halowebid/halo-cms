@@ -28,6 +28,7 @@ import { FormErrors } from "@/components/content-page"
 import { FieldControl } from "@/components/fields/field-control"
 import { focusInvalidInstallationField } from "@/components/installation-layout"
 import { RenderedDocumentView } from "@/components/rendered-document"
+import { Badge } from "@/components/ui/badge"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Heading } from "@/components/ui/heading"
@@ -45,7 +46,7 @@ import type { InverseRelation } from "./inverse-relations-panel"
 
 import { EditorialWorkflowPanel } from "./editorial-panel"
 import { InverseRelationsPanel } from "./inverse-relations-panel"
-import { PublishBar } from "./publish-bar"
+import { AddToReleaseForm, PublishActionForm, PublishBar } from "./publish-bar"
 import { RevisionsPanel } from "./revisions-panel"
 import { TranslationJobsPanel } from "./translation-jobs-panel"
 
@@ -200,8 +201,12 @@ export function EntryEditor({
   pendingReleases,
 }: EntryEditorProps) {
   const {
-    props: { readOnlyFieldIds },
-  } = usePage<{ readOnlyFieldIds: string[] }>()
+    props: { readOnlyFieldIds, contentActions },
+  } = usePage<{ readOnlyFieldIds: string[]; contentActions?: string[] }>()
+
+  const canSave = contentActions?.includes(entry ? "update" : "create") ?? true
+  const canPublish = contentActions?.includes("publish") ?? true
+  const canUpdate = contentActions?.includes("update") ?? true
 
   const [values, setValues] = useState<Record<string, FieldValue>>(() =>
     initialEntryValues(postType, readOnlyFieldIds, entry),
@@ -293,8 +298,11 @@ export function EntryEditor({
 
     valuesRef.current = next
     setValues(next)
-    autosave.schedule(next)
+
+    if (canSave) autosave.schedule(next)
   })
+
+  const allowSave = useEventCallback(() => canSave)
 
   const cancelInvalidJsonSave = useEventCallback(
     (event: ChangeEvent<HTMLFormElement>) => {
@@ -341,48 +349,30 @@ export function EntryEditor({
           />
         }
       >
-        {entry && (
-          <>
-            <PublishBar
-              base={base}
-              currentLocale={currentLocale}
-              dirty={dirty}
-              draftId={autosave.draftId}
-              entry={entry}
-              livePreviewOpen={livePreviewOpen}
-              onToggleLivePreview={toggleLivePreview}
-              pendingReleases={pendingReleases}
-              postType={postType}
-            />
-            <TranslationAction
-              base={base}
-              postType={postType}
-              entry={entry}
-              locale={currentLocale}
-              draftId={autosave.draftId}
-              disabled={dirty || autosave.status === "saving"}
-            />
-          </>
-        )}
-        {entry && livePreviewOpen && (
-          <LivePreviewPane
-            doc={liveDoc}
-            error={liveError}
-            loading={liveStatus === "loading"}
-            onRefresh={handleRefreshLivePreview}
-          />
-        )}
-        {entry && autosave.status !== "idle" && (
-          <AutosaveNotice
-            note={autosave.note}
-            onCopy={copyUnsavedChanges}
-            reloadHref={reloadHref}
-            status={autosave.status}
-          />
-        )}
+        <EntryPublication
+          base={base}
+          postType={postType}
+          entry={entry}
+          currentLocale={currentLocale}
+          dirty={dirty}
+          canPublish={canPublish}
+          canUpdate={canUpdate}
+          contentActions={contentActions}
+          pendingReleases={pendingReleases}
+          autosave={autosave}
+          livePreviewOpen={livePreviewOpen}
+          liveDoc={liveDoc}
+          liveError={liveError}
+          liveStatus={liveStatus}
+          onToggleLivePreview={toggleLivePreview}
+          onRefreshLivePreview={handleRefreshLivePreview}
+          onCopyUnsavedChanges={copyUnsavedChanges}
+          reloadHref={reloadHref}
+        />
         <Form
           action={formAction}
           method={formMethod}
+          onBefore={allowSave}
           onChange={cancelInvalidJsonSave}
           onError={handleFormError}
           onStart={autosave.cancel}
@@ -424,6 +414,7 @@ export function EntryEditor({
               )}
               <EntryFieldsList
                 readOnlyFieldIds={readOnlyFieldIds}
+                readOnly={!canSave}
                 availableLocales={entry?.availableLocales}
                 fields={postType.fields}
                 values={values}
@@ -444,7 +435,9 @@ export function EntryEditor({
                 </Text>
                 <Button
                   type="submit"
-                  disabled={processing || entry?.status === "in_trash"}
+                  disabled={
+                    !canSave || processing || entry?.status === "in_trash"
+                  }
                 >
                   <SaveIcon size={16} aria-hidden />
                   {processing ? "Saving…" : "Save draft"}
@@ -473,6 +466,276 @@ export function EntryEditor({
         )}
       </Workspace>
     </UnsavedChanges>
+  )
+}
+
+export function EntryPublication({
+  base,
+  postType,
+  entry,
+  currentLocale,
+  dirty,
+  canPublish,
+  canUpdate,
+  contentActions,
+  pendingReleases,
+  autosave,
+  livePreviewOpen,
+  liveDoc,
+  liveError,
+  liveStatus,
+  onToggleLivePreview,
+  onRefreshLivePreview,
+  onCopyUnsavedChanges,
+  reloadHref,
+}: {
+  base: string
+  postType: PostType
+  entry?: Entry
+  currentLocale: string
+  dirty: boolean
+  canPublish: boolean
+  canUpdate: boolean
+  contentActions?: string[]
+  pendingReleases?: PendingReleaseSummary[]
+  autosave: ReturnType<typeof useDraftAutosave>
+  livePreviewOpen: boolean
+  liveDoc: RenderedDocument | null
+  liveError: string
+  liveStatus: "idle" | "loading" | "ready"
+  onToggleLivePreview: () => void
+  onRefreshLivePreview: () => void
+  onCopyUnsavedChanges: () => void
+  reloadHref: string
+}) {
+  return (
+    <>
+      {entry && (
+        <>
+          {(contentActions === undefined || (canPublish && canUpdate)) && (
+            <PublishBar
+              base={base}
+              currentLocale={currentLocale}
+              dirty={dirty}
+              draftId={autosave.draftId}
+              entry={entry}
+              livePreviewOpen={livePreviewOpen}
+              onToggleLivePreview={onToggleLivePreview}
+              pendingReleases={pendingReleases}
+              postType={postType}
+            />
+          )}
+          {contentActions !== undefined && !(canPublish && canUpdate) && (
+            <RestrictedPublication
+              base={base}
+              postType={postType}
+              entry={entry}
+              draftId={autosave.draftId}
+              currentLocale={currentLocale}
+              dirty={dirty}
+              canPublish={canPublish}
+              canUpdate={canUpdate}
+              pendingReleases={pendingReleases}
+              livePreviewOpen={livePreviewOpen}
+              onToggleLivePreview={onToggleLivePreview}
+            />
+          )}
+          <TranslationAction
+            base={base}
+            postType={postType}
+            entry={entry}
+            locale={currentLocale}
+            draftId={autosave.draftId}
+            disabled={dirty || autosave.status === "saving"}
+          />
+        </>
+      )}
+      {entry && livePreviewOpen && (
+        <LivePreviewPane
+          doc={liveDoc}
+          error={liveError}
+          loading={liveStatus === "loading"}
+          onRefresh={onRefreshLivePreview}
+        />
+      )}
+      {entry && autosave.status !== "idle" && (
+        <AutosaveNotice
+          note={autosave.note}
+          onCopy={onCopyUnsavedChanges}
+          reloadHref={reloadHref}
+          status={autosave.status}
+        />
+      )}
+    </>
+  )
+}
+
+function restrictedPublicationControls({
+  base,
+  entry,
+  draftId,
+  currentLocale,
+  canPublish,
+  canUpdate,
+  pendingReleases,
+  menuPublishContent,
+  menuManageCMS,
+}: {
+  base: string
+  entry: Entry
+  draftId: string
+  currentLocale: string
+  canPublish: boolean
+  canUpdate: boolean
+  pendingReleases?: PendingReleaseSummary[]
+  menuPublishContent?: boolean
+  menuManageCMS: boolean
+}) {
+  const allowedToPublish = canPublish && (menuPublishContent ?? menuManageCMS)
+  const active = entry.status !== "in_trash"
+  const state = entry.publicationState ?? "draft"
+
+  const localeQuery = currentLocale
+    ? `?locale=${encodeURIComponent(currentLocale)}`
+    : ""
+
+  return {
+    badgeLabel:
+      state === "published"
+        ? "Published"
+        : state === "modified"
+          ? "Modified draft"
+          : "Private draft",
+    badgeVariant:
+      state === "published" ? ("default" as const) : ("secondary" as const),
+    previewHref: `${base}/${entry.id}/preview${localeQuery}${localeQuery ? "&" : "?"}revision=${encodeURIComponent(draftId)}`,
+    editHref: `${base}/${entry.id}/edit${localeQuery}`,
+    showRelease:
+      canPublish &&
+      Boolean(pendingReleases?.length) &&
+      entry.status === "draft",
+    showPublish:
+      allowedToPublish && active && Boolean(draftId) && state !== "published",
+    showDiscard: canUpdate && active && state === "modified",
+    showUnpublish: allowedToPublish && active && Boolean(entry.publishedId),
+  }
+}
+
+export function RestrictedPublication({
+  base,
+  postType,
+  entry,
+  draftId,
+  currentLocale,
+  dirty,
+  canPublish,
+  canUpdate,
+  pendingReleases,
+  livePreviewOpen,
+  onToggleLivePreview,
+}: {
+  base: string
+  postType: PostType
+  entry: Entry
+  draftId: string
+  currentLocale: string
+  dirty: boolean
+  canPublish: boolean
+  canUpdate: boolean
+  pendingReleases?: PendingReleaseSummary[]
+  livePreviewOpen?: boolean
+  onToggleLivePreview?: () => void
+}) {
+  const {
+    props: { menuPublishContent, menuManageCMS },
+  } = usePage<{ menuPublishContent?: boolean; menuManageCMS: boolean }>()
+
+  const controls = restrictedPublicationControls({
+    base,
+    entry,
+    draftId,
+    currentLocale,
+    canPublish,
+    canUpdate,
+    pendingReleases,
+    menuPublishContent,
+    menuManageCMS,
+  })
+
+  return (
+    <Box
+      render={
+        <section
+          aria-label="Publication status"
+          {...stylex.props(styles.actions)}
+        />
+      }
+    >
+      <Badge variant={controls.badgeVariant}>{controls.badgeLabel}</Badge>
+      <Button
+        size="sm"
+        variant="outline"
+        render={<Link href={controls.previewHref} />}
+      >
+        Preview draft
+      </Button>
+      {onToggleLivePreview && (
+        <Button
+          type="button"
+          size="sm"
+          variant={livePreviewOpen ? "secondary" : "outline"}
+          onClick={onToggleLivePreview}
+        >
+          {livePreviewOpen ? "Hide live preview" : "Live preview"}
+        </Button>
+      )}
+      {controls.showRelease && pendingReleases && (
+        <AddToReleaseForm
+          postType={postType}
+          entry={entry}
+          draftId={draftId}
+          currentLocale={currentLocale}
+          releases={pendingReleases}
+          returnTo={controls.editHref}
+          disabled={dirty}
+        />
+      )}
+      {controls.showPublish && (
+        <PublishActionForm
+          action={`${base}/${entry.id}/publish`}
+          schemaRevision={postType.activeId}
+          expectedDraft={draftId}
+          expectedPublished={entry.publishedId ?? ""}
+          locale={currentLocale}
+          label="Publish"
+          disabled={dirty}
+        />
+      )}
+      {controls.showDiscard && (
+        <PublishActionForm
+          action={`${base}/${entry.id}/discard`}
+          schemaRevision={postType.activeId}
+          expectedDraft={draftId}
+          locale={currentLocale}
+          label="Discard draft changes"
+          variant="outline"
+          disabled={dirty}
+        />
+      )}
+      {controls.showUnpublish && entry.publishedId && (
+        <PublishActionForm
+          action={`${base}/${entry.id}/unpublish`}
+          schemaRevision={postType.activeId}
+          expectedDraft={draftId}
+          expectedPublished={entry.publishedId}
+          locale={currentLocale}
+          mode="keep_draft"
+          label="Unpublish"
+          variant="outline"
+          disabled={dirty}
+        />
+      )}
+    </Box>
   )
 }
 
@@ -543,8 +806,12 @@ export function TranslationAction({
   disabled: boolean
 }) {
   const {
-    props: { menuManageContent, menuPublishContent },
-  } = usePage<{ menuManageContent: boolean; menuPublishContent: boolean }>()
+    props: { menuManageContent, menuPublishContent, contentActions },
+  } = usePage<{
+    menuManageContent: boolean
+    menuPublishContent: boolean
+    contentActions?: string[]
+  }>()
 
   const confirmTrash = useEventCallback(
     () =>
@@ -555,6 +822,12 @@ export function TranslationAction({
   )
 
   if (!menuManageContent || !draftId || !locale) return null
+
+  if (contentActions && !contentActions.includes(restore ? "update" : "delete"))
+    return null
+
+  if (!restore && contentActions && !contentActions.includes("publish"))
+    return null
 
   if (
     !restore &&
@@ -673,6 +946,10 @@ export function EntryFooterPanels({
   editorialStages?: ReviewStage[]
   assignableStaff?: StaffAssignee[]
 }) {
+  const {
+    props: { contentActions },
+  } = usePage<{ contentActions?: string[] }>()
+
   return (
     <>
       <EntryActionsBar
@@ -708,16 +985,18 @@ export function EntryFooterPanels({
             references={inverseReferences}
           />
         )}
-        {revisions && revisions.length > 0 && (
-          <RevisionsPanel
-            base={base}
-            dirty={dirty}
-            draftId={draftId}
-            entry={entry}
-            postType={postType}
-            revisions={revisions}
-          />
-        )}
+        {(contentActions?.includes("update") ?? true) &&
+          revisions &&
+          revisions.length > 0 && (
+            <RevisionsPanel
+              base={base}
+              dirty={dirty}
+              draftId={draftId}
+              entry={entry}
+              postType={postType}
+              revisions={revisions}
+            />
+          )}
         {postType.locales && postType.locales.length > 1 && (
           <TranslationJobsPanel
             base={base}
@@ -833,12 +1112,19 @@ export function EntryActionsBar({
   draftId: string
   dirty: boolean
 }) {
+  const {
+    props: { contentActions },
+  } = usePage<{ contentActions?: string[] }>()
+
   const isSingleton = postType.kind === "singleton"
   const isTrashed = entry.status === "in_trash"
 
+  const canDuplicate = contentActions?.includes("create") ?? true
+  const canTrash = contentActions?.includes("delete") ?? true
+
   return (
     <Box render={<div {...stylex.props(styles.actions)} />}>
-      {!isSingleton && entry.status === "draft" && (
+      {canDuplicate && !isSingleton && entry.status === "draft" && (
         <EntryAction
           base={base}
           postType={postType}
@@ -849,15 +1135,17 @@ export function EntryActionsBar({
           disabled={dirty}
         />
       )}
-      <EntryAction
-        base={base}
-        postType={postType}
-        entry={entry}
-        draftId={draftId}
-        action={isTrashed ? "restore" : "trash"}
-        label={isTrashed ? "Restore" : "Move to trash"}
-        disabled={dirty}
-      />
+      {canTrash && (
+        <EntryAction
+          base={base}
+          postType={postType}
+          entry={entry}
+          draftId={draftId}
+          action={isTrashed ? "restore" : "trash"}
+          label={isTrashed ? "Restore" : "Move to trash"}
+          disabled={dirty}
+        />
+      )}
     </Box>
   )
 }
@@ -942,6 +1230,7 @@ function entrySection(field: Field) {
 
 export function EntryFieldsList({
   readOnlyFieldIds,
+  readOnly = false,
   availableLocales,
   fields,
   values,
@@ -955,6 +1244,7 @@ export function EntryFieldsList({
   onChange,
 }: {
   readOnlyFieldIds: string[]
+  readOnly?: boolean
   availableLocales?: string[]
   fields: Field[]
   values: Record<string, FieldValue>
@@ -988,12 +1278,12 @@ export function EntryFieldsList({
     if (tabs.length > 0 && tabName(field) !== currentTab) continue
 
     const lockedShared = isNonDefaultLocale && !field.localized
-    const readOnly = lockedIds.has(field.id)
+    const fieldReadOnly = readOnly || lockedIds.has(field.id)
 
     sections[entrySection(field)].push(
       <EntryField
-        key={`${field.id}-${readOnly}`}
-        readOnly={readOnly}
+        key={`${field.id}-${fieldReadOnly}`}
+        readOnly={fieldReadOnly}
         field={field}
         value={values[field.id]}
         error={errors[field.key]}
