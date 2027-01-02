@@ -927,6 +927,16 @@ func DispatchEventWithOptions(ctx context.Context, eventName string, payload map
 		}
 	}
 
+	typeID, hasTypeID := payload["typeId"].(string)
+	if eventTypeKey == "" && hasTypeID {
+		row, lookupErr := db.Table("post_types").Select("type_key").WhereEq("id", typeID).First[struct {
+			Key string `db:"type_key"`
+		}](ctx)
+		if lookupErr == nil {
+			eventTypeKey = strings.TrimSpace(row.Key)
+		}
+	}
+
 	for _, wh := range rows {
 		var events []string
 		_ = json.Unmarshal([]byte(wh.EventsJSON), &events)
@@ -937,7 +947,7 @@ func DispatchEventWithOptions(ctx context.Context, eventName string, payload map
 			continue
 		}
 		typeKeys, customHeaders := decodeWebhookMeta(wh)
-		if len(typeKeys) > 0 && eventTypeKey != "" && !slices.Contains(typeKeys, eventTypeKey) {
+		if len(typeKeys) > 0 && (eventTypeKey != "" || hasTypeID) && !slices.Contains(typeKeys, eventTypeKey) {
 			continue
 		}
 		deliveryKey := strings.TrimSpace(opts.DeliveryKey)
