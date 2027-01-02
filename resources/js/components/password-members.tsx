@@ -543,6 +543,10 @@ export function PasswordMemberRow({
   selected: boolean
   onToggleSelect: (id: string, checked: boolean) => void
 }) {
+  const [resetCount, setResetCount] = useState(0)
+
+  const cancelEdit = useEventCallback(() => setResetCount((count) => count + 1))
+
   const handleSelectChange = useEventCallback(
     (checked: boolean | "indeterminate") => {
       onToggleSelect(member.id, checked === true)
@@ -564,6 +568,7 @@ export function PasswordMemberRow({
 
   return (
     <Form
+      key={resetCount}
       action={`${usersPath}/${member.id}`}
       errorBag={statusID}
       method="post"
@@ -618,6 +623,14 @@ export function PasswordMemberRow({
           <HStack>
             <Button type="submit" disabled={processing} variant="outline">
               Save user
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={processing}
+              onClick={cancelEdit}
+            >
+              Cancel
             </Button>
           </HStack>
         </Stack>
