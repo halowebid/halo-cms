@@ -63,3 +63,23 @@ await test("keeps unsafe links as text", () => {
     assert.deepEqual(markdownLines(input), [{ heading: 0, parts: [input] }])
   }
 })
+
+await test("keeps fenced HTML examples literal until a matching fence", () => {
+  const lines = [
+    "````html",
+    "# **not a heading**",
+    "```",
+    "[literal](/path) <script>alert(1)</script>",
+    "~~~~",
+    "````",
+  ]
+
+  assert.deepEqual(markdownLines([...lines, "# End"].join("\n")), [
+    ...lines.map((line) => ({ heading: 0, parts: [line] })),
+    { heading: 1, parts: ["End"] },
+  ])
+  assert.deepEqual(markdownLines("  ~~~html\n[example](/path)"), [
+    { heading: 0, parts: ["  ~~~html"] },
+    { heading: 0, parts: ["[example](/path)"] },
+  ])
+})

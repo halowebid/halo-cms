@@ -33,7 +33,18 @@ function strongParts(text: string): MarkdownPart[] {
 }
 
 export function markdownLines(source: string) {
+  let fence = ""
+
   return source.split("\n").map((line) => {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
+
+    if (fence || marker) {
+      if (!fence && marker) fence = marker[1]
+      else if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = ""
+
+      return { heading: 0, parts: [line] }
+    }
+
     const match = /^(#{1,6})\s+(.+)$/.exec(line)
     const heading = match ? match[1].length : 0
     const text = match ? match[2] : line
