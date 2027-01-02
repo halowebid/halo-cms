@@ -64,9 +64,13 @@ func ListRevisions(ctx context.Context, scope models.AccessScope, typeID, docID,
 	if scope.OwnContentOnly && row.Creator != scope.Actor {
 		return nil, models.ErrNotFound
 	}
+	scope = scope.ForCreator(row.Creator)
 	locale, _, err := resolveLocale(pt, requestedLocale)
 	if err != nil {
 		return nil, err
+	}
+	if locale != "" && !scope.CanAccessLocale(pt.Key, locale) {
+		return nil, models.ErrForbidden
 	}
 	v, err := findVariant(ctx, docID, locale)
 	if err == models.ErrNotFound {
@@ -162,12 +166,16 @@ func RestoreRevision(ctx context.Context, scope models.AccessScope, typeID, docI
 		if scope.OwnContentOnly && row.Creator != scope.Actor {
 			return models.ErrNotFound
 		}
+		scope = scope.ForCreator(row.Creator)
 		if row.Status != "draft" {
 			return invalid("Restore this entry from trash before restoring a revision.")
 		}
 		locale, isDefault, err := resolveLocale(pt, input.Locale)
 		if err != nil {
 			return err
+		}
+		if locale != "" && !scope.CanAccessLocale(pt.Key, locale) {
+			return models.ErrForbidden
 		}
 		defLocale := defaultLocaleFor(pt)
 		defVariant, err := findVariant(ctx, docID, defLocale)
@@ -208,7 +216,7 @@ func RestoreRevision(ctx context.Context, scope models.AccessScope, typeID, docI
 		}
 		restored := map[string]json.RawMessage{}
 		for _, field := range pt.Fields {
-			if !scope.CanAccessField(pt.Key, field.Key) {
+			if !scope.CanEditFieldInLocale(pt.Key, field.Key, locale) {
 				if raw, ok := currentValues[field.ID]; ok {
 					restored[field.ID] = raw
 				}
