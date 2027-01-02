@@ -93,4 +93,5 @@ var All = []db.Migration{
 	{Name: "2026_12_31_000023_create_revision_projections", Run: createRevisionProjections},
 	{Name: "2026_12_31_000024_create_document_passwords", Run: createDocumentPasswords},
 	{Name: "2026_12_31_000025_add_role_description", Run: addRoleDescription},
+	{Name: "2026_12_31_000026_add_unique_role_names", Run: addUniqueRoleNames},
 }

@@ -123,7 +123,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Abort(http.StatusForbidden)
 	}
 	if errors.Is(err, models.ErrInvalid) {
-		return web.Invalid("form", "Role details are invalid or the role key is already in use.")
+		return web.Invalid("form", "Role details are invalid or the role name or key is already in use.")
 	}
 	if err != nil {
 		return web.Fail(err)
@@ -151,7 +151,7 @@ func Update(r *web.Request) *web.Response {
 		return web.Abort(http.StatusForbidden)
 	}
 	if errors.Is(err, models.ErrInvalid) {
-		return web.Invalid("form", "Role details are invalid or the role key is already in use.")
+		return web.Invalid("form", "Role details are invalid or the role name or key is already in use.")
 	}
 	if err != nil {
 		return web.Fail(err)

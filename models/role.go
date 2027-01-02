@@ -2,6 +2,7 @@ package models
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -331,6 +332,7 @@ func CreateRole(ctx context.Context, role Role) (Role, error) {
 		"id":                  id,
 		"role_key":            role.Key,
 		"name":                role.Name,
+		"name_digest":         fmt.Sprintf("%x", sha256.Sum256([]byte(strings.ToLower(role.Name)))),
 		"description":         role.Description,
 		"design_types":        role.DesignTypes,
 		"activate_types":      role.ActivateTypes,
@@ -676,6 +678,7 @@ func UpdateRole(ctx context.Context, roleID string, role Role) (Role, error) {
 	_, err = db.Table("cms_roles").WhereEq("id", roleID).Update(ctx, db.Values{
 		"role_key":            role.Key,
 		"name":                role.Name,
+		"name_digest":         fmt.Sprintf("%x", sha256.Sum256([]byte(strings.ToLower(role.Name)))),
 		"description":         role.Description,
 		"design_types":        role.DesignTypes,
 		"activate_types":      role.ActivateTypes,
