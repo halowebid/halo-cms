@@ -26,7 +26,7 @@ func TestStaffInvitationsWorkspaceUI(t *testing.T) {
 	}
 
 	// Workspace renders Inertia page with the newly sent invitation.
-	auth.Get("/dashboard/settings/invitations").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+	auth.Get("/dashboard/settings/invitations").AssertOK().AssertProp("menuStaffInvitations", true).AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Where("invitations.0.email", func(v string) bool { return v == "sam.editor@example.com" }).
 			Where("invitations.0.name", func(v string) bool { return v == "Sam Editor" }).Etc()
 	})

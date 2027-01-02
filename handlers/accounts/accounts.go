@@ -52,19 +52,27 @@ func Enabled(r *web.Request) bool {
 	return mode == models.AuthLaravel || mode == models.AuthOIDC
 }
 
+func RequirePasswordMode(r *web.Request, next web.Next) *web.Response {
+	if installation(r).AuthMode != models.AuthLaravel {
+		return private(web.Abort(http.StatusNotFound))
+	}
+	return next(r)
+}
+
 func Share(r *web.Request) inertia.Props {
 	enabled := Enabled(r)
 	subject, identity, signedIn := currentIdentity(r)
 	admin := !enabled || signedIn && isInstallationAdmin(installation(r), subject)
 	scope, _ := AccessScope(r)
 	props := inertia.Props{
-		"menuAuthEnabled":    enabled,
-		"menuSignedIn":       signedIn,
-		"menuManageCMS":      admin,
-		"menuDesignTypes":    scope.CanDesignTypes,
-		"menuActivateTypes":  scope.CanActivateTypes,
-		"menuManageContent":  scope.CanManageContent,
-		"menuPublishContent": scope.CanPublishContent,
+		"menuAuthEnabled":      enabled,
+		"menuStaffInvitations": admin && installation(r).AuthMode == models.AuthLaravel,
+		"menuSignedIn":         signedIn,
+		"menuManageCMS":        admin,
+		"menuDesignTypes":      scope.CanDesignTypes,
+		"menuActivateTypes":    scope.CanActivateTypes,
+		"menuManageContent":    scope.CanManageContent,
+		"menuPublishContent":   scope.CanPublishContent,
 	}
 	if site := installation(r).Settings(); site.Name != "" {
 		props["name"] = site.Name

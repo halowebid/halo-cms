@@ -33,7 +33,11 @@ func TestDashboardApprovesAndRevokesVerifiedOIDCMembers(t *testing.T) {
 
 	admin := client.WithSession(map[string]any{"yopem_subject": adminSubject})
 	admin.Get(postTypesPath).AssertOK().AssertInertia("post-types/index")
-	admin.Get(path).AssertOK().AssertProp("oidcMembers.data.0.id", request.ID)
+	admin.Get(path).AssertOK().AssertProp("oidcMembers.data.0.id", request.ID).AssertProp("menuStaffInvitations", false)
+	admin.Get("/dashboard/settings/invitations").AssertStatus(404)
+	admin.Get(path + "/invitations").AssertStatus(404)
+	admin.Post(path+"/invitations", url.Values{"email": {"new@example.com"}, "name": {"New staff"}}).AssertStatus(404)
+	client.Post("/auth/invitations/accept", url.Values{}).AssertStatus(404)
 	admin.Post(endpoint, url.Values{"status": {"admin"}}).AssertRedirect(path).AssertInvalid("status")
 	admin.Post(endpoint, memberForm).AssertRedirect(path)
 	active, err := models.FindOIDCMember(client.Context(), subject)
