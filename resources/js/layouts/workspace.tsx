@@ -180,6 +180,7 @@ export function WorkspaceNavigation({
     props: {
       menuManageCMS,
       menuAuthEnabled,
+      menuStaffInvitations,
       menuDesignTypes,
       menuManageContent,
       contentNavigation,
@@ -187,6 +188,7 @@ export function WorkspaceNavigation({
   } = usePage<{
     menuManageCMS: boolean
     menuAuthEnabled: boolean
+    menuStaffInvitations: boolean
     menuDesignTypes?: boolean
     menuManageContent?: boolean
     contentNavigation?: { id: string; plural: string }[]
@@ -389,13 +391,15 @@ export function WorkspaceNavigation({
                   active={path.startsWith("/dashboard/settings/locales")}
                   onNavigate={onNavigate}
                 />
-                <WorkspaceLink
-                  href="/dashboard/settings/invitations"
-                  title="Staff invitations"
-                  icon={UserPlusIcon}
-                  active={path.startsWith("/dashboard/settings/invitations")}
-                  onNavigate={onNavigate}
-                />
+                {menuStaffInvitations && (
+                  <WorkspaceLink
+                    href="/dashboard/settings/invitations"
+                    title="Staff invitations"
+                    icon={UserPlusIcon}
+                    active={path.startsWith("/dashboard/settings/invitations")}
+                    onNavigate={onNavigate}
+                  />
+                )}
                 <WorkspaceLink
                   href="/dashboard/settings"
                   title="Settings"
