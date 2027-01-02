@@ -227,7 +227,8 @@ func BulkUpdatePasswordMembers(r *web.Request) *web.Response {
 			outcomes = append(outcomes, BulkStaffOutcome{UserID: id, Status: "skipped", Reason: "cannot_modify_self"})
 			continue
 		}
-		userRow, uErr := db.Table("users").Select("id", "name").WhereEq("id", id).First[struct {
+		userRow, uErr := db.Table("users").Join("cms_password_members", "cms_password_members.user_id", "=", "users.id").
+			Select("users.id", "users.name").WhereEq("users.id", id).First[struct {
 			ID   string `db:"id"`
 			Name string `db:"name"`
 		}](r)
@@ -257,13 +258,17 @@ func BulkUpdatePasswordMembers(r *web.Request) *web.Response {
 			}
 		case "delete":
 			if err := db.Transaction(r, func(ctx context.Context) error {
+				removed, err := db.Table("cms_password_members").WhereEq("user_id", id).Delete(ctx)
+				if err != nil {
+					return err
+				}
+				if removed != 1 {
+					return models.ErrNotFound
+				}
 				if _, err := db.Table("cms_role_assignments").WhereEq("subject", id).Delete(ctx); err != nil {
 					return err
 				}
-				if _, err := db.Table("cms_password_members").WhereEq("user_id", id).Delete(ctx); err != nil {
-					return err
-				}
-				_, err := db.Table("users").WhereEq("id", id).Delete(ctx)
+				_, err = db.Table("users").WhereEq("id", id).Delete(ctx)
 				return err
 			}); err != nil {
 				failed++

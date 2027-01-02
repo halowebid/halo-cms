@@ -102,11 +102,18 @@ func TestStaffBulkActionsProtectionAndRoleDeletionGuardsU07U08U13(t *testing.T) 
 	// Primary admin remains active and able to access /dashboard/users!
 	auth.Get("/dashboard/users").AssertOK()
 
-	// 3. U07: Bulk delete protects primary admin while deleting eligible staffB cleanly.
+	outside := models.User{Name: "No CMS access", Email: "outside@example.com", Password: staffB.Password}
+	if err := model.Create(ctx, &outside); err != nil {
+		t.Fatal(err)
+	}
 	bulkDel := auth.PostJSON("/dashboard/users/bulk", map[string]any{
 		"action":     "delete",
-		"userIdsCsv": admin.ID + "," + staffB.ID,
+		"userIdsCsv": admin.ID + "," + staffB.ID + "," + outside.ID + "," + staffB.ID,
 	}).AssertOK()
+	bulkDel.AssertSee(`"failed":1`).AssertSee(`"not_found"`)
+	if _, err := model.Find[models.User](ctx, outside.ID); err != nil {
+		t.Fatalf("bulk delete removed a user without CMS membership: %v", err)
+	}
 	bulkDel.AssertSee(`"succeeded":1`).AssertSee(`"skipped":1`).AssertSee(`"protected_administrator"`)
 
 	if _, err := model.Query[models.User]().WhereEq("id", staffB.ID).First(ctx); err == nil {
