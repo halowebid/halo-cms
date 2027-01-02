@@ -2,6 +2,7 @@ package feature_test
 
 import (
 	"encoding/json"
+	"image/color"
 	"net/url"
 	"strings"
 	"testing"
@@ -18,6 +19,17 @@ func TestMarkdownFieldPublicationAndDelivery(t *testing.T) {
 	})
 	body := pt.Fields[0].ID
 	workspace := "/dashboard/content/" + pt.ID
+	auth.WithoutRedirects().Upload("/dashboard/media/assets", url.Values{"name": {"Portrait"}}, webtest.File{Field: "file", Name: "portrait.png", Content: tinyPNG(t, 3, 5, color.RGBA{A: 255})}).AssertStatus(303)
+	auth.WithoutRedirects().Upload("/dashboard/media/assets", url.Values{"name": {"Guide"}}, webtest.File{Field: "file", Name: "guide.pdf", Content: []byte("%PDF-1.4\n%%EOF")}).AssertStatus(303)
+	auth.Get(workspace + "/create").AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("mediaAssets", func(assets []models.MediaAsset) bool {
+			found := map[string]bool{}
+			for _, asset := range assets {
+				found[asset.Name] = asset.URL == "/dashboard/media/assets/"+asset.ID+"/file" && asset.IsImage == (asset.Name == "Portrait")
+			}
+			return found["Portrait"] && found["Guide"]
+		}).Etc()
+	})
 	for i, value := range []json.RawMessage{[]byte(`"# x"`), []byte(`"no heading"`), []byte(`"# ` + strings.Repeat("x", 79) + `"`), []byte(`{"root":{}}`), []byte(`42`)} {
 		payload, err := json.Marshal(map[string]json.RawMessage{body: value})
 		if err != nil {

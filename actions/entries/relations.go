@@ -295,7 +295,7 @@ func writeRevisionReferences(ctx context.Context, revisionID, sourceDocumentID s
 
 func hasMediaField(fields []models.Field) bool {
 	for _, field := range fields {
-		if field.Kind == "media" || (field.Kind == "richtext" && presetFor(field.Constraints) != "compact") {
+		if field.Kind == "media" || field.Kind == "markdown" || (field.Kind == "richtext" && presetFor(field.Constraints) != "compact") {
 			return true
 		}
 		if hasMediaField(field.Fields) {
