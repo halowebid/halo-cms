@@ -439,6 +439,7 @@ export function TokensListPanel({ tokens: apiTokens }: { tokens: APIToken[] }) {
                 </HStack>
                 <Text size="small" tone="muted">
                   Scopes: {tok.scopes.join(", ") || "custom grants"}
+                  {tok.createdAt ? ` · Created: ${tok.createdAt}` : ""}
                   {tok.expiresAt ? ` · Expires: ${tok.expiresAt}` : ""}
                   {tok.lastUsedAt ? ` · Last used: ${tok.lastUsedAt}` : ""}
                 </Text>

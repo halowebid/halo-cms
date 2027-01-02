@@ -460,6 +460,7 @@ export interface APIToken {
   scopes: string[]
   grants?: Record<string, string[]>
   expiresAt?: string
+  createdAt: string
   lastUsedAt: string
   revoked: boolean
   creator: string
