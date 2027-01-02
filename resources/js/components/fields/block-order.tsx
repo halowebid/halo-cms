@@ -1,6 +1,7 @@
 import type { DragEvent } from "react"
 
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext"
+import * as stylex from "@stylexjs/stylex"
 import {
   $getNearestNodeFromDOMNode,
   $getNodeByKey,
@@ -15,9 +16,10 @@ import {
 } from "lexical"
 import { useState, useRef } from "react"
 
+import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
-import { HStack } from "@/components/ui/hstack"
 import { useEventCallback } from "@/hooks/use-event-callback"
+import { tokens } from "@/styles/tokens.stylex"
 
 function $selectedBlock() {
   const selection = $getSelection()
@@ -128,7 +130,7 @@ export function BlockOrder() {
   })
 
   return (
-    <HStack>
+    <Box render={<div {...stylex.props(styles.actions)} />}>
       <Button
         type="button"
         size="sm"
@@ -159,6 +161,15 @@ export function BlockOrder() {
         Drag selected block
       </Button>
       <output ref={attach}>{message}</output>
-    </HStack>
+    </Box>
   )
 }
+
+const styles = stylex.create({
+  actions: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: `calc(${tokens["--spacing"]} * 4)`,
+  },
+})
