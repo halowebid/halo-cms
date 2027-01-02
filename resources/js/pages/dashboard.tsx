@@ -64,6 +64,41 @@ export function Dashboard(props: DashboardProps) {
   )
 }
 
+export function SiteSettingsSection({
+  appURL,
+  site,
+  status,
+  isAdmin,
+}: {
+  appURL: string
+  site: SiteSettings
+  status?: string
+  isAdmin: boolean
+}) {
+  const {
+    props: { adminPermissions },
+  } = usePage<{ adminPermissions: string[] }>()
+
+  return (
+    <Stack>
+      <SiteSettingsForm
+        appURL={appURL}
+        site={site}
+        status={status}
+        canUpdate={adminPermissions.includes("settings.update")}
+      />
+      {isAdmin && (
+        <>
+          <Link href="/dashboard/forms/contact">
+            Contact form and private inquiries
+          </Link>
+          <BackupSettings />
+        </>
+      )}
+    </Stack>
+  )
+}
+
 export function DashboardContent({
   section,
   menuManageCMS,
@@ -84,13 +119,12 @@ export function DashboardContent({
 }: DashboardProps) {
   if (section === "settings" && site && appURL) {
     return (
-      <Stack>
-        <SiteSettingsForm appURL={appURL} site={site} status={siteStatus} />
-        <Link href="/dashboard/forms/contact">
-          Contact form and private inquiries
-        </Link>
-        <BackupSettings />
-      </Stack>
+      <SiteSettingsSection
+        appURL={appURL}
+        site={site}
+        status={siteStatus}
+        isAdmin={menuManageCMS}
+      />
     )
   }
 
