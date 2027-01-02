@@ -1056,7 +1056,12 @@ func write(r *web.Request, operation string) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if !rules.ContentFields(r, "schemaRevision", "expectedDraft", "operationId", "locale", "changesJson", "clearJson") {
+	fields := []string{"schemaRevision", "expectedDraft", "operationId", "locale", "changesJson", "clearJson"}
+	lifecycle := operation == "trash" || operation == "restore"
+	if lifecycle {
+		fields = append(fields, "expectedVersion")
+	}
+	if !rules.ContentFields(r, fields...) {
 		return web.Invalid("form", "Submit only the listed fields, once each.")
 	}
 	scope, err := accounts.AccessScope(r)
@@ -1065,10 +1070,13 @@ func write(r *web.Request, operation string) *web.Response {
 	}
 	typeID := r.PathValue("type")
 	id, err := entries.Write(r, scope, typeID, r.PathValue("document"), operation, entries.Input{
-		SchemaRevision: form.SchemaRevision, ExpectedDraft: form.ExpectedDraft, OperationID: form.OperationID,
+		SchemaRevision: form.SchemaRevision, ExpectedDraft: form.ExpectedDraft, ExpectedVersion: form.ExpectedVersion, OperationID: form.OperationID,
 		Locale: form.Locale, ChangesJSON: form.ChangesJSON, ClearJSON: form.ClearJSON,
 	})
 	if err != nil {
+		if lifecycle && errors.Is(err, models.ErrConflict) {
+			return web.Abort(http.StatusConflict)
+		}
 		return failure(err)
 	}
 	if operation == "create" || operation == "update" {

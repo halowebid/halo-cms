@@ -96,3 +96,51 @@ func TestBulkTrashRejectsStaleEntryAndKeepsSavedDraft(t *testing.T) {
 		}).Etc()
 	})
 }
+
+func TestDocumentLifecycleInvalidatesBulkSnapshots(t *testing.T) {
+	_, admin, _ := setupDeliveryEnv(t)
+	pt := createAndActivateType(t, admin, "Article", "Articles", "articles", "collection", `["en","fr"]`, "en", []models.Field{{Key: "title", Label: "Title", Kind: "text", Required: true, Localized: true}})
+	path := "/dashboard/content/" + pt.ID
+	values, err := json.Marshal(map[string]string{pt.Fields[0].ID: "Title"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin.Post(path, url.Values{"schemaRevision": {pt.CandidateID}, "locale": {"en"}, "operationId": {"create-english"}, "changesJson": {string(values)}, "clearJson": {"[]"}}).AssertValid()
+	var english models.Entry
+	admin.Get(path).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Where("entries.0", func(entry models.Entry) bool { english = entry; return entry.ID != "" && entry.Version != "" }).Etc()
+	})
+	base := path + "/" + english.ID
+	admin.Patch(base, url.Values{"schemaRevision": {pt.CandidateID}, "locale": {"fr"}, "operationId": {"create-french"}, "changesJson": {string(values)}, "clearJson": {"[]"}}).AssertValid()
+	read := func(locale string) models.Entry {
+		var current models.Entry
+		admin.Get(base + "/edit?locale=" + locale).AssertOK().AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Where("entry", func(entry models.Entry) bool { current = entry; return entry.Locale == locale && entry.Version != "" }).Etc()
+		})
+		return current
+	}
+	english = read("en")
+	french := read("fr")
+	for _, op := range []string{"trash", "restore"} {
+		admin.Post(base+"/"+op, url.Values{"schemaRevision": {pt.CandidateID}, "expectedDraft": {french.DraftID}, "locale": {"fr"}, "operationId": {op + "-french"}}).AssertRedirect(path)
+	}
+	for _, previous := range []models.Entry{english, french} {
+		current := read(previous.Locale)
+		old, err := strconv.Atoi(previous.Version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if current.Version != strconv.Itoa(old+2) || current.DraftID != previous.DraftID || current.Status != "draft" {
+			t.Errorf("%s: expected two lifecycle changes and the same draft, got version %s after %d", previous.Locale, current.Version, old)
+		}
+	}
+	response := admin.Post(path+"/bulk", url.Values{"action": {"trash"}, "locale": {"en"}, "documentIdsCsv": {english.ID}, "expectedVersionsJson": {`{"` + english.ID + `":` + english.Version + `}`}}).AssertOK()
+	var result entries.BulkResult
+	if err := json.Unmarshal([]byte(response.Body), &result); err != nil || len(result.Outcomes) != 1 || result.Outcomes[0].Status != "stale" {
+		t.Fatalf("stale selection: %+v, %v", result, err)
+	}
+	admin.Post(base+"/trash", url.Values{"schemaRevision": {pt.CandidateID}, "expectedDraft": {english.DraftID}, "expectedVersion": {english.Version}, "locale": {"en"}, "operationId": {"stale-english"}}).AssertStatus(409)
+	if read("en").Status != "draft" {
+		t.Fatal("stale request changed document status")
+	}
+}

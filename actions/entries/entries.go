@@ -560,7 +560,7 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			if err != nil {
 				return err
 			}
-			if isDefault || (operation != "update" && operation != "autosave") {
+			if isDefault || operation == "duplicate" {
 				v = defV
 				if input.ExpectedDraft == "" || input.ExpectedDraft != v.DraftID {
 					return conflict("The draft has changed.")
@@ -569,7 +569,7 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			} else {
 				locV, err := findVariant(ctx, id, locale)
 				if err == models.ErrNotFound {
-					if input.ExpectedDraft != "" {
+					if operation == "trash" || operation == "restore" || input.ExpectedDraft != "" {
 						return conflict("The draft has changed.")
 					}
 					creatingLocaleVariant = true
@@ -661,15 +661,6 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			isDefault = true
 		}
 		if operation == "trash" || operation == "restore" {
-			if input.ExpectedVersion != "" {
-				count, err := db.Table("document_variants").WhereEq("document_id", id).WhereEq("locale", locale).WhereEq("version", input.ExpectedVersion).Update(ctx, db.Values{"version": db.Raw("version + 1")})
-				if err != nil {
-					return err
-				}
-				if count != 1 {
-					return conflict("The entry has changed.")
-				}
-			}
 			want, next := "draft", "in_trash"
 			if operation == "restore" {
 				want, next = "in_trash", "draft"
@@ -683,7 +674,11 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			}
 			publication, canPublish := referenceScope.ForContentAction(pt.Key, "publish")
 			publication = publication.ForCreator(row.Creator)
+			matched := input.ExpectedVersion == ""
 			for _, item := range allVariants {
+				if item.Locale == locale && input.ExpectedVersion != "" {
+					matched = input.ExpectedVersion == strconv.Itoa(item.Version)
+				}
 				if !scope.CanAccessLocale(pt.Key, item.Locale) {
 					return models.ErrForbidden
 				}
@@ -693,6 +688,9 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 					}
 				}
 			}
+			if !matched {
+				return conflict("The entry has changed.")
+			}
 			count, err := db.Table("documents").WhereEq("id", id).WhereEq("status", want).Update(ctx, db.Values{"status": next, "updated_at": now})
 			if err != nil {
 				return err
@@ -700,13 +698,22 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			if count != 1 {
 				return invalid("Entry status has changed.")
 			}
-			if operation == "trash" {
-				if _, err := db.Table("document_variants").WhereEq("document_id", id).Update(ctx, db.Values{
-					"published_id": "",
-					"published_at": nil,
-				}); err != nil {
+			// A document status change invalidates confirmations in every locale.
+			for _, item := range allVariants {
+				changes := db.Values{"version": item.Version + 1}
+				if operation == "trash" {
+					changes["published_id"] = ""
+					changes["published_at"] = nil
+				}
+				changed, err := db.Table("document_variants").WhereEq("id", item.ID).WhereEq("version", item.Version).Update(ctx, changes)
+				if err != nil {
 					return err
 				}
+				if changed != 1 {
+					return conflict("The entry has changed.")
+				}
+			}
+			if operation == "trash" {
 				if _, err := db.Table("field_unique_claims").WhereEq("document_id", id).Delete(ctx); err != nil {
 					return err
 				}
