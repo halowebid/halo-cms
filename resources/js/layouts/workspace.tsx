@@ -179,6 +179,7 @@ export function WorkspaceNavigation({
     url,
     props: {
       menuManageCMS,
+      adminPermissions,
       menuAuthEnabled,
       menuStaffInvitations,
       menuDesignTypes,
@@ -187,6 +188,7 @@ export function WorkspaceNavigation({
     },
   } = usePage<{
     menuManageCMS: boolean
+    adminPermissions: string[]
     menuAuthEnabled: boolean
     menuStaffInvitations: boolean
     menuDesignTypes?: boolean
@@ -335,6 +337,13 @@ export function WorkspaceNavigation({
                 )}
               </Box>
             )}
+            {!menuManageCMS && (
+              <DelegatedLinks
+                adminPermissions={adminPermissions}
+                path={path}
+                onNavigate={onNavigate}
+              />
+            )}
             {menuManageCMS && (
               <Box
                 render={<div {...stylex.props(styles.items, styles.section)} />}
@@ -450,5 +459,48 @@ export function WorkspaceLink({
       <Icon size={17} aria-hidden />
       <Box render={<span {...stylex.props(styles.itemName)} />}>{title}</Box>
     </Button>
+  )
+}
+
+export function DelegatedLinks({
+  adminPermissions,
+  path,
+  onNavigate,
+}: {
+  adminPermissions: string[]
+  path: string
+  onNavigate: () => void
+}) {
+  return (
+    <>
+      {" "}
+      {adminPermissions.includes("roles.read") && (
+        <WorkspaceLink
+          href="/dashboard/roles"
+          title="Roles"
+          icon={UsersIcon}
+          active={path === "/dashboard/roles"}
+          onNavigate={onNavigate}
+        />
+      )}
+      {adminPermissions.includes("plugins.read") && (
+        <WorkspaceLink
+          href="/dashboard/plugins"
+          title="Plugins"
+          icon={PuzzleIcon}
+          active={path.startsWith("/dashboard/plugins")}
+          onNavigate={onNavigate}
+        />
+      )}
+      {adminPermissions.includes("settings.read") && (
+        <WorkspaceLink
+          href="/dashboard/settings"
+          title="Settings"
+          icon={SettingsIcon}
+          active={path === "/dashboard/settings"}
+          onNavigate={onNavigate}
+        />
+      )}
+    </>
   )
 }
