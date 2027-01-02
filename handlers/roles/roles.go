@@ -129,7 +129,16 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	created, err := models.CreateRoleWithScope(r, role, scope)
+	var created models.Role
+	if scope.FullAdmin {
+		created, err = models.CreateRoleWithScope(r, role, scope)
+	} else {
+		err = models.WithDelegatedRoleAuthority(r, accounts.Subject(r), scope.Actor, "roles.create", func(ctx context.Context, current models.AccessScope) error {
+			var createErr error
+			created, createErr = models.CreateRoleWithScope(ctx, role, current)
+			return createErr
+		})
+	}
 	if errors.Is(err, models.ErrForbidden) {
 		return web.Abort(http.StatusForbidden)
 	}
@@ -155,15 +164,16 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	var updated models.Role
-	change := func(ctx context.Context) error {
-		var updateErr error
-		updated, updateErr = models.UpdateRoleWithScope(ctx, r.PathValue("role"), role, scope)
-		return updateErr
-	}
 	if scope.FullAdmin {
-		err = change(r)
+		updated, err = models.UpdateRoleWithScope(r, r.PathValue("role"), role, scope)
 	} else {
-		err = models.ChangeUnassignedRole(r, r.PathValue("role"), scope, change)
+		err = models.WithDelegatedRoleAuthority(r, accounts.Subject(r), scope.Actor, "roles.update", func(ctx context.Context, current models.AccessScope) error {
+			return models.ChangeUnassignedRole(ctx, r.PathValue("role"), current, func(ctx context.Context) error {
+				var updateErr error
+				updated, updateErr = models.UpdateRoleWithScope(ctx, r.PathValue("role"), role, current)
+				return updateErr
+			})
+		})
 	}
 	if errors.Is(err, models.ErrNotFound) {
 		return web.Abort(http.StatusNotFound)
@@ -227,9 +237,11 @@ func Destroy(r *web.Request) *web.Response {
 	} else if force {
 		return web.Abort(http.StatusForbidden)
 	} else {
-		err = models.ChangeUnassignedRole(r, r.PathValue("role"), scope, func(ctx context.Context) error {
-			_, deleteErr := models.DeleteRole(ctx, r.PathValue("role"), false)
-			return deleteErr
+		err = models.WithDelegatedRoleAuthority(r, accounts.Subject(r), scope.Actor, "roles.delete", func(ctx context.Context, current models.AccessScope) error {
+			return models.ChangeUnassignedRole(ctx, r.PathValue("role"), current, func(ctx context.Context) error {
+				_, deleteErr := models.DeleteRole(ctx, r.PathValue("role"), false)
+				return deleteErr
+			})
 		})
 	}
 	if errors.Is(err, models.ErrForbidden) {

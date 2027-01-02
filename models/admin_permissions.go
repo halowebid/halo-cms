@@ -22,6 +22,35 @@ func validAdminPermissions(permissions []string) bool {
 	return true
 }
 
+func WithDelegatedRoleAuthority(ctx context.Context, subject, actor, permission string, change func(context.Context, AccessScope) error) error {
+	if subject == "" {
+		return ErrForbidden
+	}
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		// Acquire a write lock on SQLite before reading authority.
+		if _, err := db.Table("cms_role_assignments").WhereEq("subject", subject).Update(ctx, db.Values{"id": db.Raw("id")}); err != nil {
+			return err
+		}
+		_, err := db.Table("cms_roles").
+			Join("cms_role_assignments", "cms_role_assignments.role_id", "=", "cms_roles.id").
+			WhereEq("cms_role_assignments.subject", subject).
+			Select("cms_roles.id").LockForUpdate().Get[struct {
+			ID string `db:"id"`
+		}](ctx)
+		if err != nil {
+			return err
+		}
+		scope, err := ResolveAccessScope(ctx, subject, actor, false)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(scope.AdminPermissions, permission) {
+			return ErrForbidden
+		}
+		return change(ctx, scope)
+	})
+}
+
 // Only installation administrators can change assigned roles or delegate administrative rights.
 func ChangeUnassignedRole(ctx context.Context, id string, scope AccessScope, change func(context.Context) error) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
