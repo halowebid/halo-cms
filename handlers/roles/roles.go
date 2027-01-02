@@ -325,5 +325,17 @@ func Index(r *web.Request) *web.Response {
 	for _, a := range assignments {
 		counts[a.RoleID]++
 	}
-	return inertia.Render("dashboard", inertia.Props{"section": "roles", "roles": roles, "roleCounts": counts})
+	props := inertia.Props{"section": "roles", "roles": roles, "roleCounts": counts}
+	scope, err := accounts.AccessScope(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if scope.FullAdmin {
+		types, err := accounts.ListRoleTypes(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		props["roleTypes"] = types
+	}
+	return inertia.Render("dashboard", props)
 }
