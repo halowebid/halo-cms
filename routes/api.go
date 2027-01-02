@@ -30,13 +30,8 @@ func API(route *routing.Router, _ *config.Config) {
 	route.Get("/upload/files/{id}/thumbnail", contentapi.UploadThumbnail).Middleware(middleware.ThrottlePerMinute(120).WithBucket("upload-api"))
 	route.Post("/upload/files/{id}/attach", contentapi.UploadAttach).Middleware(middleware.ThrottlePerMinute(60).WithBucket("upload-api"))
 	route.Delete("/upload/files/{id}", contentapi.UploadDestroy).Middleware(middleware.ThrottlePerMinute(60).WithBucket("upload-api"))
-	route.Get("/v2/{type}", contentapi.DeliveryList).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
-	route.Post("/v2/{type}", contentapi.DeliveryStore).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
-	route.Put("/v2/{type}", contentapi.DeliveryUpdate).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
-	route.Delete("/v2/{type}", contentapi.DeliveryDestroy).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
-	route.Get("/v2/{type}/{documentId}", contentapi.DeliveryShow).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
-	route.Put("/v2/{type}/{documentId}", contentapi.DeliveryUpdate).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
-	route.Delete("/v2/{type}/{documentId}", contentapi.DeliveryDestroy).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
+	registerDeliveryRoutes(route.Prefix("/v2"))
+	registerDeliveryRoutes(route.Where("type", deliveryType))
 	route.Fallback(notFound)
 }
 
@@ -46,4 +41,24 @@ func version(*web.Request) *web.Response {
 
 func notFound(*web.Request) *web.Response {
 	return web.Abort(http.StatusNotFound)
+}
+
+var validDeliveryType = routing.Matches(`[a-z][a-z0-9_]{0,63}`)
+
+func deliveryType(key string) bool {
+	switch key {
+	case "v1", "v2", "version", "upload", "graphql", "transfer", "mcp":
+		return false
+	}
+	return validDeliveryType(key)
+}
+
+func registerDeliveryRoutes(route *routing.Router) {
+	route.Get("/{type}", contentapi.DeliveryList).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
+	route.Post("/{type}", contentapi.DeliveryStore).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
+	route.Put("/{type}", contentapi.DeliveryUpdate).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
+	route.Delete("/{type}", contentapi.DeliveryDestroy).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
+	route.Get("/{type}/{documentId}", contentapi.DeliveryShow).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
+	route.Put("/{type}/{documentId}", contentapi.DeliveryUpdate).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
+	route.Delete("/{type}/{documentId}", contentapi.DeliveryDestroy).Middleware(middleware.ThrottlePerMinute(120).WithBucket("content-api"))
 }
