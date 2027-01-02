@@ -583,6 +583,7 @@ export function PasswordMemberRow({
           <InstallationField
             label="Name"
             name="name"
+            id={`member-name-${member.id}`}
             defaultValue={member.name}
             maxLength={255}
             error={errors.name}
@@ -590,7 +591,11 @@ export function PasswordMemberRow({
           />
           <Label htmlFor={statusID}>Access</Label>
           <Select name="status" defaultValue={member.status} required>
-            <SelectTrigger id={statusID}>
+            <SelectTrigger
+              id={statusID}
+              aria-invalid={Boolean(errors.status)}
+              aria-describedby={errors.status ? `${statusID}-error` : undefined}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectPopup>
@@ -599,7 +604,7 @@ export function PasswordMemberRow({
             </SelectPopup>
           </Select>
           {errors.status && (
-            <Text role="alert" tone="destructive">
+            <Text id={`${statusID}-error`} role="alert" tone="destructive">
               {errors.status}
             </Text>
           )}

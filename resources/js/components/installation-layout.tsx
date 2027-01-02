@@ -149,22 +149,23 @@ interface InstallationFieldProps extends ComponentProps<typeof Input> {
 
 export function InstallationField({
   name,
+  id = name,
   label,
   error,
   ...input
 }: InstallationFieldProps) {
   return (
     <Stack>
-      <Label htmlFor={name}>{label}</Label>
+      <Label htmlFor={id}>{label}</Label>
       <Input
         {...input}
-        aria-describedby={error ? `${name}-error` : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
         aria-invalid={error ? true : undefined}
-        id={name}
+        id={id}
         name={name}
       />
       {error && (
-        <Text id={`${name}-error`} role="alert" tone="destructive">
+        <Text id={`${id}-error`} role="alert" tone="destructive">
           {error}
         </Text>
       )}
