@@ -6,6 +6,7 @@ import (
 	"errors"
 	"go.laravel.com/inertia"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/halowebid/halo-cms/actions/posttypes"
@@ -112,8 +113,47 @@ func parseRoleForm(r *web.Request) (models.Role, *web.Response) {
 		}
 	}
 	if form.LocaleFieldGrantsJSON != "" {
-		if err := json.Unmarshal([]byte(form.LocaleFieldGrantsJSON), &localeFieldGrants); err != nil {
+		invalid := func() (models.Role, *web.Response) {
 			return models.Role{}, web.Invalid("localeFieldGrantsJson", "Locale field grants must be a valid JSON array.")
+		}
+		var rows []json.RawMessage
+		if err := json.Unmarshal([]byte(form.LocaleFieldGrantsJSON), &rows); err != nil || rows == nil {
+			return invalid()
+		}
+		fieldKey := regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+		localeFieldGrants = make([]models.LocaleFieldGrant, 0, len(rows))
+		for _, row := range rows {
+			var properties map[string]json.RawMessage
+			if err := json.Unmarshal(row, &properties); err != nil || properties == nil {
+				return invalid()
+			}
+			for key := range properties {
+				if key != "typeKey" && key != "locale" && key != "fields" {
+					return invalid()
+				}
+			}
+			if string(properties["typeKey"]) == "null" || string(properties["fields"]) == "null" {
+				return invalid()
+			}
+			var grant struct {
+				TypeKey string    `json:"typeKey"`
+				Locale  string    `json:"locale"`
+				Fields  []*string `json:"fields"`
+			}
+			if err := json.Unmarshal(row, &grant); err != nil || strings.TrimSpace(grant.Locale) == "" {
+				return invalid()
+			}
+			parsed := models.LocaleFieldGrant{TypeKey: grant.TypeKey, Locale: grant.Locale}
+			if grant.Fields != nil {
+				parsed.Fields = make([]string, 0, len(grant.Fields))
+			}
+			for _, field := range grant.Fields {
+				if field == nil || !fieldKey.MatchString(*field) {
+					return invalid()
+				}
+				parsed.Fields = append(parsed.Fields, *field)
+			}
+			localeFieldGrants = append(localeFieldGrants, parsed)
 		}
 	}
 	return models.Role{
