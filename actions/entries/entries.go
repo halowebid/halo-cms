@@ -255,7 +255,7 @@ func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessSc
 			if item.TrashedDraftID != "" && scope.CanAccessLocale(pt.Key, item.Locale) {
 				trashed = append(trashed, item.Locale)
 			}
-			if item.DraftID != "" {
+			if item.DraftID != "" && scope.CanAccessLocale(pt.Key, item.Locale) {
 				available = append(available, item.Locale)
 			}
 		}
