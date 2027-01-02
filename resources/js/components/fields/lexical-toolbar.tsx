@@ -15,12 +15,17 @@ import { INSERT_TABLE_COMMAND } from "@lexical/table"
 import * as stylex from "@stylexjs/stylex"
 import {
   $createParagraphNode,
+  $createNodeSelection,
+  $getNearestNodeFromDOMNode,
+  $setSelection,
   $getSelection,
   $getNodeByKey,
   $createTextNode,
   $insertNodes,
   $isRangeSelection,
   FORMAT_TEXT_COMMAND,
+  CLICK_COMMAND,
+  COMMAND_PRIORITY_HIGH,
   INDENT_CONTENT_COMMAND,
   OUTDENT_CONTENT_COMMAND,
   REDO_COMMAND,
@@ -72,6 +77,7 @@ import { useEventCallback } from "@/hooks/use-event-callback"
 import { tokens } from "@/styles/tokens.stylex"
 
 import {
+  $hasCompatibleSelection,
   type ActiveFormatState,
   type BlockType,
   type CalloutIntent,
@@ -79,6 +85,7 @@ import {
   createEmbedNode,
   createFootnoteNode,
   createImageNode,
+  ImageNode,
   createTOCNode,
   parseEmbedURL,
   validBlockLink,
@@ -114,10 +121,52 @@ export function LexicalToolbar({
   mediaAssets: MediaAsset[]
   activeFormat: ActiveFormatState
 }) {
+  const [editor] = useLexicalComposerContext()
+
+  const attachToolbar = useEventCallback((element: HTMLDivElement | null) => {
+    if (!element) return
+
+    const unregisterFormat = editor.registerCommand(
+      FORMAT_TEXT_COMMAND,
+      () => !$hasCompatibleSelection(),
+      COMMAND_PRIORITY_HIGH,
+    )
+
+    const unregisterLink = editor.registerCommand(
+      TOGGLE_LINK_COMMAND,
+      () => !$hasCompatibleSelection(),
+      COMMAND_PRIORITY_HIGH,
+    )
+
+    const unregisterClick = editor.registerCommand(
+      CLICK_COMMAND,
+      (event) => {
+        if (!(event.target instanceof HTMLElement)) return false
+        const node = $getNearestNodeFromDOMNode(event.target)
+
+        if (!(node instanceof ImageNode)) return false
+        const selection = $createNodeSelection()
+
+        selection.add(node.getKey())
+        $setSelection(selection)
+
+        return true
+      },
+      COMMAND_PRIORITY_HIGH,
+    )
+
+    return () => {
+      unregisterFormat()
+      unregisterLink()
+      unregisterClick()
+    }
+  })
+
   return (
     <Box
       render={
         <div
+          ref={attachToolbar}
           role="toolbar"
           aria-label="Rich text formatting"
           {...stylex.props(styles.toolbar)}
@@ -128,24 +177,37 @@ export function LexicalToolbar({
       <ToolbarDivider />
       {preset !== "compact" && (
         <>
-          <BlockTypeSelect blockType={activeFormat.blockType} />
+          <BlockTypeSelect
+            blockType={activeFormat.blockType}
+            disabled={!activeFormat.singleBlock}
+          />
           <ToolbarDivider />
         </>
       )}
-      {activeFormat.blockType === "code" && (
+      {activeFormat.blockType === "code" && activeFormat.singleBlock && (
         <CodeLanguageSelect language={activeFormat.language} />
       )}
-      <InlineMarkControls activeFormat={activeFormat} />
-      <ToolbarDivider />
-      <LinkPopoverControl isLink={activeFormat.isLink} />
+      <fieldset
+        disabled={!activeFormat.selectionCompatible}
+        {...stylex.props(styles.controls)}
+      >
+        <InlineMarkControls activeFormat={activeFormat} />
+        <ToolbarDivider />
+        <LinkPopoverControl isLink={activeFormat.isLink} />
+      </fieldset>
       {preset !== "compact" && (
         <>
           <ToolbarDivider />
-          <BlockInsertControls
-            blockType={activeFormat.blockType}
-            mediaAssets={mediaAssets}
-            preset={preset}
-          />
+          <fieldset
+            disabled={!activeFormat.selectionCompatible}
+            {...stylex.props(styles.controls)}
+          >
+            <BlockInsertControls
+              blockType={activeFormat.blockType}
+              mediaAssets={mediaAssets}
+              preset={preset}
+            />
+          </fieldset>
         </>
       )}
     </Box>
@@ -195,7 +257,13 @@ export function HistoryControls() {
   )
 }
 
-export function BlockTypeSelect({ blockType }: { blockType: BlockType }) {
+export function BlockTypeSelect({
+  blockType,
+  disabled,
+}: {
+  blockType: BlockType
+  disabled: boolean
+}) {
   const [editor] = useLexicalComposerContext()
 
   const changeBlock = useEventCallback((next: string | null) => {
@@ -237,7 +305,7 @@ export function BlockTypeSelect({ blockType }: { blockType: BlockType }) {
 
   return (
     <Box render={<div {...stylex.props(styles.blockSelect)} />}>
-      <Select value={blockType} onValueChange={changeBlock}>
+      <Select value={blockType} onValueChange={changeBlock} disabled={disabled}>
         <SelectTrigger size="sm" aria-label="Text style">
           <SelectValue>{blockLabels.get(blockType) ?? "Paragraph"}</SelectValue>
         </SelectTrigger>
@@ -1117,6 +1185,13 @@ export function ImagePickerItem({
 }
 
 const styles = stylex.create({
+  controls: {
+    display: "contents",
+    border: 0,
+    margin: 0,
+    padding: 0,
+    minInlineSize: 0,
+  },
   toolbar: {
     display: "flex",
     flexWrap: "wrap",
@@ -1131,6 +1206,8 @@ const styles = stylex.create({
   },
   group: {
     display: "inline-flex",
+    flexWrap: "wrap",
+    minInlineSize: 0,
     alignItems: "center",
     gap: "2px",
   },

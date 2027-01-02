@@ -56,6 +56,8 @@ export interface ActiveFormatState {
   code: boolean
   isLink: boolean
   blockType: BlockType
+  selectionCompatible: boolean
+  singleBlock: boolean
   language?: string
 }
 
@@ -72,6 +74,8 @@ export const defaultFormatState: ActiveFormatState = {
   code: false,
   isLink: false,
   blockType: "paragraph",
+  selectionCompatible: false,
+  singleBlock: false,
 }
 
 export const closedSlashState: SlashTriggerState = {
@@ -837,6 +841,16 @@ export function serializeInitialEditorState(
   return JSON.stringify(value)
 }
 
+export function $hasCompatibleSelection() {
+  const selection = $getSelection()
+
+  if (!$isRangeSelection(selection)) return false
+  const anchor = selection.anchor.getNode().getTopLevelElement()
+  const focus = selection.focus.getNode().getTopLevelElement()
+
+  return anchor !== null && anchor.is(focus) && !$isCodeNode(anchor)
+}
+
 export function readActiveSelectionState(
   editorState: EditorState,
 ): ActiveFormatState {
@@ -877,6 +891,10 @@ export function readActiveSelectionState(
       code: selection.hasFormat("code"),
       isLink: $isLinkNode(anchorNode) || $isLinkNode(parent),
       blockType,
+      selectionCompatible: $hasCompatibleSelection(),
+      singleBlock: topElement.is(
+        selection.focus.getNode().getTopLevelElement(),
+      ),
       language: $isCodeNode(topElement)
         ? (topElement.getLanguage() ?? undefined)
         : undefined,
