@@ -369,26 +369,35 @@ func AssignRole(ctx context.Context, subject, roleID string) (string, error) {
 	if subject == "" || len(subject) > 128 || roleID == "" {
 		return "", ErrInvalid
 	}
-	exists, err := db.Table("cms_roles").WhereEq("id", roleID).Exists(ctx)
-	if err != nil {
-		return "", err
-	}
-	if !exists {
-		return "", ErrNotFound
-	}
 	id, err := nanoid.New()
 	if err != nil {
 		return "", err
 	}
-	err = db.Table("cms_role_assignments").Insert(ctx, db.Values{
-		"id":         id,
-		"subject":    subject,
-		"role_id":    roleID,
-		"created_at": date.Now(ctx).UTC(),
+	err = db.Transaction(ctx, func(ctx context.Context) error {
+		// A write locks the role on SQLite as well as on row-locking databases.
+		if _, err := db.Table("cms_roles").WhereEq("id", roleID).Update(ctx, db.Values{"id": roleID}); err != nil {
+			return err
+		}
+		roles, err := db.Table("cms_roles").Select("id").WhereEq("id", roleID).LockForUpdate().Get[struct {
+			ID string `db:"id"`
+		}](ctx)
+		if err != nil {
+			return err
+		}
+		if len(roles) == 0 {
+			return ErrNotFound
+		}
+		err = db.Table("cms_role_assignments").Insert(ctx, db.Values{
+			"id":         id,
+			"subject":    subject,
+			"role_id":    roleID,
+			"created_at": date.Now(ctx).UTC(),
+		})
+		if db.IsUniqueViolation(err) {
+			return ErrInvalid
+		}
+		return err
 	})
-	if db.IsUniqueViolation(err) {
-		return "", ErrInvalid
-	}
 	if err != nil {
 		return "", err
 	}
@@ -710,27 +719,36 @@ func DeleteRole(ctx context.Context, roleID string, forceUnassign bool) (int, er
 	if roleID == "" {
 		return 0, ErrNotFound
 	}
-	exists, err := db.Table("cms_roles").WhereEq("id", roleID).Exists(ctx)
-	if err != nil {
-		return 0, err
-	}
-	if !exists {
-		return 0, ErrNotFound
-	}
-	assignedCount64, err := db.Table("cms_role_assignments").WhereEq("role_id", roleID).Count(ctx)
-	if err != nil {
-		return 0, err
-	}
-	assignedCount := int(assignedCount64)
-	if assignedCount > 0 && !forceUnassign {
-		return assignedCount, &ValidationError{
-			Message: "Cannot delete a role while staff members are assigned to it.",
-			Fields: map[string][]string{
-				"role": {fmt.Sprintf("%d staff member(s) are assigned to this role. Reassign them or confirm forced removal.", assignedCount)},
-			},
+	assignedCount := 0
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		// Take the same write lock as assignment before checking the guard.
+		if _, err := db.Table("cms_roles").WhereEq("id", roleID).Update(ctx, db.Values{"id": roleID}); err != nil {
+			return err
 		}
-	}
-	err = db.Transaction(ctx, func(ctx context.Context) error {
+		roles, err := db.Table("cms_roles").Select("id").WhereEq("id", roleID).LockForUpdate().Get[struct {
+			ID string `db:"id"`
+		}](ctx)
+		if err != nil {
+			return err
+		}
+		if len(roles) == 0 {
+			return ErrNotFound
+		}
+		assignments, err := db.Table("cms_role_assignments").Select("id").WhereEq("role_id", roleID).LockForUpdate().Get[struct {
+			ID string `db:"id"`
+		}](ctx)
+		if err != nil {
+			return err
+		}
+		assignedCount = len(assignments)
+		if assignedCount > 0 && !forceUnassign {
+			return &ValidationError{
+				Message: "Cannot delete a role while staff members are assigned to it.",
+				Fields: map[string][]string{
+					"role": {fmt.Sprintf("%d staff member(s) are assigned to this role. Reassign them or confirm forced removal.", assignedCount)},
+				},
+			}
+		}
 		if assignedCount > 0 {
 			if _, err := db.Table("cms_role_assignments").WhereEq("role_id", roleID).Delete(ctx); err != nil {
 				return err
