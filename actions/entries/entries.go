@@ -228,6 +228,7 @@ func FindSingleton(ctx context.Context, scope models.AccessScope, typeID, reques
 }
 
 func hydrateEntry(ctx context.Context, pt models.PostType, scope models.AccessScope, row document, requestedLocale string) (models.Entry, error) {
+	scope = scope.ForCreator(row.Creator)
 	locale, isDefault, err := resolveLocale(pt, requestedLocale)
 	if err != nil {
 		return models.Entry{}, err
@@ -521,6 +522,10 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			if (scope.OwnContentOnly || publishScope.OwnContentOnly) && row.Creator != scope.Actor {
 				return models.ErrNotFound
 			}
+			scope = scope.ForCreator(row.Creator)
+			if !scope.CanAccessLocale(pt.Key, locale) || (publishScope.CanPublishContent && !publishScope.ForCreator(row.Creator).CanAccessLocale(pt.Key, locale)) {
+				return models.ErrNotFound
+			}
 			defV, err := findVariant(ctx, id, defLocale)
 			if err != nil {
 				return err
@@ -642,6 +647,7 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 				return err
 			}
 			publication, canPublish := referenceScope.ForContentAction(pt.Key, "publish")
+			publication = publication.ForCreator(row.Creator)
 			for _, item := range allVariants {
 				if !scope.CanAccessLocale(pt.Key, item.Locale) {
 					return models.ErrForbidden

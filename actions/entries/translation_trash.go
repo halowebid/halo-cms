@@ -49,6 +49,18 @@ func changeTranslationTrash(ctx context.Context, scope models.AccessScope, typeI
 		if input.Locale == "" || isDefault && trash {
 			return invalid("Select a non-default translation.")
 		}
+		if input.SchemaRevision == "" || input.SchemaRevision != pt.ActiveID {
+			return conflict("The active schema has changed.")
+		}
+		if err := lockPublicationSchema(ctx, typeID, pt.ActiveID); err != nil {
+			return err
+		}
+		row, err := findDocument(ctx, typeID, docID)
+		if err != nil {
+			return err
+		}
+		scope = scope.ForCreator(row.Creator)
+		publishScope = publishScope.ForCreator(row.Creator)
 		if publishScope.CanPublishContent && !publishScope.CanAccessLocale(pt.Key, locale) {
 			return models.ErrForbidden
 		}
@@ -59,16 +71,6 @@ func changeTranslationTrash(ctx context.Context, scope models.AccessScope, typeI
 			if field.Localized && !scope.CanEditFieldInLocale(pt.Key, field.Key, locale) {
 				return models.ErrForbidden
 			}
-		}
-		if input.SchemaRevision == "" || input.SchemaRevision != pt.ActiveID {
-			return conflict("The active schema has changed.")
-		}
-		if err := lockPublicationSchema(ctx, typeID, pt.ActiveID); err != nil {
-			return err
-		}
-		row, err := findDocument(ctx, typeID, docID)
-		if err != nil {
-			return err
 		}
 		if (scope.OwnContentOnly || publishScope.OwnContentOnly) && row.Creator != scope.Actor {
 			return models.ErrNotFound

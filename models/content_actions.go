@@ -94,3 +94,30 @@ func (s AccessScope) ActionsForType(key string) []string {
 	}
 	return actions
 }
+
+// Keep only grants that cover this document before checking locales and fields.
+func (s AccessScope) ForCreator(creator string) AccessScope {
+	if creator == s.Actor {
+		return s
+	}
+	return s.ForOtherCreators()
+}
+
+func (s AccessScope) ForOtherCreators() AccessScope {
+	if s.FullAdmin || len(s.ContentRoles) == 0 {
+		return s
+	}
+	roles := make([]Role, 0, len(s.ContentRoles))
+	for _, r := range s.ContentRoles {
+		if r.ContentScope == "all" && r.ConditionKey != "creator" {
+			roles = append(roles, r)
+		}
+	}
+	s.ContentRoles = roles
+	if len(roles) == 0 {
+		s.CanManageContent = false
+		s.CanPublishContent = false
+		s.OwnContentOnly = true
+	}
+	return s
+}

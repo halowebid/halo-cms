@@ -145,6 +145,7 @@ func PublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID st
 	if err != nil {
 		return err
 	}
+	scope = scope.ForCreator(row.Creator)
 	if scope.OwnContentOnly && row.Creator != scope.Actor {
 		return models.ErrNotFound
 	}
@@ -364,6 +365,7 @@ func UnpublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID,
 	if err != nil {
 		return err
 	}
+	scope = scope.ForCreator(row.Creator)
 	if scope.OwnContentOnly && row.Creator != scope.Actor {
 		return models.ErrNotFound
 	}
@@ -479,6 +481,7 @@ func DiscardDraft(ctx context.Context, scope models.AccessScope, typeID, docID s
 		if err != nil {
 			return err
 		}
+		scope = scope.ForCreator(row.Creator)
 		if scope.OwnContentOnly && row.Creator != scope.Actor {
 			return models.ErrNotFound
 		}
@@ -566,6 +569,7 @@ func DiscardLocales(ctx context.Context, scope models.AccessScope, typeID, docID
 		if err != nil {
 			return err
 		}
+		scope = scope.ForCreator(row.Creator)
 		if scope.OwnContentOnly && row.Creator != scope.Actor {
 			return models.ErrNotFound
 		}
