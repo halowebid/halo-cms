@@ -384,7 +384,7 @@ func AssignRole(ctx context.Context, subject, roleID string) (string, error) {
 	}
 	err = db.Transaction(ctx, func(ctx context.Context) error {
 		// A write locks the role on SQLite as well as on row-locking databases.
-		if _, err := db.Table("cms_roles").WhereEq("id", roleID).Update(ctx, db.Values{"id": roleID}); err != nil {
+		if _, err := db.Table("cms_roles").WhereEq("id", roleID).Update(ctx, db.Values{"id": db.Raw("id")}); err != nil {
 			return err
 		}
 		roles, err := db.Table("cms_roles").Select("id").WhereEq("id", roleID).LockForUpdate().Get[struct {
@@ -743,7 +743,7 @@ func DeleteRole(ctx context.Context, roleID string, forceUnassign bool) (int, er
 	assignedCount := 0
 	err := db.Transaction(ctx, func(ctx context.Context) error {
 		// Take the same write lock as assignment before checking the guard.
-		if _, err := db.Table("cms_roles").WhereEq("id", roleID).Update(ctx, db.Values{"id": roleID}); err != nil {
+		if _, err := db.Table("cms_roles").WhereEq("id", roleID).Update(ctx, db.Values{"id": db.Raw("id")}); err != nil {
 			return err
 		}
 		roles, err := db.Table("cms_roles").Select("id").WhereEq("id", roleID).LockForUpdate().Get[struct {
