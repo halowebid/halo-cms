@@ -111,7 +111,8 @@ func List(ctx context.Context, scope models.AccessScope, typeID, search, status 
 	if err != nil {
 		return nil, false, err
 	}
-	if !scope.CanAccessType(pt.Key) {
+	scope, allowed := scope.ForContentAction(pt.Key, "read")
+	if !allowed {
 		return nil, false, models.ErrForbidden
 	}
 	if page < 1 {
@@ -186,7 +187,8 @@ func Get(ctx context.Context, scope models.AccessScope, typeID, id, requestedLoc
 	if err != nil {
 		return models.Entry{}, err
 	}
-	if !scope.CanAccessType(pt.Key) {
+	scope, allowed := scope.ForContentAction(pt.Key, "read")
+	if !allowed {
 		return models.Entry{}, models.ErrForbidden
 	}
 	row, err := findDocument(ctx, typeID, id)
@@ -204,7 +206,8 @@ func FindSingleton(ctx context.Context, scope models.AccessScope, typeID, reques
 	if err != nil {
 		return models.Entry{}, false, err
 	}
-	if !scope.CanAccessType(pt.Key) {
+	scope, allowed := scope.ForContentAction(pt.Key, "read")
+	if !allowed {
 		return models.Entry{}, false, models.ErrForbidden
 	}
 	row, err := db.Table("documents").WhereEq("type_id", typeID).WhereEq("slot", "singleton").First[document](ctx)
@@ -440,7 +443,23 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 		if err != nil {
 			return err
 		}
-		if !scope.CanAccessType(pt.Key) {
+		var publishScope models.AccessScope
+		action := "update"
+		switch operation {
+		case "create", "duplicate":
+			action = "create"
+		case "trash", "restore":
+			action = "delete"
+		}
+		if pt.DraftsDisabled && (action == "create" || action == "update") {
+			var ok bool
+			publishScope, ok = scope.ForContentAction(pt.Key, "publish")
+			if !ok || !publishScope.CanPublishContent {
+				return models.ErrForbidden
+			}
+		}
+		scope, allowed := scope.ForContentAction(pt.Key, action)
+		if !allowed {
 			return models.ErrForbidden
 		}
 		previous, err := db.Table("entry_operations").WhereEq("id", key).First[operationResult](ctx)
@@ -478,6 +497,9 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 		if err != nil {
 			return err
 		}
+		if publishScope.CanPublishContent && !publishScope.CanAccessLocale(pt.Key, locale) {
+			return models.ErrForbidden
+		}
 		if locale != "" && !scope.CanAccessLocale(pt.Key, locale) {
 			return models.ErrForbidden
 		}
@@ -495,7 +517,7 @@ func Write(ctx context.Context, scope models.AccessScope, typeID, id, operation 
 			if err != nil {
 				return err
 			}
-			if scope.OwnContentOnly && row.Creator != scope.Actor {
+			if (scope.OwnContentOnly || publishScope.OwnContentOnly) && row.Creator != scope.Actor {
 				return models.ErrNotFound
 			}
 			defV, err := findVariant(ctx, id, defLocale)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/halowebid/halo-cms/actions/posttypes"
 	"github.com/halowebid/halo-cms/handlers/accounts"
 	"github.com/halowebid/halo-cms/models"
 	"github.com/halowebid/halo-cms/rules"
@@ -17,6 +18,7 @@ import (
 )
 
 type roleFormInput struct {
+	ContentActionsJSON    string `json:"contentActionsJson"`
 	AdminPermissionsJSON  string `json:"adminPermissionsJson"`
 	Name                  string `json:"name"`
 	Description           string `json:"description"`
@@ -42,6 +44,7 @@ func (f *roleFormInput) Rules() validation.Rules {
 		rule.Field(&f.ContentScope, rule.In("own", "all")),
 		rule.Field(&f.AllowedTypesJSON, rule.Max(16384)),
 		rule.Field(&f.DeniedFieldsJSON, rule.Max(65536)),
+		rule.Field(&f.ContentActionsJSON, rule.Max(32768)),
 		rule.Field(&f.AdminPermissionsJSON, rule.Max(512)),
 		rule.Field(&f.AllowedLocalesJSON, rule.Max(8192)),
 		rule.Field(&f.LocaleFieldGrantsJSON, rule.Max(65536)),
@@ -55,11 +58,35 @@ func parseRoleForm(r *web.Request) (models.Role, *web.Response) {
 		return models.Role{}, web.Fail(err)
 	}
 	if !rules.ContentFields(r,
-		"name", "description", "key", "adminPermissionsJson", "designTypes", "activateTypes", "manageContent", "publishContent",
+		"name", "description", "key", "adminPermissionsJson", "contentActionsJson", "designTypes", "activateTypes", "manageContent", "publishContent",
 		"contentScope", "allowedTypesJson", "deniedFieldsJson",
 		"localeRestricted", "allowedLocalesJson", "localeFieldGrantsJson", "conditionKey",
 	) {
 		return models.Role{}, web.Invalid("form", "Submit only the listed fields, once each.")
+	}
+	var actions map[string][]string
+	if form.ContentActionsJSON != "" {
+		if err := json.Unmarshal([]byte(form.ContentActionsJSON), &actions); err != nil || actions == nil {
+			return models.Role{}, web.Invalid("form", "Select valid content actions.")
+		}
+		types, err := posttypes.ListActive(r)
+		if err != nil {
+			return models.Role{}, web.Fail(err)
+		}
+		kinds := make(map[string]string, len(types))
+		for _, pt := range types {
+			kinds[pt.Key] = pt.Kind
+		}
+		for key, grants := range actions {
+			if kinds[key] == "" {
+				return models.Role{}, web.Invalid("form", "Select an active content type.")
+			}
+			for _, grant := range grants {
+				if kinds[key] == "singleton" && (grant == "create" || grant == "delete") {
+					return models.Role{}, web.Invalid("form", "Select actions available for a singleton.")
+				}
+			}
+		}
 	}
 	var permissions []string
 	if form.AdminPermissionsJSON != "" {
@@ -91,6 +118,7 @@ func parseRoleForm(r *web.Request) (models.Role, *web.Response) {
 	}
 	return models.Role{
 		AdminPermissions:  permissions,
+		ContentActions:    actions,
 		Name:              form.Name,
 		Description:       form.Description,
 		Key:               form.Key,

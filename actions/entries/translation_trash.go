@@ -28,7 +28,18 @@ func changeTranslationTrash(ctx context.Context, scope models.AccessScope, typeI
 		if err != nil {
 			return err
 		}
-		if !scope.CanAccessType(pt.Key) {
+		var publishScope models.AccessScope
+		action := "update"
+		if trash {
+			action = "delete"
+			var ok bool
+			publishScope, ok = scope.ForContentAction(pt.Key, "publish")
+			if !ok || !publishScope.CanPublishContent {
+				return models.ErrForbidden
+			}
+		}
+		scope, allowed := scope.ForContentAction(pt.Key, action)
+		if !allowed {
 			return models.ErrForbidden
 		}
 		locale, isDefault, err := resolveLocale(pt, input.Locale)
@@ -37,6 +48,9 @@ func changeTranslationTrash(ctx context.Context, scope models.AccessScope, typeI
 		}
 		if input.Locale == "" || isDefault && trash {
 			return invalid("Select a non-default translation.")
+		}
+		if publishScope.CanPublishContent && !publishScope.CanAccessLocale(pt.Key, locale) {
+			return models.ErrForbidden
 		}
 		if !scope.CanAccessLocale(pt.Key, locale) {
 			return models.ErrForbidden
@@ -56,7 +70,7 @@ func changeTranslationTrash(ctx context.Context, scope models.AccessScope, typeI
 		if err != nil {
 			return err
 		}
-		if scope.OwnContentOnly && row.Creator != scope.Actor {
+		if (scope.OwnContentOnly || publishScope.OwnContentOnly) && row.Creator != scope.Actor {
 			return models.ErrNotFound
 		}
 		if row.Status != "draft" {

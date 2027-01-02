@@ -53,7 +53,8 @@ func ListRevisions(ctx context.Context, scope models.AccessScope, typeID, docID,
 	if err != nil {
 		return nil, err
 	}
-	if !scope.CanAccessType(pt.Key) {
+	scope, allowed := scope.ForContentAction(pt.Key, "read")
+	if !allowed {
 		return nil, models.ErrForbidden
 	}
 	row, err := findDocument(ctx, typeID, docID)
@@ -118,7 +119,8 @@ func RestoreRevision(ctx context.Context, scope models.AccessScope, typeID, docI
 		if err != nil {
 			return err
 		}
-		if !scope.CanAccessType(pt.Key) {
+		scope, allowed := scope.ForContentAction(pt.Key, "update")
+		if !allowed {
 			return models.ErrForbidden
 		}
 		previous, err := db.Table("entry_operations").WhereEq("id", key).First[operationResult](ctx)

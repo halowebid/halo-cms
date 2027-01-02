@@ -130,7 +130,8 @@ func PublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID st
 	if err != nil {
 		return err
 	}
-	if !scope.CanAccessType(pt.Key) {
+	scope, allowed := scope.ForContentAction(pt.Key, "publish")
+	if !allowed {
 		return models.ErrForbidden
 	}
 	if input.SchemaRevision == "" || input.SchemaRevision != pt.ActiveID {
@@ -152,6 +153,9 @@ func PublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID st
 	locale, isDefault, err := resolveLocale(pt, input.Locale)
 	if err != nil {
 		return err
+	}
+	if !scope.CanAccessLocale(pt.Key, locale) {
+		return models.ErrForbidden
 	}
 	v, err := findVariant(ctx, docID, locale)
 	if err != nil {
@@ -350,7 +354,8 @@ func UnpublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID,
 	if err != nil {
 		return err
 	}
-	if !scope.CanAccessType(pt.Key) {
+	scope, allowed := scope.ForContentAction(pt.Key, "publish")
+	if !allowed {
 		return models.ErrForbidden
 	}
 	row, err := findDocument(ctx, typeID, docID)
@@ -363,6 +368,9 @@ func UnpublishInTx(ctx context.Context, scope models.AccessScope, typeID, docID,
 	locale, isDefault, err := resolveLocale(pt, input.Locale)
 	if err != nil {
 		return err
+	}
+	if !scope.CanAccessLocale(pt.Key, locale) {
+		return models.ErrForbidden
 	}
 	v, err := findVariant(ctx, docID, locale)
 	if err != nil {
@@ -461,7 +469,8 @@ func DiscardDraft(ctx context.Context, scope models.AccessScope, typeID, docID s
 		if err != nil {
 			return err
 		}
-		if !scope.CanAccessType(pt.Key) {
+		scope, allowed := scope.ForContentAction(pt.Key, "update")
+		if !allowed {
 			return models.ErrForbidden
 		}
 		row, err := findDocument(ctx, typeID, docID)
@@ -474,6 +483,9 @@ func DiscardDraft(ctx context.Context, scope models.AccessScope, typeID, docID s
 		locale, isDefault, err := resolveLocale(pt, input.Locale)
 		if err != nil {
 			return err
+		}
+		if !scope.CanAccessLocale(pt.Key, locale) {
+			return models.ErrForbidden
 		}
 		v, err := findVariant(ctx, docID, locale)
 		if err != nil {
@@ -541,7 +553,8 @@ func DiscardLocales(ctx context.Context, scope models.AccessScope, typeID, docID
 		if err != nil {
 			return err
 		}
-		if !scope.CanAccessType(pt.Key) {
+		scope, allowed := scope.ForContentAction(pt.Key, "update")
+		if !allowed {
 			return models.ErrForbidden
 		}
 		if schemaRevision != "" && schemaRevision != pt.ActiveID {
