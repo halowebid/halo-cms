@@ -173,7 +173,9 @@ func GenerateOpenAPI(ctx context.Context, publicOnly bool) ([]byte, error) {
 
 func buildOpenAPIDocumentSchema(pt models.PostType, fields []models.Field) map[string]any {
 	props := map[string]any{
-		"documentId": map[string]any{"type": "string"},
+		"documentId":       map[string]any{"type": "string"},
+		"publishedAt":      map[string]any{"type": "string", "format": "date-time"},
+		"firstPublishedAt": map[string]any{"type": "string", "format": "date-time"},
 	}
 	if len(pt.Locales) > 0 {
 		props["locale"] = map[string]any{"type": "string"}
