@@ -24,6 +24,7 @@
     "tests/browser-json.ts",
     "tests/browser-lists.ts",
     "tests/browser-markdown.ts",
+    "tests/browser-markdown-media.ts",
     "tests/browser-markdown-views.ts",
     "tests/browser-multiline-blocks.ts",
     "tests/browser-password.ts",
